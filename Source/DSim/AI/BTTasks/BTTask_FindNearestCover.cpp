@@ -7,6 +7,7 @@
 #include "Components/SphereComponent.h"
 #include "DSim/Actors/DSimCoverActor.h"
 #include "DSim/AI/DSimCharacterAIController.h"
+#include "DSim/AI/ML/DSimReinforcementLearningComp.h"
 #include "DSim/Character/DSimCharacter.h"
 
 EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)

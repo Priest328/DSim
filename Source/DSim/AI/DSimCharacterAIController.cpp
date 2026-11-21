@@ -8,6 +8,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "DSim/Actors/DSimGoalActor.h"
 #include "DSim/Actors/SphereActor.h"
+#include "DSim/AI/ML/DSimReinforcementLearningComp.h"
 #include "DSim/Character/Drone/DSimDronePawn.h"
 #include "DSim/Game/DSimGameMode.h"
 #include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
