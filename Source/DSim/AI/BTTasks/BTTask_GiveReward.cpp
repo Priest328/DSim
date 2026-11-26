@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/Character/DSimCharacter.h"
 
 UBTTask_GiveReward::UBTTask_GiveReward()
@@ -41,8 +42,16 @@ EBTNodeResult::Type UBTTask_GiveReward::ExecuteTask(
 		return bFailIfNoAlgorithm ? EBTNodeResult::Failed : EBTNodeResult::Succeeded;
 	}
 
-	Algorithm->AddTrainingReward(RewardAmount);
-	Algorithm->RecordTrainingReward(RewardAmount);
+	if (UDSimBotAgentComponent* Agent = IsValid(Bot) ? Bot->FindComponentByClass<UDSimBotAgentComponent>() : nullptr;
+		Agent && Agent->IsEpisodeActive())
+	{
+		Agent->AddReward(RewardAmount);
+	}
+	else
+	{
+		Algorithm->AddTrainingReward(RewardAmount);
+		Algorithm->RecordTrainingReward(RewardAmount);
+	}
 
 	return bFailEvenIfSucceed ? EBTNodeResult::Failed : EBTNodeResult::Succeeded;
 }

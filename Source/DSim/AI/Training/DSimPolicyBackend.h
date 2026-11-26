@@ -1,0 +1,41 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Object.h"
+#include "DSim/AI/Training/DSimAgentTypes.h"
+#include "DSimPolicyBackend.generated.h"
+
+class UDSimBotTrainingAlgorithmComponent;
+
+/** Policy interface. The agent owns the episode boundary and transition delivery. */
+UCLASS(Abstract)
+class DSIM_API UDSimPolicyBackend : public UObject
+{
+	GENERATED_BODY()
+public:
+	virtual void BeginEpisode() { EpisodeReward = 0.0f; }
+	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) { return false; }
+	virtual void RecordAction(const FDSimAction& Action) {}
+	virtual void AddReward(float Reward) { EpisodeReward += Reward; }
+	virtual float GetEpisodeReward() const { return EpisodeReward; }
+	virtual void EndEpisode(EDSimEpisodeFinishReason Reason) {}
+	virtual bool AllowsLegacyNone() const { return false; }
+protected:
+	float EpisodeReward = 0.0f;
+};
+
+UCLASS()
+class DSIM_API UDSimCppPolicyBackend : public UDSimPolicyBackend
+{
+	GENERATED_BODY()
+public:
+	void Initialize(UDSimBotTrainingAlgorithmComponent* InAlgorithm);
+	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) override;
+	virtual void RecordAction(const FDSimAction& Action) override;
+	virtual void AddReward(float Reward) override;
+	virtual float GetEpisodeReward() const override;
+	virtual void EndEpisode(EDSimEpisodeFinishReason Reason) override;
+	virtual bool AllowsLegacyNone() const override { return true; }
+private:
+	UPROPERTY(Transient) TObjectPtr<UDSimBotTrainingAlgorithmComponent> Algorithm;
+};

@@ -8,6 +8,7 @@
 #include "DSim/Actors/DSimCoverActor.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/ML/DSimReinforcementLearningComp.h"
+#include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/Character/DSimCharacter.h"
 
 EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
@@ -21,7 +22,15 @@ EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent
 
 	if (Covers.Num() == 0)
 	{
-		Cast<ADSimCharacterAIController>(AICon)->RLComp->ApplyReward(-0.1, false);
+		if (UDSimBotAgentComponent* Agent = Bot->FindComponentByClass<UDSimBotAgentComponent>();
+			Agent && Agent->IsEpisodeActive())
+		{
+			Agent->AddReward(-0.1f);
+		}
+		else if (ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(AICon))
+		{
+			if (IsValid(Controller->RLComp)) Controller->RLComp->ApplyReward(-0.1f, false);
+		}
 		return EBTNodeResult::Failed;
 	}
 

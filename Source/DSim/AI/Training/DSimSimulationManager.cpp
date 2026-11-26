@@ -3,6 +3,7 @@
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/Character/DSimCharacter.h"
 #include "DSim/Character/Drone/Components/DSimDroneTelemetryComponent.h"
 #include "GameFramework/MovementComponent.h"
@@ -68,8 +69,13 @@ void ADSimSimulationManager::StartExperiment()
 
 void ADSimSimulationManager::StopExperiment()
 {
-	for (FDSimExperimentPairRuntime& Runtime : PairRuntimes)
+	for (int32 PairIndex = 0; PairIndex < PairRuntimes.Num(); ++PairIndex)
 	{
+		FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
+		if (Runtime.bEpisodeRunning)
+		{
+			FinishEpisodeForPair(PairIndex, EDSimEpisodeFinishReason::StoppedManually);
+		}
 		GetWorldTimerManager().ClearTimer(Runtime.TimeoutTimerHandle);
 		GetWorldTimerManager().ClearTimer(Runtime.NextEpisodeTimerHandle);
 		Runtime.bEpisodeRunning = false;
@@ -130,6 +136,21 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		);
 
 		Runtime.ActiveAlgorithm->StartEpisode(Runtime.CurrentEpisodeId);
+		if (IsValid(Config.Bot))
+		{
+			UDSimBotAgentComponent* Agent = Config.Bot->FindComponentByClass<UDSimBotAgentComponent>();
+			if (!Agent)
+			{
+				Agent = NewObject<UDSimBotAgentComponent>(Config.Bot);
+				Agent->RegisterComponent();
+			}
+			FDSimStepId InitialId;
+			InitialId.Agent.RunId = RunId;
+			InitialId.Agent.PairIndex = PairIndex;
+			InitialId.Agent.ArenaId = Config.ArenaId;
+			InitialId.EpisodeId = Runtime.CurrentEpisodeId;
+			Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
+		}
 	}
 
 	StartPairLogic(PairIndex);
@@ -170,7 +191,15 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 
 	if (Runtime.ActiveAlgorithm)
 	{
-		Runtime.ActiveAlgorithm->EndEpisode(FinishReason);
+		bool bFinishedByAgent = false;
+		if (IsValid(Config.Bot))
+		{
+			if (UDSimBotAgentComponent* Agent = Config.Bot->FindComponentByClass<UDSimBotAgentComponent>())
+			{
+				bFinishedByAgent = Agent->FinishEpisode(FinishReason);
+			}
+		}
+		if (!bFinishedByAgent) Runtime.ActiveAlgorithm->EndEpisode(FinishReason);
 	}
 
 	SavePairOutputs(PairIndex, FinishReason);

@@ -6,6 +6,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/Character/DSimCharacter.h"
 
 UBTService_SelectPPOAction::UBTService_SelectPPOAction()
@@ -61,9 +62,19 @@ void UBTService_SelectPPOAction::TickNode(
 		Algorithm->SetGoalPosition(Goal);
 	}
 
-	const EBotAction Action = Algorithm->RequestTrainingAction();
-
-	Algorithm->RecordSelectedAction(Action);
+	EBotAction Action = EBotAction::None;
+	if (UDSimBotAgentComponent* Agent = Bot->FindComponentByClass<UDSimBotAgentComponent>(); Agent && Agent->IsEpisodeActive())
+	{
+		Agent->CompleteTransition();
+		FDSimAction Selected;
+		if (!Agent->RequestAction(Selected)) return;
+		Action = Selected.DiscreteAction;
+	}
+	else
+	{
+		Action = Algorithm->RequestTrainingAction();
+		Algorithm->RecordSelectedAction(Action);
+	}
 
 	BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(Action));
 }
