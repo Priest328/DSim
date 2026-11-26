@@ -68,3 +68,17 @@ struct FDSimStepResult
 	UPROPERTY(BlueprintReadOnly) bool bAborted = false;
 	UPROPERTY(BlueprintReadOnly) EDSimEpisodeFinishReason FinishReason = EDSimEpisodeFinishReason::Unknown;
 };
+
+/** Episode completion is not an action transition. UnassignedReward covers time with no pending action. */
+USTRUCT(BlueprintType)
+struct FDSimEpisodeResult
+{
+	GENERATED_BODY()
+	UPROPERTY(BlueprintReadOnly) FDSimStepId Id;
+	UPROPERTY(BlueprintReadOnly) EDSimEpisodeFinishReason FinishReason = EDSimEpisodeFinishReason::Unknown;
+	UPROPERTY(BlueprintReadOnly) float TotalReward = 0.0f;
+	UPROPERTY(BlueprintReadOnly) float TransitionReward = 0.0f;
+	UPROPERTY(BlueprintReadOnly) float UnassignedReward = 0.0f;
+	UPROPERTY(BlueprintReadOnly) int32 AcceptedActions = 0;
+	UPROPERTY(BlueprintReadOnly) int32 CompletedActions = 0;
+};

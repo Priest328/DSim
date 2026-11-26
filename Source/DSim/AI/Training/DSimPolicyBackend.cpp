@@ -6,6 +6,11 @@ void UDSimCppPolicyBackend::Initialize(UDSimBotTrainingAlgorithmComponent* InAlg
 	Algorithm = InAlgorithm;
 }
 
+void UDSimCppPolicyBackend::SetGoalPosition(const FVector& Goal)
+{
+	if (IsValid(Algorithm)) Algorithm->SetGoalPosition(Goal);
+}
+
 bool UDSimCppPolicyBackend::SelectAction(const FDSimObservation&, const FDSimActionSpec&, FDSimAction& OutAction)
 {
 	if (!IsValid(Algorithm)) return false;

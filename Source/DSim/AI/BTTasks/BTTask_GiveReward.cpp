@@ -23,6 +23,12 @@ EBTNodeResult::Type UBTTask_GiveReward::ExecuteTask(
 	}
 
 	ADSimCharacter* Bot = Cast<ADSimCharacter>(Controller->GetPawn());
+	if (UDSimBotAgentComponent* Agent = IsValid(Bot) ? Bot->FindComponentByClass<UDSimBotAgentComponent>() : nullptr;
+		Agent && Agent->IsEpisodeActive())
+	{
+		Agent->AddReward(RewardAmount);
+		return bFailEvenIfSucceed ? EBTNodeResult::Failed : EBTNodeResult::Succeeded;
+	}
 
 	UDSimBotTrainingAlgorithmComponent* Algorithm = nullptr;
 
@@ -42,16 +48,8 @@ EBTNodeResult::Type UBTTask_GiveReward::ExecuteTask(
 		return bFailIfNoAlgorithm ? EBTNodeResult::Failed : EBTNodeResult::Succeeded;
 	}
 
-	if (UDSimBotAgentComponent* Agent = IsValid(Bot) ? Bot->FindComponentByClass<UDSimBotAgentComponent>() : nullptr;
-		Agent && Agent->IsEpisodeActive())
-	{
-		Agent->AddReward(RewardAmount);
-	}
-	else
-	{
-		Algorithm->AddTrainingReward(RewardAmount);
-		Algorithm->RecordTrainingReward(RewardAmount);
-	}
+	Algorithm->AddTrainingReward(RewardAmount);
+	Algorithm->RecordTrainingReward(RewardAmount);
 
 	return bFailEvenIfSucceed ? EBTNodeResult::Failed : EBTNodeResult::Succeeded;
 }

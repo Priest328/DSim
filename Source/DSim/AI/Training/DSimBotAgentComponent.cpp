@@ -18,6 +18,7 @@ void UDSimBotAgentComponent::BeginEpisode(const FDSimStepId& InitialId, UDSimBot
 	PendingAction = FDSimAction();
 	PendingObservation = FDSimObservation();
 	LastPublishedReward = 0.0f;
+	TransitionReward = 0.0f;
 	AcceptedActions = 0;
 	CompletedActions = 0;
 	bActionPending = false;
@@ -81,6 +82,11 @@ bool UDSimBotAgentComponent::RequestAction(FDSimAction& OutAction)
 	return SubmitAction(OutAction);
 }
 
+void UDSimBotAgentComponent::SetGoalPosition(const FVector& Goal)
+{
+	if (bEpisodeActive && IsValid(Backend)) Backend->SetGoalPosition(Goal);
+}
+
 bool UDSimBotAgentComponent::SubmitAction(const FDSimAction& Action)
 {
 	if (!bEpisodeActive || !IsValid(Backend) || bActionPending || Action.Kind != EDSimActionKind::Discrete ||
@@ -109,16 +115,24 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 	const float TotalReward = Backend->GetEpisodeReward();
 	Result.Reward = TotalReward - LastPublishedReward;
 	LastPublishedReward = TotalReward;
+	TransitionReward += Result.Reward;
 	if (bActionPending) ++CompletedActions;
 	Result.FinishReason = Reason;
 	Result.bTerminated = Reason == EDSimEpisodeFinishReason::GoalReached ||
 		Reason == EDSimEpisodeFinishReason::BotKilledByDrone || Reason == EDSimEpisodeFinishReason::DroneCrashed;
 	Result.bTruncated = Reason == EDSimEpisodeFinishReason::Timeout;
 	Result.bAborted = Reason == EDSimEpisodeFinishReason::StoppedManually;
-	CompletedTransitions.Add(Result);
-	OnTransitionCompleted.Broadcast(Result);
 	bActionPending = false;
 	++CurrentId.StepIndex;
+	if (CompletedTransitions.Num() >= MaxDiagnosticTransitions)
+	{
+		CompletedTransitions.RemoveAt(0);
+		++DiagnosticTransitionsEvicted;
+		UE_LOG(LogTemp, Warning, TEXT("[BotAgent] Diagnostic transition history full; evicted %d entries. Backend already received the transition."), DiagnosticTransitionsEvicted);
+	}
+	CompletedTransitions.Add(Result);
+	Backend->OnTransition(Result);
+	OnTransitionCompleted.Broadcast(Result);
 }
 
 bool UDSimBotAgentComponent::CompleteTransition()
@@ -134,11 +148,25 @@ bool UDSimBotAgentComponent::FinishEpisode(EDSimEpisodeFinishReason Reason)
 	bEpisodeActive = false;
 	// EndEpisode is the sole source of the terminal reward for the C++ adapter.
 	Backend->EndEpisode(Reason);
-	// A terminal event with None carries rewards accrued outside an action interval.
-	PublishTransition(bActionPending ? PendingAction : FDSimAction(), Reason);
+	if (bActionPending) PublishTransition(PendingAction, Reason);
+	FDSimEpisodeResult EpisodeResult;
+	EpisodeResult.Id = CurrentId;
+	EpisodeResult.FinishReason = Reason;
+	EpisodeResult.TotalReward = Backend->GetEpisodeReward();
+	EpisodeResult.TransitionReward = TransitionReward;
+	EpisodeResult.UnassignedReward = EpisodeResult.TotalReward - TransitionReward;
+	EpisodeResult.AcceptedActions = AcceptedActions;
+	EpisodeResult.CompletedActions = CompletedActions;
 	ensureMsgf(AcceptedActions == CompletedActions, TEXT("Bot agent lost an accepted action"));
-	ensureMsgf(FMath::IsNearlyEqual(LastPublishedReward, Backend->GetEpisodeReward(), KINDA_SMALL_NUMBER),
+	ensureMsgf(FMath::IsNearlyEqual(TransitionReward + EpisodeResult.UnassignedReward, EpisodeResult.TotalReward, KINDA_SMALL_NUMBER),
 		TEXT("Bot agent transition rewards do not match episode reward"));
+	UE_LOG(LogTemp, Display,
+		TEXT("[BotAgent] Episode run=%d pair=%d id=%d reason=%s actions=%d/%d transitionReward=%.4f unassignedReward=%.4f totalReward=%.4f"),
+		CurrentId.Agent.RunId, CurrentId.Agent.PairIndex, CurrentId.EpisodeId,
+		*UEnum::GetValueAsString(Reason), CompletedActions, AcceptedActions,
+		TransitionReward, EpisodeResult.UnassignedReward, EpisodeResult.TotalReward);
+	Backend->OnEpisodeCompleted(EpisodeResult);
+	OnEpisodeCompleted.Broadcast(EpisodeResult);
 	Backend = nullptr;
 	return true;
 }

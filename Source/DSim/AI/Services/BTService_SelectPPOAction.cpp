@@ -43,6 +43,16 @@ void UBTService_SelectPPOAction::TickNode(
 	}
 
 	const FVector Goal = BB->GetValueAsVector(AIBlackboardKeys::GoalLocation);
+	if (UDSimBotAgentComponent* Agent = Bot->FindComponentByClass<UDSimBotAgentComponent>();
+		Agent && Agent->IsEpisodeActive())
+	{
+		if (!Goal.IsNearlyZero()) Agent->SetGoalPosition(Goal);
+		Agent->CompleteTransition();
+		FDSimAction Selected;
+		if (!Agent->RequestAction(Selected)) return;
+		BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(Selected.DiscreteAction));
+		return;
+	}
 
 	UDSimBotTrainingAlgorithmComponent* Algorithm =
 		Bot->FindComponentByClass<UDSimBotTrainingAlgorithmComponent>();
@@ -62,19 +72,8 @@ void UBTService_SelectPPOAction::TickNode(
 		Algorithm->SetGoalPosition(Goal);
 	}
 
-	EBotAction Action = EBotAction::None;
-	if (UDSimBotAgentComponent* Agent = Bot->FindComponentByClass<UDSimBotAgentComponent>(); Agent && Agent->IsEpisodeActive())
-	{
-		Agent->CompleteTransition();
-		FDSimAction Selected;
-		if (!Agent->RequestAction(Selected)) return;
-		Action = Selected.DiscreteAction;
-	}
-	else
-	{
-		Action = Algorithm->RequestTrainingAction();
-		Algorithm->RecordSelectedAction(Action);
-	}
+	const EBotAction Action = Algorithm->RequestTrainingAction();
+	Algorithm->RecordSelectedAction(Action);
 
 	BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(Action));
 }

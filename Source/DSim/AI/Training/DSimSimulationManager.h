@@ -9,6 +9,7 @@
 class ADSimCharacter;
 class UDSimBotTrainingAlgorithmComponent;
 class UDSimBotTrainingAlgorithmConfig;
+class UDSimPolicyBackend;
 
 UENUM(BlueprintType)
 enum class EDSimExperimentState : uint8
@@ -61,6 +62,10 @@ struct FDSimExperimentPairConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Algorithm")
 	TSubclassOf<UDSimBotTrainingAlgorithmComponent> AlgorithmClass;
+
+	// Optional policy. When set, the pair does not require a C++ RL component.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Algorithm")
+	TSubclassOf<UDSimPolicyBackend> PolicyBackendClass;
 
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Algorithm")
 	TObjectPtr<UDSimBotTrainingAlgorithmConfig> AlgorithmConfig = nullptr;
@@ -204,4 +209,6 @@ private:
 
 	UPROPERTY()
 	TArray<FDSimExperimentPairRuntime> PairRuntimes;
+
+	bool bStoppingExperiment = false;
 };

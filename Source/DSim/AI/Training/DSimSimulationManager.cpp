@@ -4,6 +4,7 @@
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
+#include "DSim/AI/Training/DSimPolicyBackend.h"
 #include "DSim/Character/DSimCharacter.h"
 #include "DSim/Character/Drone/Components/DSimDroneTelemetryComponent.h"
 #include "GameFramework/MovementComponent.h"
@@ -61,14 +62,19 @@ void ADSimSimulationManager::StartExperiment()
 			continue;
 		}
 
-		EnsureAlgorithmForPair(PairIndex);
-		ConfigureAlgorithmForPair(PairIndex);
+		if (!PairConfigs[PairIndex].PolicyBackendClass)
+		{
+			EnsureAlgorithmForPair(PairIndex);
+			ConfigureAlgorithmForPair(PairIndex);
+		}
 		StartEpisodeForPair(PairIndex);
 	}
 }
 
 void ADSimSimulationManager::StopExperiment()
 {
+	if (bStoppingExperiment) return;
+	bStoppingExperiment = true;
 	for (int32 PairIndex = 0; PairIndex < PairRuntimes.Num(); ++PairIndex)
 	{
 		FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
@@ -83,6 +89,7 @@ void ADSimSimulationManager::StopExperiment()
 	}
 
 	ExperimentState = EDSimExperimentState::Finished;
+	bStoppingExperiment = false;
 }
 
 void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
@@ -136,21 +143,26 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		);
 
 		Runtime.ActiveAlgorithm->StartEpisode(Runtime.CurrentEpisodeId);
-		if (IsValid(Config.Bot))
+	}
+	if (IsValid(Config.Bot))
+	{
+		UDSimBotAgentComponent* Agent = Config.Bot->FindComponentByClass<UDSimBotAgentComponent>();
+		if (!Agent)
 		{
-			UDSimBotAgentComponent* Agent = Config.Bot->FindComponentByClass<UDSimBotAgentComponent>();
-			if (!Agent)
-			{
-				Agent = NewObject<UDSimBotAgentComponent>(Config.Bot);
-				Agent->RegisterComponent();
-			}
-			FDSimStepId InitialId;
-			InitialId.Agent.RunId = RunId;
-			InitialId.Agent.PairIndex = PairIndex;
-			InitialId.Agent.ArenaId = Config.ArenaId;
-			InitialId.EpisodeId = Runtime.CurrentEpisodeId;
-			Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
+			Agent = NewObject<UDSimBotAgentComponent>(Config.Bot);
+			Agent->RegisterComponent();
 		}
+		if (Config.PolicyBackendClass)
+		{
+			Agent->SetPolicyBackend(NewObject<UDSimPolicyBackend>(Agent, Config.PolicyBackendClass));
+		}
+		else Agent->SetPolicyBackend(nullptr);
+		FDSimStepId InitialId;
+		InitialId.Agent.RunId = RunId;
+		InitialId.Agent.PairIndex = PairIndex;
+		InitialId.Agent.ArenaId = Config.ArenaId;
+		InitialId.EpisodeId = Runtime.CurrentEpisodeId;
+		Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
 	}
 
 	StartPairLogic(PairIndex);
@@ -189,22 +201,20 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 
 	StopPairLogic(PairIndex);
 
-	if (Runtime.ActiveAlgorithm)
+	bool bFinishedByAgent = false;
+	if (IsValid(Config.Bot))
 	{
-		bool bFinishedByAgent = false;
-		if (IsValid(Config.Bot))
+		if (UDSimBotAgentComponent* Agent = Config.Bot->FindComponentByClass<UDSimBotAgentComponent>())
 		{
-			if (UDSimBotAgentComponent* Agent = Config.Bot->FindComponentByClass<UDSimBotAgentComponent>())
-			{
-				bFinishedByAgent = Agent->FinishEpisode(FinishReason);
-			}
+			bFinishedByAgent = Agent->FinishEpisode(FinishReason);
 		}
-		if (!bFinishedByAgent) Runtime.ActiveAlgorithm->EndEpisode(FinishReason);
 	}
+	if (!bFinishedByAgent && Runtime.ActiveAlgorithm) Runtime.ActiveAlgorithm->EndEpisode(FinishReason);
 
 	SavePairOutputs(PairIndex, FinishReason);
 
 	Runtime.CompletedEpisodes++;
+	if (bStoppingExperiment) return;
 
 	if (Runtime.CompletedEpisodes >= Config.EpisodesCount)
 	{
@@ -503,7 +513,8 @@ void ADSimSimulationManager::SavePairOutputs(int32 PairIndex, EDSimEpisodeFinish
 
 	if (!IsValid(Runtime.ActiveAlgorithm))
 	{
-		UE_LOG(LogTemp, Error, TEXT("[SimManager] Training data save failed: ActiveAlgorithm is null"));
+		if (!Config.PolicyBackendClass)
+			UE_LOG(LogTemp, Error, TEXT("[SimManager] Training data save failed: ActiveAlgorithm is null"));
 		return;
 	}
 

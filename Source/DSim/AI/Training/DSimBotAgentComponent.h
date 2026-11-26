@@ -9,6 +9,7 @@ class UDSimBotTrainingAlgorithmComponent;
 class UDSimPolicyBackend;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FDSimTransitionCompleted, const FDSimStepResult&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FDSimEpisodeCompleted, const FDSimEpisodeResult&);
 
 /** Game-thread episode and transition boundary for the bot. No world advancement occurs here. */
 UCLASS(ClassGroup=(DSim), meta=(BlueprintSpawnableComponent))
@@ -20,8 +21,10 @@ public:
 	void BeginEpisode(const FDSimStepId& InitialId, UDSimBotTrainingAlgorithmComponent* InAlgorithm);
 	void SetPolicyBackend(UDSimPolicyBackend* InBackend);
 	FDSimTransitionCompleted OnTransitionCompleted;
+	FDSimEpisodeCompleted OnEpisodeCompleted;
 	bool DequeueTransition(FDSimStepResult& OutResult);
 	bool RequestAction(FDSimAction& OutAction);
+	void SetGoalPosition(const FVector& Goal);
 	bool SubmitAction(const FDSimAction& Action);
 	void AddReward(float Reward);
 	bool CompleteTransition();
@@ -29,6 +32,8 @@ public:
 	FDSimObservation Observe() const;
 	FDSimActionSpec GetActionSpec() const;
 	bool IsEpisodeActive() const { return bEpisodeActive; }
+	bool HasPendingAction() const { return bActionPending; }
+	int32 GetNextStepIndex() const { return CurrentId.StepIndex; }
 
 private:
 	void PublishTransition(const FDSimAction& Action, EDSimEpisodeFinishReason Reason);
@@ -39,8 +44,11 @@ private:
 	FDSimObservation PendingObservation;
 	FDSimAction PendingAction;
 	float LastPublishedReward = 0.0f;
+	float TransitionReward = 0.0f;
 	int32 AcceptedActions = 0;
 	int32 CompletedActions = 0;
+	int32 DiagnosticTransitionsEvicted = 0;
+	static constexpr int32 MaxDiagnosticTransitions = 256;
 	bool bEpisodeActive = false;
 	bool bActionPending = false;
 };

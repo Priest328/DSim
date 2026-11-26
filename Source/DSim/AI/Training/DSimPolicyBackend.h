@@ -14,11 +14,15 @@ class DSIM_API UDSimPolicyBackend : public UObject
 	GENERATED_BODY()
 public:
 	virtual void BeginEpisode() { EpisodeReward = 0.0f; }
+	virtual void SetGoalPosition(const FVector& Goal) {}
 	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) { return false; }
 	virtual void RecordAction(const FDSimAction& Action) {}
 	virtual void AddReward(float Reward) { EpisodeReward += Reward; }
 	virtual float GetEpisodeReward() const { return EpisodeReward; }
 	virtual void EndEpisode(EDSimEpisodeFinishReason Reason) {}
+	// Called synchronously for every completed action before diagnostic history is trimmed.
+	virtual void OnTransition(const FDSimStepResult& Result) {}
+	virtual void OnEpisodeCompleted(const FDSimEpisodeResult& Result) {}
 	virtual bool AllowsLegacyNone() const { return false; }
 protected:
 	float EpisodeReward = 0.0f;
@@ -30,6 +34,7 @@ class DSIM_API UDSimCppPolicyBackend : public UDSimPolicyBackend
 	GENERATED_BODY()
 public:
 	void Initialize(UDSimBotTrainingAlgorithmComponent* InAlgorithm);
+	virtual void SetGoalPosition(const FVector& Goal) override;
 	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) override;
 	virtual void RecordAction(const FDSimAction& Action) override;
 	virtual void AddReward(float Reward) override;
