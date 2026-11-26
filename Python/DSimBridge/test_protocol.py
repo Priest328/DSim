@@ -1,0 +1,33 @@
+import json
+import unittest
+
+from policies.random_policy import RandomPolicy
+from protocol import ProtocolError, action_request, decode, response
+
+
+class ProtocolTests(unittest.TestCase):
+    def setUp(self):
+        self.request = {"type": "action_request", "protocol_version": 1, "run_id": 5,
+                        "pair_index": 0, "episode_id": 2, "step_index": 3,
+                        "observation": [0.1, 0.0], "allowed_actions": [1, 2, 3]}
+
+    def test_round_trip(self):
+        message = decode(json.dumps(self.request))
+        key, allowed = action_request(message)
+        self.assertEqual(key, (5, 0, 2, 3))
+        answer = response(message, RandomPolicy(deterministic=True).choose(allowed, key[3]))
+        self.assertEqual(answer["action"]["value"], 1)
+        self.assertEqual(answer["episode_id"], 2)
+
+    def test_rejects_invalid_inputs(self):
+        for raw in ("{", "[]", json.dumps({**self.request, "protocol_version": 2})):
+            with self.assertRaises(ProtocolError):
+                decode(raw)
+        for key, value in (("allowed_actions", [0]), ("allowed_actions", [1, 1]),
+                           ("observation", [float("nan")]), ("episode_id", True)):
+            with self.subTest(key=key, value=value), self.assertRaises(ProtocolError):
+                action_request({**self.request, key: value})
+
+
+if __name__ == "__main__":
+    unittest.main()
