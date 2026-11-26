@@ -20,6 +20,7 @@ public class DSim : ModuleRules
 			"NavigationSystem",
 			"Json",
 			"JsonUtilities",
+			"WebSockets",
 			"UMG",
 			"StateTreeModule",
 			"GameplayStateTreeModule",
