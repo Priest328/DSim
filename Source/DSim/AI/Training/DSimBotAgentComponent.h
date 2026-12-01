@@ -29,20 +29,28 @@ public:
 	void AddReward(float Reward);
 	bool CompleteTransition();
 	bool FinishEpisode(EDSimEpisodeFinishReason Reason);
+	UDSimPolicyBackend* GetConfiguredBackend() const { return ConfiguredBackend; }
 	FDSimObservation Observe() const;
 	FDSimActionSpec GetActionSpec() const;
 	bool IsEpisodeActive() const { return bEpisodeActive; }
+	bool UsesAsynchronousPolicy() const;
+	const FDSimEpisodeResult& GetLastEpisodeResult() const { return LastEpisodeResult; }
 	bool HasPendingAction() const { return bActionPending; }
 	int32 GetNextStepIndex() const { return CurrentId.StepIndex; }
 
 private:
 	void PublishTransition(const FDSimAction& Action, EDSimEpisodeFinishReason Reason);
+	void HandlePolicyFailure(const FString& Reason);
 	UPROPERTY(Transient) TObjectPtr<UDSimPolicyBackend> Backend;
 	UPROPERTY(Transient) TObjectPtr<UDSimPolicyBackend> ConfiguredBackend;
 	TArray<FDSimStepResult> CompletedTransitions;
 	FDSimStepId CurrentId;
 	FDSimObservation PendingObservation;
 	FDSimAction PendingAction;
+	FDSimEpisodeResult LastEpisodeResult;
+	int32 TowardGoalCount = 0;
+	int32 TowardCoverCount = 0;
+	int32 RandomMoveCount = 0;
 	float LastPublishedReward = 0.0f;
 	float TransitionReward = 0.0f;
 	int32 AcceptedActions = 0;

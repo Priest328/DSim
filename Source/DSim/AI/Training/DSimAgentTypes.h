@@ -81,4 +81,7 @@ struct FDSimEpisodeResult
 	UPROPERTY(BlueprintReadOnly) float UnassignedReward = 0.0f;
 	UPROPERTY(BlueprintReadOnly) int32 AcceptedActions = 0;
 	UPROPERTY(BlueprintReadOnly) int32 CompletedActions = 0;
+	UPROPERTY(BlueprintReadOnly) int32 TowardGoalCount = 0;
+	UPROPERTY(BlueprintReadOnly) int32 TowardCoverCount = 0;
+	UPROPERTY(BlueprintReadOnly) int32 RandomMoveCount = 0;
 };

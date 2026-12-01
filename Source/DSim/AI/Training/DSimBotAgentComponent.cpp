@@ -4,6 +4,8 @@
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/Character/DSimCharacter.h"
 #include "BehaviorTree/BlackboardComponent.h"
+#include "DSim/AI/Training/DSimSimulationManager.h"
+#include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
 
 UDSimBotAgentComponent::UDSimBotAgentComponent()
 {
@@ -21,6 +23,8 @@ void UDSimBotAgentComponent::BeginEpisode(const FDSimStepId& InitialId, UDSimBot
 	TransitionReward = 0.0f;
 	AcceptedActions = 0;
 	CompletedActions = 0;
+	TowardGoalCount = TowardCoverCount = RandomMoveCount = 0;
+	LastEpisodeResult = FDSimEpisodeResult();
 	bActionPending = false;
 	Backend = ConfiguredBackend;
 	if (!IsValid(Backend) && IsValid(InAlgorithm))
@@ -30,12 +34,30 @@ void UDSimBotAgentComponent::BeginEpisode(const FDSimStepId& InitialId, UDSimBot
 		Backend = CppBackend;
 	}
 	bEpisodeActive = IsValid(Backend);
-	if (bEpisodeActive) Backend->BeginEpisode();
+	if (bEpisodeActive)
+	{
+		Backend->OnFailure.RemoveAll(this);
+		Backend->OnFailure.AddUObject(this, &UDSimBotAgentComponent::HandlePolicyFailure);
+		Backend->BeginEpisode(CurrentId);
+	}
 }
 
 void UDSimBotAgentComponent::SetPolicyBackend(UDSimPolicyBackend* InBackend)
 {
 	if (!bEpisodeActive) ConfiguredBackend = InBackend;
+}
+
+bool UDSimBotAgentComponent::UsesAsynchronousPolicy() const
+{
+	return IsValid(Backend) && Backend->IsAsynchronous();
+}
+
+void UDSimBotAgentComponent::HandlePolicyFailure(const FString& Reason)
+{
+	if (!bEpisodeActive) return;
+	UE_LOG(LogTemp, Error, TEXT("[BotAgent] External policy failure: %s"), *Reason);
+	if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this))
+		Manager->FinishEpisodeForPair(CurrentId.Agent.PairIndex, EDSimEpisodeFinishReason::ExternalPolicyError);
 }
 
 bool UDSimBotAgentComponent::DequeueTransition(FDSimStepResult& OutResult)
@@ -96,6 +118,13 @@ bool UDSimBotAgentComponent::SubmitAction(const FDSimAction& Action)
 	PendingObservation = Observe();
 	bActionPending = true;
 	++AcceptedActions;
+	switch (Action.DiscreteAction)
+	{
+	case EBotAction::TowardGoal: ++TowardGoalCount; break;
+	case EBotAction::TowardCover: ++TowardCoverCount; break;
+	case EBotAction::RandomMove: ++RandomMoveCount; break;
+	default: break;
+	}
 	Backend->RecordAction(Action);
 	return true;
 }
@@ -121,7 +150,7 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 	Result.bTerminated = Reason == EDSimEpisodeFinishReason::GoalReached ||
 		Reason == EDSimEpisodeFinishReason::BotKilledByDrone || Reason == EDSimEpisodeFinishReason::DroneCrashed;
 	Result.bTruncated = Reason == EDSimEpisodeFinishReason::Timeout;
-	Result.bAborted = Reason == EDSimEpisodeFinishReason::StoppedManually;
+	Result.bAborted = Reason == EDSimEpisodeFinishReason::StoppedManually || Reason == EDSimEpisodeFinishReason::ExternalPolicyError;
 	bActionPending = false;
 	++CurrentId.StepIndex;
 	if (CompletedTransitions.Num() >= MaxDiagnosticTransitions)
@@ -157,6 +186,10 @@ bool UDSimBotAgentComponent::FinishEpisode(EDSimEpisodeFinishReason Reason)
 	EpisodeResult.UnassignedReward = EpisodeResult.TotalReward - TransitionReward;
 	EpisodeResult.AcceptedActions = AcceptedActions;
 	EpisodeResult.CompletedActions = CompletedActions;
+	EpisodeResult.TowardGoalCount = TowardGoalCount;
+	EpisodeResult.TowardCoverCount = TowardCoverCount;
+	EpisodeResult.RandomMoveCount = RandomMoveCount;
+	LastEpisodeResult = EpisodeResult;
 	ensureMsgf(AcceptedActions == CompletedActions, TEXT("Bot agent lost an accepted action"));
 	ensureMsgf(FMath::IsNearlyEqual(TransitionReward + EpisodeResult.UnassignedReward, EpisodeResult.TotalReward, KINDA_SMALL_NUMBER),
 		TEXT("Bot agent transition rewards do not match episode reward"));

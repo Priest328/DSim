@@ -28,7 +28,8 @@ enum class EDSimEpisodeFinishReason : uint8
 	BotKilledByDrone UMETA(DisplayName = "Bot Killed By Drone"),
 	DroneCrashed     UMETA(DisplayName = "Drone Crashed"),
 	Timeout          UMETA(DisplayName = "Timeout"),
-	StoppedManually  UMETA(DisplayName = "Stopped Manually")
+	StoppedManually  UMETA(DisplayName = "Stopped Manually"),
+	ExternalPolicyError UMETA(DisplayName = "External Policy Error")
 };
 
 USTRUCT(BlueprintType)

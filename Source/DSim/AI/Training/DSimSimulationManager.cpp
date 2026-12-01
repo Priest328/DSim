@@ -121,6 +121,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 
 	Runtime.CurrentEpisodeId = Runtime.CompletedEpisodes + 1;
 	Runtime.bEpisodeRunning = true;
+	Runtime.EpisodeStartedAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	Runtime.LastEpisodeResult = FDSimEpisodeResult();
 
 	// На всякий випадок зупиняємо попередню логіку перед reset.
 	StopPairLogic(PairIndex);
@@ -154,7 +156,10 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		}
 		if (Config.PolicyBackendClass)
 		{
-			Agent->SetPolicyBackend(NewObject<UDSimPolicyBackend>(Agent, Config.PolicyBackendClass));
+			if (!IsValid(Runtime.ActivePolicyBackend) || Runtime.ActivePolicyBackend->GetClass() != Config.PolicyBackendClass)
+				Runtime.ActivePolicyBackend = NewObject<UDSimPolicyBackend>(Agent, Config.PolicyBackendClass);
+			Runtime.ActivePolicyBackend->ConfigureExternal(Config.PolicyServerUrl, Config.PolicyResponseTimeoutSeconds);
+			Agent->SetPolicyBackend(Runtime.ActivePolicyBackend);
 		}
 		else Agent->SetPolicyBackend(nullptr);
 		FDSimStepId InitialId;
@@ -207,11 +212,18 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 		if (UDSimBotAgentComponent* Agent = Config.Bot->FindComponentByClass<UDSimBotAgentComponent>())
 		{
 			bFinishedByAgent = Agent->FinishEpisode(FinishReason);
+			if (bFinishedByAgent) Runtime.LastEpisodeResult = Agent->GetLastEpisodeResult();
 		}
 	}
 	if (!bFinishedByAgent && Runtime.ActiveAlgorithm) Runtime.ActiveAlgorithm->EndEpisode(FinishReason);
 
 	SavePairOutputs(PairIndex, FinishReason);
+	if (FinishReason == EDSimEpisodeFinishReason::ExternalPolicyError)
+	{
+		Runtime.bPairFinished = true;
+		if (AreAllPairsFinished()) StopExperiment();
+		return;
+	}
 
 	Runtime.CompletedEpisodes++;
 	if (bStoppingExperiment) return;
@@ -260,6 +272,7 @@ void ADSimSimulationManager::BuildRuntimes()
 		Runtime.CompletedEpisodes = 0;
 		Runtime.CurrentEpisodeId = 0;
 		Runtime.ActiveAlgorithm = nullptr;
+		Runtime.ActivePolicyBackend = nullptr;
 	}
 }
 
@@ -504,6 +517,8 @@ void ADSimSimulationManager::SavePairOutputs(int32 PairIndex, EDSimEpisodeFinish
 		}
 	}
 
+	AppendEpisodeSummary(PairIndex, FinishReason);
+
 	if (!Config.bSaveTrainingDataAfterEachEpisode)
 	{
 		UE_LOG(LogTemp, Warning,
@@ -522,8 +537,6 @@ void ADSimSimulationManager::SavePairOutputs(int32 PairIndex, EDSimEpisodeFinish
 
 	const bool bTrainingSaved = Runtime.ActiveAlgorithm->SaveTrainingData(TrainingFile);
 
-	AppendEpisodeSummary(PairIndex, FinishReason);
-	
 	UE_LOG(LogTemp, Warning,
 	       TEXT("[SimManager] Training data save: %s | Algorithm=%s | Path=%s"),
 	       bTrainingSaved ? TEXT("OK") : TEXT("FAILED"),
@@ -753,11 +766,27 @@ void ADSimSimulationManager::AppendEpisodeSummary(
 
 	if (!IsValid(Runtime.ActiveAlgorithm))
 	{
-		return;
+		if (!IsValid(Runtime.ActivePolicyBackend)) return;
 	}
 
-	const FDSimEpisodeSummary& Summary =
-		Runtime.ActiveAlgorithm->GetCurrentEpisodeSummary();
+	FDSimEpisodeSummary ExternalSummary;
+	if (!IsValid(Runtime.ActiveAlgorithm))
+	{
+		ExternalSummary.RunId = RunId;
+		ExternalSummary.PairIndex = PairIndex;
+		ExternalSummary.ArenaId = Config.ArenaId;
+		ExternalSummary.EpisodeId = Runtime.CurrentEpisodeId;
+		ExternalSummary.AlgorithmName = Runtime.ActivePolicyBackend->GetBackendName();
+		ExternalSummary.StateRepresentationMode = Config.StateRepresentationMode;
+		ExternalSummary.FinishReason = FinishReason;
+		ExternalSummary.TotalReward = Runtime.LastEpisodeResult.TotalReward;
+		ExternalSummary.EpisodeDuration = GetWorld() ? GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt : 0.0f;
+		ExternalSummary.TowardGoalCount = Runtime.LastEpisodeResult.TowardGoalCount;
+		ExternalSummary.TowardCoverCount = Runtime.LastEpisodeResult.TowardCoverCount;
+		ExternalSummary.RandomMoveCount = Runtime.LastEpisodeResult.RandomMoveCount;
+	}
+	const FDSimEpisodeSummary& Summary = IsValid(Runtime.ActiveAlgorithm)
+		? Runtime.ActiveAlgorithm->GetCurrentEpisodeSummary() : ExternalSummary;
 
 	const FString SummaryFile = BuildEpisodeSummaryFileName(Config);
 	const bool bFileAlreadyExists = FPaths::FileExists(SummaryFile);

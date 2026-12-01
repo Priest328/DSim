@@ -3,10 +3,15 @@
 #include "IWebSocket.h"
 #include "Async/Async.h"
 
+UDSimWebSocketClient::UDSimWebSocketClient()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+}
+
 void UDSimWebSocketClient::Connect(const FString& Url)
 {
 	check(IsInGameThread());
-	if (Socket.IsValid() && CurrentUrl == Url) return;
+	if (Socket.IsValid() && CurrentUrl == Url && Socket->IsConnected()) return;
 	if (Socket.IsValid())
 	{
 		bClosing = true;
@@ -54,6 +59,11 @@ bool UDSimWebSocketClient::SendText(const FString& Text)
 }
 
 bool UDSimWebSocketClient::IsConnected() const { return Socket.IsValid() && Socket->IsConnected(); }
+void UDSimWebSocketClient::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	OnTick.Broadcast();
+}
 void UDSimWebSocketClient::DispatchConnected() { check(IsInGameThread()); OnConnected.Broadcast(); }
 void UDSimWebSocketClient::DispatchText(const FString& Text) { check(IsInGameThread()); OnText.Broadcast(Text); }
 void UDSimWebSocketClient::DispatchFailure(const FString& Reason) { check(IsInGameThread()); OnFailure.Broadcast(Reason); }

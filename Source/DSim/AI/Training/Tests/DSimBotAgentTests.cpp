@@ -30,7 +30,7 @@ bool FDSimBotAgentLifecycleTest::RunTest(const FString&)
 	const EDSimEpisodeFinishReason Reasons[] = {
 		EDSimEpisodeFinishReason::GoalReached, EDSimEpisodeFinishReason::BotKilledByDrone,
 		EDSimEpisodeFinishReason::DroneCrashed, EDSimEpisodeFinishReason::Timeout,
-		EDSimEpisodeFinishReason::StoppedManually};
+		EDSimEpisodeFinishReason::StoppedManually, EDSimEpisodeFinishReason::ExternalPolicyError};
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Reasons); ++Index)
 	{
 		Id.EpisodeId = Index + 1;
@@ -50,11 +50,11 @@ bool FDSimBotAgentLifecycleTest::RunTest(const FString&)
 		TestTrue(TEXT("Reward reconciled"), FMath::IsNearlyEqual(Final.TransitionReward + Final.UnassignedReward, Final.TotalReward));
 		TestEqual(TEXT("Terminated flag"), Step.bTerminated, Index < 3);
 		TestEqual(TEXT("Truncated flag"), Step.bTruncated, Index == 3);
-		TestEqual(TEXT("Aborted flag"), Step.bAborted, Index == 4);
+		TestEqual(TEXT("Aborted flag"), Step.bAborted, Index >= 4);
 		TestFalse(TEXT("No duplicate transition"), Agent->DequeueTransition(Step));
 	}
 	TestEqual(TEXT("One callback per accepted action"), Callbacks, static_cast<int32>(UE_ARRAY_COUNT(Reasons)));
-	Id.EpisodeId = 6;
+	Id.EpisodeId = 7;
 	Backend->TerminalReward = 1.0f;
 	Agent->BeginEpisode(Id, nullptr);
 	Agent->AddReward(0.25f);

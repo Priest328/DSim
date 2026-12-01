@@ -49,7 +49,12 @@ void UBTService_SelectPPOAction::TickNode(
 		if (!Goal.IsNearlyZero()) Agent->SetGoalPosition(Goal);
 		Agent->CompleteTransition();
 		FDSimAction Selected;
-		if (!Agent->RequestAction(Selected)) return;
+		if (!Agent->RequestAction(Selected))
+		{
+			if (Agent->UsesAsynchronousPolicy())
+				BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(EBotAction::None));
+			return;
+		}
 		BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(Selected.DiscreteAction));
 		return;
 	}

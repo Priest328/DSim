@@ -6,6 +6,7 @@
 #include "DSimPolicyBackend.generated.h"
 
 class UDSimBotTrainingAlgorithmComponent;
+DECLARE_MULTICAST_DELEGATE_OneParam(FDSimPolicyFailure, const FString&);
 
 /** Policy interface. The agent owns the episode boundary and transition delivery. */
 UCLASS(Abstract)
@@ -13,7 +14,10 @@ class DSIM_API UDSimPolicyBackend : public UObject
 {
 	GENERATED_BODY()
 public:
-	virtual void BeginEpisode() { EpisodeReward = 0.0f; }
+	virtual void BeginEpisode(const FDSimStepId& Id) { EpisodeReward = 0.0f; }
+	virtual void ConfigureExternal(const FString& Url, float TimeoutSeconds) {}
+	virtual bool IsAsynchronous() const { return false; }
+	virtual FString GetBackendName() const { return GetClass()->GetName(); }
 	virtual void SetGoalPosition(const FVector& Goal) {}
 	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) { return false; }
 	virtual void RecordAction(const FDSimAction& Action) {}
@@ -24,6 +28,7 @@ public:
 	virtual void OnTransition(const FDSimStepResult& Result) {}
 	virtual void OnEpisodeCompleted(const FDSimEpisodeResult& Result) {}
 	virtual bool AllowsLegacyNone() const { return false; }
+	FDSimPolicyFailure OnFailure;
 protected:
 	float EpisodeReward = 0.0f;
 };

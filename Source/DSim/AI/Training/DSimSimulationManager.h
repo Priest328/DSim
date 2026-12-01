@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "DSim/AI/Training/DSimTrainingTypes.h"
+#include "DSim/AI/Training/DSimAgentTypes.h"
 #include "DSim/Character/Drone/DSimDronePawn.h"
 #include "DSimSimulationManager.generated.h"
 
@@ -67,6 +68,12 @@ struct FDSimExperimentPairConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Algorithm")
 	TSubclassOf<UDSimPolicyBackend> PolicyBackendClass;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "External Policy")
+	FString PolicyServerUrl = TEXT("ws://127.0.0.1:8765");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "External Policy", meta = (ClampMin = "0.1"))
+	float PolicyResponseTimeoutSeconds = 5.0f;
+
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Algorithm")
 	TObjectPtr<UDSimBotTrainingAlgorithmConfig> AlgorithmConfig = nullptr;
 
@@ -114,6 +121,12 @@ struct FDSimExperimentPairRuntime
 
 	UPROPERTY()
 	TObjectPtr<UDSimBotTrainingAlgorithmComponent> ActiveAlgorithm = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDSimPolicyBackend> ActivePolicyBackend = nullptr;
+
+	FDSimEpisodeResult LastEpisodeResult;
+	float EpisodeStartedAt = 0.0f;
 
 	FTimerHandle TimeoutTimerHandle;
 	FTimerHandle NextEpisodeTimerHandle;
