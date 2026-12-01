@@ -10,7 +10,7 @@ from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
 from policies.random_policy import RandomPolicy
-from protocol import VERSION, SCHEMA_VERSION, ProtocolError, action_request, decode, episode_message, error, response, transition
+from protocol import VERSION, SCHEMA_VERSION, ProtocolError, action_request, decode, episode_message, episode_end, error, response, transition
 
 LOG = logging.getLogger("dsim.bridge")
 
@@ -66,7 +66,7 @@ async def _handle_messages(websocket, policy: RandomPolicy) -> None:
                     policy.on_transition(message)
                     LOG.info("transition %s reward=%s action=%s", key, message["reward"], message["action"])
             elif kind == "episode_end":
-                key = episode_message(message, "episode_end")
+                key = episode_end(message)
                 if key[:3] != active_episode:
                     raise ProtocolError("inactive_episode")
                 policy.end_episode(message)

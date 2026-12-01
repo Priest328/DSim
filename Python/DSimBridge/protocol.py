@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import math
 from typing import Any
 
 VERSION = 1
@@ -66,13 +65,30 @@ def episode_message(message: dict[str, Any], expected_type: str) -> tuple[int, i
 
 def transition(message: dict[str, Any]) -> tuple[int, int, int, int]:
     key = episode_message(message, "transition")
-    if type(message.get("reward")) not in (int, float) or not math.isfinite(message["reward"]):
+    if type(message.get("reward")) not in (int, float) or not -1e8 < message["reward"] < 1e8:
         raise ProtocolError("invalid_reward")
     if any(type(message.get(field)) is not bool for field in ("terminated", "truncated", "aborted")):
         raise ProtocolError("invalid_transition_flags")
+    for field in ("observation", "next_observation"):
+        values = message.get(field)
+        if not isinstance(values, list) or not values or any(
+            type(value) not in (int, float) or not -1e8 < value < 1e8 for value in values
+        ):
+            raise ProtocolError(f"invalid_{field}")
     action = message.get("action")
     if not isinstance(action, dict) or action.get("kind") != "discrete" or type(action.get("value")) not in (int, float) or action["value"] not in ACTIONS:
         raise ProtocolError("invalid_action")
+    return key
+
+
+def episode_end(message: dict[str, Any]) -> tuple[int, int, int, int]:
+    key = episode_message(message, "episode_end")
+    if type(message.get("total_reward")) not in (int, float) or not -1e12 < message["total_reward"] < 1e12:
+        raise ProtocolError("invalid_total_reward")
+    if not isinstance(message.get("finish_reason"), str) or not message["finish_reason"]:
+        raise ProtocolError("invalid_finish_reason")
+    if type(message.get("aborted")) is not bool:
+        raise ProtocolError("invalid_aborted")
     return key
 
 

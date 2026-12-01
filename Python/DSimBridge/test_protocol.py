@@ -2,7 +2,7 @@ import json
 import unittest
 
 from policies.random_policy import RandomPolicy
-from protocol import ProtocolError, action_request, decode, response, transition
+from protocol import ProtocolError, action_request, decode, episode_end, response, transition
 
 
 class ProtocolTests(unittest.TestCase):
@@ -32,12 +32,20 @@ class ProtocolTests(unittest.TestCase):
     def test_transition_validation(self):
         message = {**self.request, "type": "transition", "reward": 0.5,
                    "terminated": False, "truncated": False, "aborted": False,
+                   "observation": [0.1], "next_observation": [0.2],
                    "action": {"kind": "discrete", "value": 1}}
         self.assertEqual(transition(message), (5, 0, 2, 3))
         for field, value in (("reward", float("nan")), ("terminated", 1),
                              ("action", {"kind": "discrete", "value": 0})):
             with self.subTest(field=field), self.assertRaises(ProtocolError):
                 transition({**message, field: value})
+
+    def test_episode_end_validation(self):
+        message = {**self.request, "type": "episode_end", "total_reward": 0.4,
+                   "finish_reason": "GoalReached", "aborted": False}
+        self.assertEqual(episode_end(message), (5, 0, 2, 3))
+        with self.assertRaises(ProtocolError):
+            episode_end({**message, "aborted": "false"})
 
 
 if __name__ == "__main__":

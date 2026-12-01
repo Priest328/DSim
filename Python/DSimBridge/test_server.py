@@ -32,9 +32,10 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(json.loads(await ws.recv()), first)
                     await ws.send(json.dumps({**base, "type": "transition", "reward": 0.4,
                                               "action": {"kind": "discrete", "value": 1},
+                                              "observation": [0.1] * 7, "next_observation": [0.2] * 7,
                                               "terminated": True, "truncated": False, "aborted": False}))
                     await ws.send(json.dumps({**base, "type": "episode_end", "total_reward": 0.4,
-                                              "finish_reason": "GoalReached"}))
+                                              "finish_reason": "GoalReached", "aborted": False}))
                     # A second request for an ended episode must be rejected.
                     await ws.send(json.dumps(request))
                     self.assertEqual(json.loads(await ws.recv())["code"], "inactive_episode")
