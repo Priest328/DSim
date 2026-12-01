@@ -7,6 +7,7 @@ import json
 import logging
 
 from websockets.asyncio.server import serve
+from websockets.exceptions import ConnectionClosed
 
 from policies.random_policy import RandomPolicy
 from protocol import VERSION, SCHEMA_VERSION, ProtocolError, action_request, decode, episode_message, error, response, transition
@@ -15,6 +16,13 @@ LOG = logging.getLogger("dsim.bridge")
 
 
 async def handle(websocket, policy: RandomPolicy) -> None:
+    try:
+        await _handle_messages(websocket, policy)
+    except ConnectionClosed as exc:
+        LOG.info("client disconnected: %s", exc)
+
+
+async def _handle_messages(websocket, policy: RandomPolicy) -> None:
     acknowledged = False
     seen: dict[tuple[int, int, int, int], dict] = {}
     completed: set[tuple[int, int, int, int]] = set()
