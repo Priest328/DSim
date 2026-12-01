@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 VERSION = 1
+SCHEMA_VERSION = 1
 ACTIONS = {1: "TowardGoal", 2: "TowardCover", 3: "RandomMove"}
 REQUIRED_IDS = ("run_id", "pair_index", "episode_id", "step_index")
 
@@ -20,7 +22,7 @@ def decode(raw: str) -> dict[str, Any]:
         raise ProtocolError("invalid_json") from exc
     if not isinstance(message, dict) or not isinstance(message.get("type"), str):
         raise ProtocolError("invalid_message")
-    if message.get("protocol_version") != VERSION:
+    if type(message.get("protocol_version")) is not int or message["protocol_version"] != VERSION:
         raise ProtocolError("unsupported_protocol_version")
     return message
 
@@ -39,6 +41,8 @@ def action_request(message: dict[str, Any]) -> tuple[tuple[int, int, int, int], 
     if message.get("type") != "action_request":
         raise ProtocolError("unexpected_type")
     key = ids(message)
+    if type(message.get("schema_version")) is not int or message["schema_version"] != SCHEMA_VERSION:
+        raise ProtocolError("unsupported_schema_version")
     observation = message.get("observation")
     allowed = message.get("allowed_actions")
     if not isinstance(observation, list) or not observation or any(
@@ -52,10 +56,31 @@ def action_request(message: dict[str, Any]) -> tuple[tuple[int, int, int, int], 
     return key, allowed
 
 
+def episode_message(message: dict[str, Any], expected_type: str) -> tuple[int, int, int, int]:
+    if message.get("type") != expected_type:
+        raise ProtocolError("unexpected_type")
+    if type(message.get("schema_version")) is not int or message["schema_version"] != SCHEMA_VERSION:
+        raise ProtocolError("unsupported_schema_version")
+    return ids(message)
+
+
+def transition(message: dict[str, Any]) -> tuple[int, int, int, int]:
+    key = episode_message(message, "transition")
+    if type(message.get("reward")) not in (int, float) or not math.isfinite(message["reward"]):
+        raise ProtocolError("invalid_reward")
+    if any(type(message.get(field)) is not bool for field in ("terminated", "truncated", "aborted")):
+        raise ProtocolError("invalid_transition_flags")
+    action = message.get("action")
+    if not isinstance(action, dict) or action.get("kind") != "discrete" or type(action.get("value")) not in (int, float) or action["value"] not in ACTIONS:
+        raise ProtocolError("invalid_action")
+    return key
+
+
 def response(message: dict[str, Any], value: int) -> dict[str, Any]:
     if value not in ACTIONS:
         raise ProtocolError("invalid_action")
     return {"type": "action_response", "protocol_version": VERSION,
+            "schema_version": SCHEMA_VERSION,
             **{name: message[name] for name in REQUIRED_IDS},
             "action": {"kind": "discrete", "value": value, "name": ACTIONS[value]}}
 

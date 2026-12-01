@@ -2,12 +2,13 @@ import json
 import unittest
 
 from policies.random_policy import RandomPolicy
-from protocol import ProtocolError, action_request, decode, response
+from protocol import ProtocolError, action_request, decode, response, transition
 
 
 class ProtocolTests(unittest.TestCase):
     def setUp(self):
         self.request = {"type": "action_request", "protocol_version": 1, "run_id": 5,
+                        "schema_version": 1,
                         "pair_index": 0, "episode_id": 2, "step_index": 3,
                         "observation": [0.1, 0.0], "allowed_actions": [1, 2, 3]}
 
@@ -27,6 +28,16 @@ class ProtocolTests(unittest.TestCase):
                            ("observation", [float("nan")]), ("episode_id", True)):
             with self.subTest(key=key, value=value), self.assertRaises(ProtocolError):
                 action_request({**self.request, key: value})
+
+    def test_transition_validation(self):
+        message = {**self.request, "type": "transition", "reward": 0.5,
+                   "terminated": False, "truncated": False, "aborted": False,
+                   "action": {"kind": "discrete", "value": 1}}
+        self.assertEqual(transition(message), (5, 0, 2, 3))
+        for field, value in (("reward", float("nan")), ("terminated", 1),
+                             ("action", {"kind": "discrete", "value": 0})):
+            with self.subTest(field=field), self.assertRaises(ProtocolError):
+                transition({**message, field: value})
 
 
 if __name__ == "__main__":
