@@ -1,0 +1,87 @@
+"""Exercise the Gym adapter against a minimal Unreal-side WebSocket peer."""
+import asyncio
+import json
+import socket
+import threading
+import unittest
+
+from websockets.asyncio.client import connect
+
+from gym_env import DSimGymEnv, DSimBridgeError, FEATURES, SCALES
+
+
+class GymEnvTests(unittest.TestCase):
+    def test_two_episodes_and_reward_accounting(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        env = DSimGymEnv(port=port, timeout=5)
+        errors = []
+
+        async def unreal():
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({"type": "hello", "protocol_version": 1}))
+                assert json.loads(await ws.recv())["type"] == "hello_ack"
+                for episode in (1, 2):
+                    base = {"protocol_version": 1, "schema_version": 1, "run_id": 20,
+                            "pair_index": 0, "episode_id": episode, "step_index": 0}
+                    if episode == 2:
+                        reset = json.loads(await ws.recv())
+                        assert reset["type"] == "reset_request"
+                        assert reset["episode_id"] == episode
+                    await ws.send(json.dumps({**base, "type": "episode_start",
+                                              "observation_features": FEATURES,
+                                              "observation_scales": SCALES,
+                                              "terminal_rewards": {"goal_reached": 1.0}}))
+                    if episode == 1:
+                        reset = json.loads(await ws.recv())
+                        assert reset["type"] == "reset_request"
+                        assert reset["episode_id"] == episode
+                    observation = [0.1] * 6 + [1.0]
+                    await ws.send(json.dumps({**base, "type": "action_request",
+                                              "observation": observation,
+                                              "feature_names": FEATURES,
+                                              "allowed_actions": [1, 2, 3]}))
+                    action = json.loads(await ws.recv())
+                    assert action["action"]["value"] == episode
+                    await ws.send(json.dumps({**base, "type": "transition",
+                                              "observation": observation,
+                                              "next_observation": [0.2] * 6 + [1.0],
+                                              "action": action["action"], "reward": 0.25,
+                                              "terminated": episode == 1,
+                                              "truncated": episode == 2, "aborted": False}))
+                    await ws.send(json.dumps({**base, "type": "episode_end",
+                                              "finish_reason": "GoalReached" if episode == 1 else "Timeout",
+                                              "total_reward": 1.25, "unassigned_reward": 1.0,
+                                              "aborted": False}))
+
+        def run_peer():
+            try:
+                asyncio.run(unreal())
+            except BaseException as exc:
+                errors.append(exc)
+
+        peer = threading.Thread(target=run_peer)
+        peer.start()
+        try:
+            for episode in (1, 2):
+                observation, info = env.reset()
+                self.assertEqual(observation.shape, (7,))
+                self.assertEqual(info["episode_id"], episode)
+                _, reward, terminated, truncated, info = env.step(episode - 1)
+                self.assertAlmostEqual(reward, 1.25)
+                self.assertEqual((terminated, truncated), (episode == 1, episode == 2))
+                self.assertEqual(info["episode_length"], 1)
+                with self.assertRaises(DSimBridgeError):
+                    env.step(0)
+        finally:
+            env.close()
+            peer.join(timeout=5)
+        self.assertFalse(peer.is_alive())
+        if errors:
+            raise errors[0]
+
+
+if __name__ == "__main__":
+    unittest.main()
