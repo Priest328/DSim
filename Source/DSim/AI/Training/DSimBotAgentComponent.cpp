@@ -25,6 +25,8 @@ void UDSimBotAgentComponent::BeginEpisode(const FDSimStepId& InitialId, UDSimBot
 	CompletedActions = 0;
 	TowardGoalCount = TowardCoverCount = RandomMoveCount = 0;
 	LastEpisodeResult = FDSimEpisodeResult();
+	CompletedTransitions.Reset();
+	DiagnosticTransitionsEvicted = 0;
 	bActionPending = false;
 	Backend = ConfiguredBackend;
 	if (!IsValid(Backend) && IsValid(InAlgorithm))
@@ -50,6 +52,18 @@ void UDSimBotAgentComponent::SetPolicyBackend(UDSimPolicyBackend* InBackend)
 bool UDSimBotAgentComponent::UsesAsynchronousPolicy() const
 {
 	return IsValid(Backend) && Backend->IsAsynchronous();
+}
+
+void UDSimBotAgentComponent::SetDecisionPaused(bool bPaused)
+{
+	if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this))
+		Manager->SetPairDecisionPaused(CurrentId.Agent.PairIndex, bPaused);
+}
+
+void UDSimBotAgentComponent::SetBrainPaused(bool bPaused)
+{
+	if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this))
+		Manager->SetPairBrainPaused(CurrentId.Agent.PairIndex, bPaused);
 }
 
 void UDSimBotAgentComponent::HandlePolicyFailure(const FString& Reason)
@@ -100,8 +114,9 @@ FDSimActionSpec UDSimBotAgentComponent::GetActionSpec() const
 bool UDSimBotAgentComponent::RequestAction(FDSimAction& OutAction)
 {
 	if (!bEpisodeActive || !IsValid(Backend) || bActionPending) return false;
-	if (!Backend->SelectAction(Observe(), GetActionSpec(), OutAction)) return false;
-	return SubmitAction(OutAction);
+	const FDSimObservation CurrentObservation = Observe();
+	if (!Backend->SelectAction(CurrentObservation, GetActionSpec(), OutAction)) return false;
+	return SubmitActionWithObservation(OutAction, Backend->GetSelectedObservation(CurrentObservation));
 }
 
 void UDSimBotAgentComponent::SetGoalPosition(const FVector& Goal)
@@ -111,11 +126,16 @@ void UDSimBotAgentComponent::SetGoalPosition(const FVector& Goal)
 
 bool UDSimBotAgentComponent::SubmitAction(const FDSimAction& Action)
 {
+	return SubmitActionWithObservation(Action, Observe());
+}
+
+bool UDSimBotAgentComponent::SubmitActionWithObservation(const FDSimAction& Action, const FDSimObservation& StartObservation)
+{
 	if (!bEpisodeActive || !IsValid(Backend) || bActionPending || Action.Kind != EDSimActionKind::Discrete ||
 		(!GetActionSpec().DiscreteActions.Contains(Action.DiscreteAction) &&
 		!(Backend->AllowsLegacyNone() && Action.DiscreteAction == EBotAction::None))) return false;
 	PendingAction = Action;
-	PendingObservation = Observe();
+	PendingObservation = StartObservation;
 	bActionPending = true;
 	++AcceptedActions;
 	switch (Action.DiscreteAction)
@@ -131,6 +151,12 @@ bool UDSimBotAgentComponent::SubmitAction(const FDSimAction& Action)
 
 void UDSimBotAgentComponent::AddReward(float Reward)
 {
+	if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this);
+		Manager && Manager->IsPairDecisionPaused(CurrentId.Agent.PairIndex))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[GymPause] Suppressed reward %.4f while waiting for action"), Reward);
+		return;
+	}
 	if (bEpisodeActive && IsValid(Backend)) Backend->AddReward(Reward);
 }
 

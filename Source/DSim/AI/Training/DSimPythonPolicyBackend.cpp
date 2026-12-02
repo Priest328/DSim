@@ -1,6 +1,8 @@
 #include "DSim/AI/Training/DSimPythonPolicyBackend.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/AI/Training/DSimWebSocketClient.h"
+#include "DSim/AI/Training/DSimSimulationManager.h"
+#include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -78,6 +80,18 @@ void UDSimPythonPolicyBackend::SendEpisodeStart()
 	if (bFailed || !bHelloAcked) return;
 	const TSharedRef<FJsonObject> Json = MakeMessage(TEXT("episode_start"), CurrentId);
 	Json->SetNumberField(TEXT("schema_version"), 1);
+	const TSharedRef<FJsonObject> Rewards = MakeShared<FJsonObject>();
+	Rewards->SetNumberField(TEXT("goal_reached"), GoalReward);
+	Rewards->SetNumberField(TEXT("bot_killed"), BotKilledReward);
+	Rewards->SetNumberField(TEXT("drone_crashed"), DroneCrashedReward);
+	Rewards->SetNumberField(TEXT("timeout"), TimeoutReward);
+	Json->SetObjectField(TEXT("terminal_rewards"), Rewards);
+	TArray<TSharedPtr<FJsonValue>> Features;
+	for (const TCHAR* Name : {TEXT("goal_dx"), TEXT("goal_dy"), TEXT("drone_dx"), TEXT("drone_dy"),
+		TEXT("velocity_x"), TEXT("velocity_y"), TEXT("drone_valid")})
+		Features.Add(MakeShared<FJsonValueString>(Name));
+	Json->SetArrayField(TEXT("observation_features"), Features);
+	Json->SetArrayField(TEXT("observation_scales"), Numbers({10000.0f, 10000.0f, 10000.0f, 10000.0f, 1000.0f, 1000.0f, 1.0f}));
 	bEpisodeStarted = Send(Json);
 	WaitStartedAt = FPlatformTime::Seconds();
 }
@@ -94,9 +108,14 @@ bool UDSimPythonPolicyBackend::SelectAction(const FDSimObservation& Observation,
 	if (bRequestPending) return false;
 	PendingId = CurrentId;
 	PendingSpec = Spec;
+	RequestedObservation = Observation;
 	const TSharedRef<FJsonObject> Json = MakeMessage(TEXT("action_request"), PendingId);
 	Json->SetNumberField(TEXT("schema_version"), Observation.SchemaVersion);
 	Json->SetArrayField(TEXT("observation"), Numbers(Observation.Values));
+	TArray<TSharedPtr<FJsonValue>> FeatureNames;
+	for (const FName& Name : Observation.FeatureNames)
+		FeatureNames.Add(MakeShared<FJsonValueString>(Name.ToString()));
+	Json->SetArrayField(TEXT("feature_names"), FeatureNames);
 	TArray<TSharedPtr<FJsonValue>> Allowed;
 	for (EBotAction Action : Spec.DiscreteActions) Allowed.Add(MakeShared<FJsonValueNumber>(static_cast<uint8>(Action)));
 	Json->SetArrayField(TEXT("allowed_actions"), Allowed);
@@ -135,6 +154,23 @@ void UDSimPythonPolicyBackend::HandleText(const FString& Text)
 		Fail(Code);
 		return;
 	}
+	if (Type == TEXT("reset_request"))
+	{
+		double Run = -1, Pair = -1, Episode = -1;
+		const bool bValidIds = Json->TryGetNumberField(TEXT("run_id"), Run) &&
+			Json->TryGetNumberField(TEXT("pair_index"), Pair) &&
+			Json->TryGetNumberField(TEXT("episode_id"), Episode) &&
+			Run >= 0 && Pair >= 0 && Episode > 0 &&
+			Run == FMath::FloorToDouble(Run) && Pair == FMath::FloorToDouble(Pair) && Episode == FMath::FloorToDouble(Episode);
+		UDSimBotAgentComponent* Agent = GetTypedOuter<UDSimBotAgentComponent>();
+		ADSimSimulationManager* Manager = Agent ? UDSimBlueprintFunctionLibrary::GetSimulationManager(Agent) : nullptr;
+		if (bGymControlled && bHelloAcked && bValidIds && Manager &&
+			Manager->RequestGymReset(static_cast<int32>(Pair), static_cast<int32>(Run), static_cast<int32>(Episode))) return;
+		const TSharedRef<FJsonObject> Reply = MakeMessage(TEXT("error"), CurrentId);
+		Reply->SetStringField(TEXT("code"), TEXT("reset_rejected"));
+		Send(Reply);
+		return;
+	}
 	if (Type != TEXT("action_response")) { Fail(TEXT("unexpected message type")); return; }
 	double Run = -1, Pair = -1, Episode = -1, Step = -1, Schema = -1;
 	if (!Json->TryGetNumberField(TEXT("run_id"), Run) || !Json->TryGetNumberField(TEXT("pair_index"), Pair) ||
@@ -160,6 +196,7 @@ void UDSimPythonPolicyBackend::HandleText(const FString& Text)
 	ReadyAction.ContinuousValues.Reset();
 	bRequestPending = false;
 	bReady = true;
+	if (UDSimBotAgentComponent* Agent = GetTypedOuter<UDSimBotAgentComponent>()) Agent->SetBrainPaused(false);
 }
 
 void UDSimPythonPolicyBackend::OnTransition(const FDSimStepResult& Result)

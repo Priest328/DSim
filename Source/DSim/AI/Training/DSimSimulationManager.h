@@ -74,6 +74,10 @@ struct FDSimExperimentPairConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "External Policy", meta = (ClampMin = "0.1"))
 	float PolicyResponseTimeoutSeconds = 5.0f;
 
+	// Each subsequent episode begins only after Gymnasium reset_request.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "External Policy")
+	bool bGymControlled = false;
+
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Algorithm")
 	TObjectPtr<UDSimBotTrainingAlgorithmConfig> AlgorithmConfig = nullptr;
 
@@ -127,6 +131,12 @@ struct FDSimExperimentPairRuntime
 
 	FDSimEpisodeResult LastEpisodeResult;
 	float EpisodeStartedAt = 0.0f;
+	float PausedWorldSeconds = 0.0f;
+	float PauseBeganAt = 0.0f;
+	float BotTimeDilation = 1.0f;
+	float DroneTimeDilation = 1.0f;
+	bool bDecisionPaused = false;
+	bool bBrainPaused = false;
 
 	FTimerHandle TimeoutTimerHandle;
 	FTimerHandle NextEpisodeTimerHandle;
@@ -156,6 +166,11 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "DSim|Experiment")
 	void FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeFinishReason FinishReason);
+
+	bool RequestGymReset(int32 PairIndex, int32 RequestedRunId, int32 RequestedEpisodeId);
+	void SetPairDecisionPaused(int32 PairIndex, bool bPaused);
+	void SetPairBrainPaused(int32 PairIndex, bool bPaused);
+	bool IsPairDecisionPaused(int32 PairIndex) const;
 
 	UFUNCTION(BlueprintCallable, Category = "DSim|Events")
 	void NotifyBotReachedGoal(AActor* BotActor);
@@ -224,4 +239,5 @@ private:
 	TArray<FDSimExperimentPairRuntime> PairRuntimes;
 
 	bool bStoppingExperiment = false;
+	bool bHasStartedExperiment = false;
 };

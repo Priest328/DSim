@@ -34,12 +34,15 @@ public:
 	FDSimActionSpec GetActionSpec() const;
 	bool IsEpisodeActive() const { return bEpisodeActive; }
 	bool UsesAsynchronousPolicy() const;
+	void SetDecisionPaused(bool bPaused);
+	void SetBrainPaused(bool bPaused);
 	const FDSimEpisodeResult& GetLastEpisodeResult() const { return LastEpisodeResult; }
 	bool HasPendingAction() const { return bActionPending; }
 	int32 GetNextStepIndex() const { return CurrentId.StepIndex; }
 
 private:
 	void PublishTransition(const FDSimAction& Action, EDSimEpisodeFinishReason Reason);
+	bool SubmitActionWithObservation(const FDSimAction& Action, const FDSimObservation& StartObservation);
 	void HandlePolicyFailure(const FString& Reason);
 	UPROPERTY(Transient) TObjectPtr<UDSimPolicyBackend> Backend;
 	UPROPERTY(Transient) TObjectPtr<UDSimPolicyBackend> ConfiguredBackend;

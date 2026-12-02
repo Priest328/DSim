@@ -16,10 +16,13 @@ class DSIM_API UDSimPolicyBackend : public UObject
 public:
 	virtual void BeginEpisode(const FDSimStepId& Id) { EpisodeReward = 0.0f; }
 	virtual void ConfigureExternal(const FString& Url, float TimeoutSeconds) {}
+	virtual void SetGymControlled(bool bControlled) {}
 	virtual bool IsAsynchronous() const { return false; }
 	virtual FString GetBackendName() const { return GetClass()->GetName(); }
 	virtual void SetGoalPosition(const FVector& Goal) {}
 	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) { return false; }
+	// Async policies may have received this observation before the action reply arrived.
+	virtual FDSimObservation GetSelectedObservation(const FDSimObservation& CurrentObservation) const { return CurrentObservation; }
 	virtual void RecordAction(const FDSimAction& Action) {}
 	virtual void AddReward(float Reward) { EpisodeReward += Reward; }
 	virtual float GetEpisodeReward() const { return EpisodeReward; }

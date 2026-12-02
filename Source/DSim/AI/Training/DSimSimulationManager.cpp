@@ -1,15 +1,20 @@
 #include "DSim/AI/Training/DSimSimulationManager.h"
 
 #include "BehaviorTree/BehaviorTreeComponent.h"
+#include "BehaviorTree/BlackboardComponent.h"
+#include "BrainComponent.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/AI/Training/DSimPolicyBackend.h"
+#include "DSim/AI/Training/DSimPythonPolicyBackend.h"
 #include "DSim/Character/DSimCharacter.h"
 #include "DSim/Character/Drone/Components/DSimDroneTelemetryComponent.h"
 #include "GameFramework/MovementComponent.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 ADSimSimulationManager::ADSimSimulationManager()
 {
@@ -19,6 +24,48 @@ ADSimSimulationManager::ADSimSimulationManager()
 void ADSimSimulationManager::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// Optional command-line limits for isolated smoke runs; editor settings stay unchanged.
+	int32 PairLimit = 0;
+	int32 EpisodeLimit = 0;
+	int32 RunIdOverride = 0;
+	FString PolicyUrlOverride;
+	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeLimit="), EpisodeLimit);
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimRunId="), RunIdOverride) && RunIdOverride > 0)
+	{
+		RunId = RunIdOverride;
+	}
+	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimPythonPolicy")))
+		{
+			PairConfigs[PairIndex].PolicyBackendClass = UDSimPythonPolicyBackend::StaticClass();
+			if (!PolicyUrlOverride.IsEmpty()) PairConfigs[PairIndex].PolicyServerUrl = PolicyUrlOverride;
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimGymControlled")))
+		{
+			PairConfigs[PairIndex].bGymControlled = true;
+		}
+		if (PairLimit > 0 && PairIndex >= PairLimit)
+		{
+			PairConfigs[PairIndex].bEnabled = false;
+		}
+		if (EpisodeLimit > 0)
+		{
+			PairConfigs[PairIndex].EpisodesCount = FMath::Min(PairConfigs[PairIndex].EpisodesCount, EpisodeLimit);
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimSkipTrainingSave")))
+		{
+			PairConfigs[PairIndex].bSaveTrainingDataAfterEachEpisode = false;
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimFreshTraining")))
+		{
+			PairConfigs[PairIndex].InitialTrainingFile.Empty();
+			PairConfigs[PairIndex].bLoadInitialTrainingFileOnExperimentStart = false;
+		}
+	}
 
 	BuildRuntimes();
 	SaveInitialSnapshots();
@@ -47,7 +94,8 @@ void ADSimSimulationManager::StartExperiment()
 	}
 
 	BuildRuntimes();
-	SaveInitialSnapshots();
+	if (!bHasStartedExperiment) SaveInitialSnapshots();
+	bHasStartedExperiment = true;
 
 	ExperimentState = EDSimExperimentState::Running;
 
@@ -122,6 +170,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	Runtime.CurrentEpisodeId = Runtime.CompletedEpisodes + 1;
 	Runtime.bEpisodeRunning = true;
 	Runtime.EpisodeStartedAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	Runtime.PausedWorldSeconds = 0.0f;
+	Runtime.bDecisionPaused = false;
 	Runtime.LastEpisodeResult = FDSimEpisodeResult();
 
 	// На всякий випадок зупиняємо попередню логіку перед reset.
@@ -159,6 +209,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 			if (!IsValid(Runtime.ActivePolicyBackend) || Runtime.ActivePolicyBackend->GetClass() != Config.PolicyBackendClass)
 				Runtime.ActivePolicyBackend = NewObject<UDSimPolicyBackend>(Agent, Config.PolicyBackendClass);
 			Runtime.ActivePolicyBackend->ConfigureExternal(Config.PolicyServerUrl, Config.PolicyResponseTimeoutSeconds);
+			Runtime.ActivePolicyBackend->SetGymControlled(Config.bGymControlled);
 			Agent->SetPolicyBackend(Runtime.ActivePolicyBackend);
 		}
 		else Agent->SetPolicyBackend(nullptr);
@@ -168,6 +219,15 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		InitialId.Agent.ArenaId = Config.ArenaId;
 		InitialId.EpisodeId = Runtime.CurrentEpisodeId;
 		Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
+	}
+	if (Config.bGymControlled && IsValid(Config.Bot))
+	{
+		if (ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Config.Bot->GetController()))
+		{
+			Controller->StopMovement();
+			if (UBlackboardComponent* Blackboard = Controller->GetBlackboardComponent())
+				Blackboard->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(EBotAction::None));
+		}
 	}
 
 	StartPairLogic(PairIndex);
@@ -183,6 +243,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		Config.EpisodeTimeoutSeconds,
 		false
 	);
+	// Hold the freshly restored actors until Python supplies the first action.
+	if (Config.bGymControlled) SetPairDecisionPaused(PairIndex, true);
 }
 
 void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeFinishReason FinishReason)
@@ -203,6 +265,8 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 	Runtime.bEpisodeRunning = false;
 
 	GetWorldTimerManager().ClearTimer(Runtime.TimeoutTimerHandle);
+	SetPairBrainPaused(PairIndex, false);
+	SetPairDecisionPaused(PairIndex, false);
 
 	StopPairLogic(PairIndex);
 
@@ -240,7 +304,95 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 		return;
 	}
 
-	ScheduleNextEpisodeForPair(PairIndex);
+	if (!Config.bGymControlled) ScheduleNextEpisodeForPair(PairIndex);
+}
+
+bool ADSimSimulationManager::RequestGymReset(int32 PairIndex, int32 RequestedRunId, int32 RequestedEpisodeId)
+{
+	if (!PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex) ||
+		!PairConfigs[PairIndex].bEnabled || !PairConfigs[PairIndex].bGymControlled) return false;
+	FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
+	if (RequestedRunId == RunId && ExperimentState == EDSimExperimentState::Running)
+	{
+		if (Runtime.bEpisodeRunning)
+		{
+			if (RequestedEpisodeId == Runtime.CurrentEpisodeId) return true;
+			if (RequestedEpisodeId != Runtime.CurrentEpisodeId + 1) return false;
+			FinishEpisodeForPair(PairIndex, EDSimEpisodeFinishReason::StoppedManually);
+			if (ExperimentState != EDSimExperimentState::Running || Runtime.bPairFinished) return false;
+		}
+		if (Runtime.bPairFinished || RequestedEpisodeId != Runtime.CompletedEpisodes + 1) return false;
+		StartEpisodeForPair(PairIndex);
+		return Runtime.bEpisodeRunning;
+	}
+	if (ExperimentState != EDSimExperimentState::Finished || RequestedRunId <= RunId || RequestedEpisodeId != 1)
+		return false;
+	const FString NewDirectory = FPaths::ProjectSavedDir() / TEXT("Experiments") /
+		FString::Printf(TEXT("Run_%03d"), RequestedRunId);
+	if (IFileManager::Get().DirectoryExists(*NewDirectory)) return false;
+	RunId = RequestedRunId;
+	StartExperiment();
+	return PairRuntimes.IsValidIndex(PairIndex) && PairRuntimes[PairIndex].bEpisodeRunning;
+}
+
+bool ADSimSimulationManager::IsPairDecisionPaused(int32 PairIndex) const
+{
+	return PairRuntimes.IsValidIndex(PairIndex) && PairRuntimes[PairIndex].bDecisionPaused;
+}
+
+void ADSimSimulationManager::SetPairBrainPaused(int32 PairIndex, bool bPaused)
+{
+	if (!PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex) ||
+		!PairConfigs[PairIndex].bGymControlled) return;
+	FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
+	if (Runtime.bBrainPaused == bPaused) return;
+	const ADSimCharacter* Bot = PairConfigs[PairIndex].Bot;
+	ADSimCharacterAIController* Controller = IsValid(Bot) ? Cast<ADSimCharacterAIController>(Bot->GetController()) : nullptr;
+	UBrainComponent* Brain = Controller ? Controller->GetBrainComponent() : nullptr;
+	if (!Brain) return;
+	if (bPaused) Brain->PauseLogic(TEXT("Waiting for Gym action"));
+	else Brain->ResumeLogic(TEXT("Gym action received or episode ended"));
+	Runtime.bBrainPaused = bPaused;
+}
+
+void ADSimSimulationManager::SetPairDecisionPaused(int32 PairIndex, bool bPaused)
+{
+	if (!PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex) ||
+		!PairConfigs[PairIndex].bGymControlled) return;
+	FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
+	const FDSimExperimentPairConfig& Config = PairConfigs[PairIndex];
+	if (Runtime.bDecisionPaused == bPaused || (bPaused && !Runtime.bEpisodeRunning)) return;
+	if (bPaused)
+	{
+		Runtime.PauseBeganAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+		if (IsValid(Config.Bot))
+		{
+			Runtime.BotTimeDilation = Config.Bot->CustomTimeDilation;
+			Config.Bot->CustomTimeDilation = 0.0f;
+		}
+		if (IsValid(Config.Drone))
+		{
+			Runtime.DroneTimeDilation = Config.Drone->CustomTimeDilation;
+			Config.Drone->CustomTimeDilation = 0.0f;
+		}
+		GetWorldTimerManager().PauseTimer(Runtime.TimeoutTimerHandle);
+	}
+	else
+	{
+		if (IsValid(Config.Bot)) Config.Bot->CustomTimeDilation = Runtime.BotTimeDilation;
+		if (IsValid(Config.Drone)) Config.Drone->CustomTimeDilation = Runtime.DroneTimeDilation;
+		GetWorldTimerManager().UnPauseTimer(Runtime.TimeoutTimerHandle);
+		if (GetWorld()) Runtime.PausedWorldSeconds += GetWorld()->GetTimeSeconds() - Runtime.PauseBeganAt;
+	}
+	Runtime.bDecisionPaused = bPaused;
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimGymPauseTrace")))
+	{
+		UE_LOG(LogTemp, Display, TEXT("[GymPause] pair=%d episode=%d paused=%d world=%.6f bot=%s drone=%s"),
+			PairIndex, Runtime.CurrentEpisodeId, bPaused ? 1 : 0,
+			GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f,
+			IsValid(Config.Bot) ? *Config.Bot->GetActorLocation().ToString() : TEXT("invalid"),
+			IsValid(Config.Drone) ? *Config.Drone->GetActorLocation().ToString() : TEXT("invalid"));
+	}
 }
 
 void ADSimSimulationManager::NotifyBotReachedGoal(AActor* BotActor)
@@ -272,7 +424,7 @@ void ADSimSimulationManager::BuildRuntimes()
 		Runtime.CompletedEpisodes = 0;
 		Runtime.CurrentEpisodeId = 0;
 		Runtime.ActiveAlgorithm = nullptr;
-		Runtime.ActivePolicyBackend = nullptr;
+		// Keep the transport/backend alive if a new Run starts in the same process.
 	}
 }
 
@@ -628,9 +780,8 @@ FString ADSimSimulationManager::BuildTelemetryFileName(
 	const FString Directory = BuildPairDirectory(Config);
 	IFileManager::Get().MakeDirectory(*Directory, true);
 
-	return FString::Printf(
-		TEXT("telemetry_ep_%03d.csv"),
-		EpisodeId
+	return FPaths::ConvertRelativePathToFull(
+		Directory / FString::Printf(TEXT("telemetry_ep_%03d.csv"), EpisodeId)
 	);
 }
 
@@ -780,7 +931,7 @@ void ADSimSimulationManager::AppendEpisodeSummary(
 		ExternalSummary.StateRepresentationMode = Config.StateRepresentationMode;
 		ExternalSummary.FinishReason = FinishReason;
 		ExternalSummary.TotalReward = Runtime.LastEpisodeResult.TotalReward;
-		ExternalSummary.EpisodeDuration = GetWorld() ? GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt : 0.0f;
+		ExternalSummary.EpisodeDuration = GetWorld() ? GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds : 0.0f;
 		ExternalSummary.TowardGoalCount = Runtime.LastEpisodeResult.TowardGoalCount;
 		ExternalSummary.TowardCoverCount = Runtime.LastEpisodeResult.TowardCoverCount;
 		ExternalSummary.RandomMoveCount = Runtime.LastEpisodeResult.RandomMoveCount;

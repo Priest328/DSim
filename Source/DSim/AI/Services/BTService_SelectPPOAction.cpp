@@ -47,15 +47,21 @@ void UBTService_SelectPPOAction::TickNode(
 		Agent && Agent->IsEpisodeActive())
 	{
 		if (!Goal.IsNearlyZero()) Agent->SetGoalPosition(Goal);
+		if (Agent->UsesAsynchronousPolicy()) AICon->StopMovement();
 		Agent->CompleteTransition();
 		FDSimAction Selected;
 		if (!Agent->RequestAction(Selected))
 		{
 			if (Agent->UsesAsynchronousPolicy())
+			{
 				BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(EBotAction::None));
+				Agent->SetDecisionPaused(true);
+				Agent->SetBrainPaused(true);
+			}
 			return;
 		}
 		BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(Selected.DiscreteAction));
+		if (Agent->UsesAsynchronousPolicy()) Agent->SetDecisionPaused(false);
 		return;
 	}
 

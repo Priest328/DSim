@@ -17,6 +17,7 @@ bool FDSimPythonPolicyStaleReplyTest::RunTest(const FString&)
 	Backend->PendingId.EpisodeId = 2;
 	Backend->PendingId.StepIndex = 0;
 	Backend->PendingSpec.DiscreteActions = { EBotAction::TowardGoal, EBotAction::TowardCover, EBotAction::RandomMove };
+	Backend->RequestedObservation.Values = { 0.25f, -0.5f };
 	const FString Stale = TEXT("{\"type\":\"action_response\",\"protocol_version\":1,\"schema_version\":1,\"run_id\":12,\"pair_index\":0,\"episode_id\":1,\"step_index\":0,\"action\":{\"kind\":\"discrete\",\"value\":1}}");
 	Backend->HandleText(Stale);
 	TestTrue(TEXT("Stale reply leaves request pending"), Backend->bRequestPending);
@@ -30,6 +31,10 @@ bool FDSimPythonPolicyStaleReplyTest::RunTest(const FString&)
 	FDSimAction Action;
 	TestTrue(TEXT("Action delivered once"), Backend->SelectAction(FDSimObservation(), Backend->PendingSpec, Action));
 	TestEqual(TEXT("Expected action"), Action.DiscreteAction, EBotAction::TowardGoal);
+	FDSimObservation LaterObservation;
+	LaterObservation.Values = { 9.0f, 9.0f };
+	TestEqual(TEXT("Action retains requested observation"),
+		Backend->GetSelectedObservation(LaterObservation).Values[0], 0.25f);
 	return true;
 }
 #endif

@@ -12,9 +12,11 @@ class DSIM_API UDSimPythonPolicyBackend : public UDSimPolicyBackend
 	GENERATED_BODY()
 public:
 	virtual void ConfigureExternal(const FString& Url, float TimeoutSeconds) override;
+	virtual void SetGymControlled(bool bControlled) override { bGymControlled = bControlled; }
 	virtual bool IsAsynchronous() const override { return true; }
 	virtual void BeginEpisode(const FDSimStepId& Id) override;
 	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) override;
+	virtual FDSimObservation GetSelectedObservation(const FDSimObservation& CurrentObservation) const override { return RequestedObservation; }
 	virtual void EndEpisode(EDSimEpisodeFinishReason Reason) override;
 	virtual void OnTransition(const FDSimStepResult& Result) override;
 	virtual void OnEpisodeCompleted(const FDSimEpisodeResult& Result) override;
@@ -33,6 +35,7 @@ private:
 	FDSimStepId PendingId;
 	FDSimAction ReadyAction;
 	FDSimActionSpec PendingSpec;
+	FDSimObservation RequestedObservation;
 	FString Endpoint = TEXT("ws://127.0.0.1:8765");
 	float Timeout = 5.0f;
 	double WaitStartedAt = 0.0;
@@ -42,6 +45,7 @@ private:
 	bool bReady = false;
 	bool bFailed = false;
 	bool bEpisodeActive = false;
+	bool bGymControlled = false;
 	UPROPERTY(EditAnywhere, Category="Python Policy") float GoalReward = 1.0f;
 	UPROPERTY(EditAnywhere, Category="Python Policy") float BotKilledReward = -1.0f;
 	UPROPERTY(EditAnywhere, Category="Python Policy") float DroneCrashedReward = 0.4f;
