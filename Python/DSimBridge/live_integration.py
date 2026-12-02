@@ -19,6 +19,7 @@ def main() -> None:
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--episodes", type=int, default=10)
     parser.add_argument("--check-env", action="store_true")
+    parser.add_argument("--time-scale", type=float, default=1.0)
     args = parser.parse_args()
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -32,10 +33,13 @@ def main() -> None:
                "-DSimGymControlled", "-DSimGymPauseTrace", "-DSimPairLimit=1",
                f"-DSimEpisodeLimit={max(args.episodes + 20, 40)}",
                f"-DSimRunId={args.run_id}", f"-log={log_name}"]
+    if args.time_scale != 1.0:
+        command.append(f"-ExecCmds=slomo {args.time_scale}")
     with (out / "manifest.json").open("w", encoding="utf-8") as file:
         json.dump({"git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                    "command": command, "episodes": args.episodes, "check_env": args.check_env,
-                   "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, file, indent=2)
+                   "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                   "world_time_scale": args.time_scale}, file, indent=2)
     env = DSimGymEnv(timeout=120)
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:

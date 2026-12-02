@@ -11,6 +11,55 @@ from gym_env import DSimGymEnv, DSimBridgeError, FEATURES, SCALES
 
 
 class GymEnvTests(unittest.TestCase):
+    def test_terminal_before_action_is_applied(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        env = DSimGymEnv(port=port, timeout=5)
+        errors = []
+
+        async def unreal():
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({"type": "hello", "protocol_version": 1}))
+                await ws.recv()
+                base = {"protocol_version": 1, "schema_version": 1, "run_id": 21,
+                        "pair_index": 0, "episode_id": 1, "step_index": 0}
+                await ws.send(json.dumps({**base, "type": "episode_start",
+                                          "observation_features": FEATURES,
+                                          "observation_scales": SCALES}))
+                assert json.loads(await ws.recv())["type"] == "reset_request"
+                observation = [0.0] * 6 + [1.0]
+                await ws.send(json.dumps({**base, "type": "action_request",
+                                          "observation": observation,
+                                          "feature_names": FEATURES,
+                                          "allowed_actions": [1, 2, 3]}))
+                assert json.loads(await ws.recv())["action"]["value"] == 1
+                await ws.send(json.dumps({**base, "type": "episode_end",
+                                          "finish_reason": "BotKilledByDrone", "total_reward": -1.0,
+                                          "unassigned_reward": -1.0, "action_count": 0,
+                                          "aborted": False}))
+
+        def run_peer():
+            try:
+                asyncio.run(unreal())
+            except BaseException as exc:
+                errors.append(exc)
+
+        peer = threading.Thread(target=run_peer)
+        peer.start()
+        try:
+            initial, _ = env.reset()
+            final, reward, terminated, truncated, info = env.step(0)
+            self.assertEqual(final.tolist(), initial.tolist())
+            self.assertEqual((reward, terminated, truncated), (-1.0, True, False))
+            self.assertFalse(info["action_executed"])
+            self.assertEqual(info["episode_length"], 0)
+        finally:
+            env.close()
+            peer.join(timeout=5)
+        if errors:
+            raise errors[0]
+
     def test_two_episodes_and_reward_accounting(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

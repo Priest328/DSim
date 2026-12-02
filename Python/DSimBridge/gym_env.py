@@ -117,7 +117,8 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
             raise DSimBridgeError(f"Unreal bridge error: {message.get('code', message['type'])}")
         return message
 
-    def _wait(self, kind: str, expected: tuple[int, int, int] | None = None) -> dict[str, Any]:
+    def _wait(self, kind: str, expected: tuple[int, int, int] | None = None,
+              allow_episode_end: bool = False) -> dict[str, Any]:
         while True:
             message = self._next()
             if message["type"] == "connected":
@@ -126,9 +127,11 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
                 # reset() may have interrupted a previous episode.
                 episode_end(message)
                 continue
-            if message["type"] != kind:
+            if message["type"] != kind and not (allow_episode_end and message["type"] == "episode_end"):
                 raise DSimBridgeError(f"Expected {kind}, got {message['type']}")
-            if kind == "action_request":
+            if message["type"] == "episode_end":
+                key = episode_end(message)
+            elif kind == "action_request":
                 key, allowed = action_request(message)
                 if allowed != [1, 2, 3]:
                     raise DSimBridgeError(f"Unexpected action spec: {allowed}")
@@ -201,7 +204,30 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
                     "schema_version": SCHEMA_VERSION,
                     **{name: request[name] for name in ("run_id", "pair_index", "episode_id", "step_index")},
                     "action": {"kind": "discrete", "value": GYM_TO_DSIM_ACTION[int(action)]}})
-        result = self._wait("transition", key[:3])
+        result = self._wait("transition", key[:3], allow_episode_end=True)
+        if result["type"] == "episode_end":
+            # Unreal may finish while the reply is in flight, before BT accepts it.
+            if result.get("action_count") != self._episode_steps or result["aborted"]:
+                raise DSimBridgeError("Episode ended without a matching executed-action count")
+            reason = result["finish_reason"].split("::")[-1]
+            terminated = reason in ("GoalReached", "BotKilledByDrone", "DroneCrashed")
+            truncated = reason == "Timeout"
+            if not (terminated or truncated):
+                raise DSimBridgeError(f"Unexpected finish reason: {reason}")
+            reward = float(result.get("unassigned_reward", 0.0))
+            if not np.isfinite(reward) or not np.isclose(
+                self._episode_reward + reward, float(result["total_reward"]), atol=1e-3
+            ):
+                raise DSimBridgeError("Early episode end rewards do not reconcile")
+            self._episode_reward += reward
+            self._request = None
+            self._done = True
+            info = self._info()
+            info.update(finish_reason=reason, unassigned_reward=reward,
+                        total_reward=float(result["total_reward"]),
+                        episode_length=self._episode_steps, action_executed=False,
+                        terminal_rewards=self.terminal_rewards)
+            return self._observation(request["observation"]), reward, terminated, truncated, info
         if result["step_index"] != key[3]:
             raise DSimBridgeError("Transition step ID differs from action request")
         if result["action"]["value"] != GYM_TO_DSIM_ACTION[int(action)]:
@@ -229,7 +255,7 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
             reward += unassigned
             info.update(finish_reason=reason, unassigned_reward=unassigned,
                         total_reward=float(end["total_reward"]), episode_length=self._episode_steps,
-                        terminal_rewards=self.terminal_rewards)
+                        terminal_rewards=self.terminal_rewards, action_executed=True)
             if not np.isclose(self._episode_reward + reward, float(end["total_reward"]), atol=1e-3):
                 raise DSimBridgeError("Transition rewards do not reconcile with episode total")
             self._request = None
