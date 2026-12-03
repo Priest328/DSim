@@ -27,6 +27,19 @@ All policies ran for 50 episodes on one arena with base scenario seed 5000 and `
 
 The trained checkpoint simply reproduces TowardGoal in this test. Two terminal `action_executed=false` calls occurred in Untrained PPO; UE action counts exclude them. Files: `Saved/Experiments/Run_140`–`Run_143` (`manifest.json`, `python_trace.jsonl`, `episode_summary.csv`, `benchmark_result.json`) and `Saved/Logs/DSim_Benchmark_140.log`–`143.log`. Run_140's derived result uses an approximate wall time because the original runner failed after writing the raw 50-episode trace; the typo was fixed and other policies completed normally.
 
+## Diversified paired-start benchmark
+
+These runs add `-DSimScenarioJitter=150` and use the same base seed 5000 and Python policy seed 7001. All 50 initial observations are distinct within each run and match **exactly by episode number across all four policies**. UE's asynchronous timing still prevents guaranteed identical trajectories after reset. Run_151 was interrupted at 29/50 and is excluded; TowardGoal was rerun from episode 1 under new RunId 161.
+
+| Policy / RunId | Goal | Bot killed | Drone crash | Timeout | Mean reward | Mean executed actions | TowardGoal / Cover / RandomMove |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Random / 150 | 2% | 98% | 0% | 0% | −1.200 | 19.30 | 295 / 377 / 293 |
+| TowardGoal / 161 | 100% | 0% | 0% | 0% | 1.819 | 42.62 | 2131 / 0 / 0 |
+| Untrained PPO / 162 | 0% | 100% | 0% | 0% | −1.262 | 16.74 | 281 / 266 / 290 |
+| Trained PPO / 163 | 100% | 0% | 0% | 0% | 1.821 | 42.60 | 2130 / 0 / 0 |
+
+Random and Untrained PPO sampled stochastically; TowardGoal and Trained PPO acted deterministically. All runs used `slomo 10`. No policy had `DroneCrashed` or `Timeout`. The checkpoint again offers no observed improvement over TowardGoal, because it selects that action exclusively. Raw files and manifests: `Saved/Experiments/Run_150`, `Run_161`–`Run_163`; UE logs: `Saved/Logs/DSim_Benchmark_150.log` and `DSim_Benchmark_161.log`–`163.log`.
+
 ## Simulation speed check
 
 Run_134 (`slomo 1`) and Run_135 (`slomo 10`) used identical cyclic actions, base seed 5000, and ten episodes. `slomo 1` produced 177 Gym steps in 181.19 active wall seconds (0.98 steps/s), mean reward −1.048. `slomo 10` produced 183 steps in 21.29 seconds (8.59 steps/s), mean reward −1.144. All episodes ended `BotKilledByDrone`, but terminal observations and per-episode action counts differed. The accelerated setting improves observed collection throughput about 8.8× in this short run and changes trajectories. It is not equivalent to an 8.8× faster PPO learner because optimizer time and policy quality were not compared here.
