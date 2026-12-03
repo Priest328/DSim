@@ -246,4 +246,5 @@ private:
 	bool bUseScenarioSeed = false;
 	bool bScenarioSeedOverride = false;
 	int32 ScenarioSeedBase = 0;
+	float ScenarioJitter = 0.0f;
 };

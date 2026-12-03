@@ -12,6 +12,8 @@ Run_122 used stochastic PPO actions during 2048 training calls. Its 92 completed
 
 Run_124 and Run_125 used the same base seed 3001, `slomo 10`, and the same cyclic action policy. Both logged the same ten episode seeds and initial observations, but their rewards and episode lengths differed; episode 8 reached the goal only in Run_124. Run_130 and Run_131 added UE `-Deterministic -FPS=60`: initial observations and seed lists still matched, while rewards and some lengths still differed. Controlled RNG gives repeatable *draws for a fixed call order* and matched initial conditions, but asynchronous BT/WebSocket timing and physics do not yet yield bitwise replay. Paired-seed policy comparisons below must be interpreted with this limit.
 
+Optional `-DSimScenarioJitter=150` applies an XY drone spawn offset from a separate seed-derived stream after each episode reset. This does not change legacy runs. Run_145 had ten distinct start observations; Run_146 with the same base seed 5000 reproduced all ten start observations exactly. Episode lengths still varied between runs. The 150 cm offset was smoke tested on this one arena; it is not a general collision-safe spawn generator.
+
 ## First policy benchmark: one repeated initial state
 
 All policies ran for 50 episodes on one arena with base scenario seed 5000 and `slomo 10`. Random and Untrained PPO sampled actions stochastically with Python seed 7001; TowardGoal and Trained PPO used deterministic actions. Trained PPO loaded `Run_122/ppo_model.zip`. The actual UE seed sequence is logged per episode. Initial observations were identical within every policy run, so these 50 episodes test repeated rollouts around one start state, not broad scenario generalization.

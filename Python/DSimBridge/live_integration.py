@@ -22,6 +22,7 @@ def main() -> None:
     parser.add_argument("--time-scale", type=float, default=1.0)
     parser.add_argument("--scenario-seed", type=int)
     parser.add_argument("--fixed-fps", type=int)
+    parser.add_argument("--jitter", type=float, default=0.0)
     args = parser.parse_args()
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -39,6 +40,8 @@ def main() -> None:
         command.append(f"-ExecCmds=slomo {args.time_scale}")
     if args.scenario_seed is not None:
         command.append(f"-DSimScenarioSeed={args.scenario_seed}")
+        if args.jitter:
+            command.append(f"-DSimScenarioJitter={args.jitter}")
     if args.fixed_fps is not None:
         command.extend(["-Deterministic", f"-FPS={args.fixed_fps}"])
     with (out / "manifest.json").open("w", encoding="utf-8") as file:
@@ -47,6 +50,7 @@ def main() -> None:
                    "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                    "world_time_scale": args.time_scale,
                    "scenario_seed_base": args.scenario_seed,
+                   "scenario_jitter_cm": args.jitter,
                    "fixed_fps": args.fixed_fps,
                    "episode_seed_formula": "base + (episode_id - 1) * 7919 + pair_index"}, file, indent=2)
     env = DSimGymEnv(timeout=120)

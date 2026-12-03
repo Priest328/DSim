@@ -35,6 +35,8 @@ void ADSimSimulationManager::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeLimit="), EpisodeLimit);
 	bScenarioSeedOverride = FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioSeed="), ScenarioSeedBase);
 	bUseScenarioSeed = bScenarioSeedOverride || FParse::Param(FCommandLine::Get(), TEXT("DSimControlledSeed"));
+	FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioJitter="), ScenarioJitter);
+	ScenarioJitter = FMath::Max(0.0f, ScenarioJitter);
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimRunId="), RunIdOverride) && RunIdOverride > 0)
 	{
 		RunId = RunIdOverride;
@@ -189,6 +191,15 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 
 	ResetActorFromSnapshot(Runtime.DroneSnapshot);
 	ResetActorFromSnapshot(Runtime.BotSnapshot);
+	if (bUseScenarioSeed && ScenarioJitter > 0.0f && IsValid(Config.Drone))
+	{
+		FRandomStream SpawnStream(Runtime.EpisodeScenarioSeed ^ 0x31B7D5);
+		const FVector Offset(SpawnStream.FRandRange(-ScenarioJitter, ScenarioJitter),
+			SpawnStream.FRandRange(-ScenarioJitter, ScenarioJitter), 0.0f);
+		Config.Drone->SetActorLocation(Config.Drone->GetActorLocation() + Offset, false, nullptr, ETeleportType::TeleportPhysics);
+		UE_LOG(LogTemp, Display, TEXT("[ScenarioSeed] episode=%d drone_spawn_offset=%s"),
+			Runtime.CurrentEpisodeId, *Offset.ToString());
+	}
 
 	ConfigureDroneForPair(PairIndex);
 

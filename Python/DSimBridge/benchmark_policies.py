@@ -21,7 +21,7 @@ POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo")
 
 
 def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo: float,
-               checkpoint: Path, policy_seed: int) -> dict:
+               checkpoint: Path, policy_seed: int, jitter: float) -> dict:
     out = ROOT / "Saved" / "Experiments" / f"Run_{run_id:03d}"
     if out.exists():
         raise RuntimeError(f"Existing run directory: {out}")
@@ -30,11 +30,13 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
                "-DSimGymControlled", "-DSimPairLimit=1", f"-DSimEpisodeLimit={episodes}",
                f"-DSimRunId={run_id}", f"-DSimScenarioSeed={scenario_seed}",
+               f"-DSimScenarioJitter={jitter}",
                f"-ExecCmds=slomo {slomo}", f"-log=DSim_Benchmark_{run_id:03d}.log"]
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "command": command, "policy": name, "episodes": episodes,
-        "scenario_seed_base": scenario_seed, "episode_seed_formula": "base + (episode_id - 1) * 7919",
+        "scenario_seed_base": scenario_seed, "scenario_jitter_cm": jitter,
+        "episode_seed_formula": "base + (episode_id - 1) * 7919",
         "policy_seed": policy_seed, "deterministic_policy": name in ("toward_goal", "trained_ppo"),
         "checkpoint": str(checkpoint) if name == "trained_ppo" else None,
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -109,13 +111,14 @@ def main():
     parser.add_argument("--scenario-seed", type=int, required=True)
     parser.add_argument("--policy-seed", type=int, default=7001)
     parser.add_argument("--slomo", type=float, default=10.0)
+    parser.add_argument("--jitter", type=float, default=0.0)
     parser.add_argument("--checkpoint", type=Path, default=ROOT / "Saved/Experiments/Run_122/ppo_model.zip")
     parser.add_argument("--policies", nargs="+", choices=POLICIES, default=POLICIES)
     args = parser.parse_args()
     results = []
     for name in args.policies:
         results.append(run_policy(name, args.first_run + POLICIES.index(name), args.episodes,
-                                  args.scenario_seed, args.slomo, args.checkpoint, args.policy_seed))
+                                  args.scenario_seed, args.slomo, args.checkpoint, args.policy_seed, args.jitter))
     print(json.dumps(results, indent=2), flush=True)
 
 
