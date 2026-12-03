@@ -12,6 +12,23 @@ Run_122 used stochastic PPO actions during 2048 training calls. Its 92 completed
 
 Run_124 and Run_125 used the same base seed 3001, `slomo 10`, and the same cyclic action policy. Both logged the same ten episode seeds and initial observations, but their rewards and episode lengths differed; episode 8 reached the goal only in Run_124. Run_130 and Run_131 added UE `-Deterministic -FPS=60`: initial observations and seed lists still matched, while rewards and some lengths still differed. Controlled RNG gives repeatable *draws for a fixed call order* and matched initial conditions, but asynchronous BT/WebSocket timing and physics do not yet yield bitwise replay. Paired-seed policy comparisons below must be interpreted with this limit.
 
-## Benchmark and pilot training
+## First policy benchmark: one repeated initial state
 
-Pending. Results will be added after the policy evaluations, `slomo` comparison, and one bounded 10k–20k-step pilot.
+All policies ran for 50 episodes on one arena with base scenario seed 5000 and `slomo 10`. Random and Untrained PPO sampled actions stochastically with Python seed 7001; TowardGoal and Trained PPO used deterministic actions. Trained PPO loaded `Run_122/ppo_model.zip`. The actual UE seed sequence is logged per episode. Initial observations were identical within every policy run, so these 50 episodes test repeated rollouts around one start state, not broad scenario generalization.
+
+| Policy / RunId | Goal | Bot killed | Drone crash | Timeout | Mean reward | Mean executed actions | TowardGoal / Cover / RandomMove |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Random / 140 | 2% | 98% | 0% | 0% | −1.190 | 17.80 | 270 / 351 / 269 |
+| TowardGoal / 141 | 100% | 0% | 0% | 0% | 1.820 | 42.32 | 2116 / 0 / 0 |
+| Untrained PPO / 142 | 0% | 100% | 0% | 0% | −1.236 | 17.76 | 294 / 286 / 308 |
+| Trained PPO / 143 | 100% | 0% | 0% | 0% | 1.820 | 42.46 | 2123 / 0 / 0 |
+
+The trained checkpoint simply reproduces TowardGoal in this test. Two terminal `action_executed=false` calls occurred in Untrained PPO; UE action counts exclude them. Files: `Saved/Experiments/Run_140`–`Run_143` (`manifest.json`, `python_trace.jsonl`, `episode_summary.csv`, `benchmark_result.json`) and `Saved/Logs/DSim_Benchmark_140.log`–`143.log`. Run_140's derived result uses an approximate wall time because the original runner failed after writing the raw 50-episode trace; the typo was fixed and other policies completed normally.
+
+## Simulation speed check
+
+Run_134 (`slomo 1`) and Run_135 (`slomo 10`) used identical cyclic actions, base seed 5000, and ten episodes. `slomo 1` produced 177 Gym steps in 181.19 active wall seconds (0.98 steps/s), mean reward −1.048. `slomo 10` produced 183 steps in 21.29 seconds (8.59 steps/s), mean reward −1.144. All episodes ended `BotKilledByDrone`, but terminal observations and per-episode action counts differed. The accelerated setting improves observed collection throughput about 8.8× in this short run and changes trajectories. It is not equivalent to an 8.8× faster PPO learner because optimizer time and policy quality were not compared here.
+
+## Pilot training
+
+Pending a diversified scenario check and valid-rollout training run.

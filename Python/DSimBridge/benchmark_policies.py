@@ -1,0 +1,123 @@
+"""Evaluate four policies on paired, explicitly seeded single-arena UE runs."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import subprocess
+import time
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+from stable_baselines3 import PPO
+
+from gym_env import DSimGymEnv
+
+ROOT = Path(__file__).resolve().parents[2]
+EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
+POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo")
+
+
+def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo: float,
+               checkpoint: Path, policy_seed: int) -> dict:
+    out = ROOT / "Saved" / "Experiments" / f"Run_{run_id:03d}"
+    if out.exists():
+        raise RuntimeError(f"Existing run directory: {out}")
+    out.mkdir(parents=True)
+    command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
+               "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
+               "-DSimGymControlled", "-DSimPairLimit=1", f"-DSimEpisodeLimit={episodes}",
+               f"-DSimRunId={run_id}", f"-DSimScenarioSeed={scenario_seed}",
+               f"-ExecCmds=slomo {slomo}", f"-log=DSim_Benchmark_{run_id:03d}.log"]
+    (out / "manifest.json").write_text(json.dumps({
+        "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "command": command, "policy": name, "episodes": episodes,
+        "scenario_seed_base": scenario_seed, "episode_seed_formula": "base + (episode_id - 1) * 7919",
+        "policy_seed": policy_seed, "deterministic_policy": name in ("toward_goal", "trained_ppo"),
+        "checkpoint": str(checkpoint) if name == "trained_ppo" else None,
+        "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    }, indent=2), encoding="utf-8")
+    env = DSimGymEnv(timeout=120)
+    process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    rng = np.random.default_rng(policy_seed)
+    model = None
+    if name == "untrained_ppo":
+        model = PPO("MlpPolicy", env, seed=policy_seed, device="cpu", verbose=0)
+    elif name == "trained_ppo":
+        model = PPO.load(str(checkpoint), device="cpu")
+    started = time.monotonic()
+    try:
+        with (out / "python_trace.jsonl").open("w", encoding="utf-8", buffering=1) as trace:
+            for episode in range(episodes):
+                observation, info = env.reset()
+                trace.write(json.dumps({"event": "reset", "episode": episode + 1,
+                                        "observation": observation.tolist(), "info": info}) + "\n")
+                while True:
+                    if name == "random":
+                        action = int(rng.integers(0, 3))
+                    elif name == "toward_goal":
+                        action = 0
+                    else:
+                        action = int(model.predict(observation, deterministic=name == "trained_ppo")[0])
+                    observation, reward, terminated, truncated, info = env.step(action)
+                    trace.write(json.dumps({"event": "step", "episode": episode + 1,
+                                            "action": action, "observation": observation.tolist(),
+                                            "reward": reward, "terminated": terminated,
+                                            "truncated": truncated, "info": info}) + "\n")
+                    if terminated or truncated:
+                        if (episode + 1) % 10 == 0:
+                            print(f"{name}: {episode + 1}/{episodes}", flush=True)
+                        break
+    finally:
+        env.close()
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    wall = time.monotonic() - started
+    summary_file = next(out.rglob("episode_summary.csv"))
+    with summary_file.open(encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    if len(rows) != episodes:
+        raise RuntimeError(f"Expected {episodes} UE summary rows, got {len(rows)}")
+    reasons = Counter(row["FinishReason"].split("::")[-1] for row in rows)
+    actions = [sum(int(row[column]) for column in ("TowardGoalCount", "TowardCoverCount", "RandomMoveCount"))
+               for row in rows]
+    distribution = {key: sum(int(row[column]) for row in rows) for key, column in (
+        ("TowardGoal", "TowardGoalCount"), ("TowardCover", "TowardCoverCount"),
+        ("RandomMove", "RandomMoveCount"))}
+    result = {"policy": name, "run_id": run_id, "episodes": episodes, "wall_seconds": wall,
+              "steps_per_second": sum(actions) / wall,
+              **{reason + "Rate": reasons[reason] / episodes for reason in
+                 ("GoalReached", "BotKilledByDrone", "DroneCrashed", "Timeout")},
+              "MeanReward": sum(float(row["TotalReward"]) for row in rows) / episodes,
+              "EpisodeLength": sum(actions) / episodes, "action_distribution": distribution}
+    if not all(math.isfinite(value) for value in (result["MeanReward"], result["EpisodeLength"])):
+        raise RuntimeError("Non-finite benchmark result")
+    (out / "benchmark_result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--first-run", type=int, required=True)
+    parser.add_argument("--episodes", type=int, default=50)
+    parser.add_argument("--scenario-seed", type=int, required=True)
+    parser.add_argument("--policy-seed", type=int, default=7001)
+    parser.add_argument("--slomo", type=float, default=10.0)
+    parser.add_argument("--checkpoint", type=Path, default=ROOT / "Saved/Experiments/Run_122/ppo_model.zip")
+    parser.add_argument("--policies", nargs="+", choices=POLICIES, default=POLICIES)
+    args = parser.parse_args()
+    results = []
+    for name in args.policies:
+        results.append(run_policy(name, args.first_run + POLICIES.index(name), args.episodes,
+                                  args.scenario_seed, args.slomo, args.checkpoint, args.policy_seed))
+    print(json.dumps(results, indent=2), flush=True)
+
+
+if __name__ == "__main__":
+    main()
