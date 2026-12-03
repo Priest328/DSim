@@ -182,6 +182,9 @@ public:
 	// -----------------------------
 	UFUNCTION(BlueprintCallable, Category = "Drone|Training")
 	void SetArenaId(int32 NewArenaId) { ArenaId = NewArenaId; }
+	void SetScenarioSeed(int32 Seed) { ScenarioStream.Initialize(Seed); bUseScenarioStream = true; }
+	void ClearScenarioSeed() { bUseScenarioStream = false; }
+	FVector SampleRandomAttackOffset();
 
 	UFUNCTION(BlueprintCallable, Category = "Drone|Training")
 	void ResetAutopilotRuntime();
@@ -193,6 +196,8 @@ public:
 	void StopAutopilotLogic();
 
 private:
+	FRandomStream ScenarioStream;
+	bool bUseScenarioStream = false;
 	UFUNCTION()
 	void FinishAutopilotStartDelay();
 

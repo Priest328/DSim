@@ -791,6 +791,16 @@ void ADSimDronePawn::FinishAutopilotStartDelay()
 	StateTreeComponent->StartLogic();
 }
 
+FVector ADSimDronePawn::SampleRandomAttackOffset()
+{
+	const auto Sample = [this](float Minimum, float Maximum)
+	{
+		return bUseScenarioStream ? ScenarioStream.FRandRange(Minimum, Maximum) : FMath::RandRange(Minimum, Maximum);
+	};
+	return FVector(Sample(-RandomAttackOffset, RandomAttackOffset),
+		Sample(-RandomAttackOffset, RandomAttackOffset), Sample(0.0f, RandomAttackOffset));
+}
+
 void ADSimDronePawn::StopAutopilotLogic()
 {
 	GetWorldTimerManager().ClearTimer(AutopilotStartDelayTimer);

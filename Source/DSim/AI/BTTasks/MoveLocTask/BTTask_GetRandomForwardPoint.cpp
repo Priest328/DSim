@@ -5,6 +5,8 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "AIController.h"
 #include "DSim/AI/DSimCharacterAIController.h"
+#include "DSim/AI/Training/DSimSimulationManager.h"
+#include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
 
 UBTTask_GetRandomForwardPoint::UBTTask_GetRandomForwardPoint()
 {
@@ -29,13 +31,16 @@ EBTNodeResult::Type UBTTask_GetRandomForwardPoint::ExecuteTask(UBehaviorTreeComp
 	FVector ToGoal = (GoalPos - AIPos).GetSafeNormal();
 
 	// Generate random angle within +/-90 degrees (π/2 radians) around the direction
-	const float RandomAngleRad = FMath::FRandRange(-PI / 2, PI / 2);
+	ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(AIPawn);
+	const float RandomAngleRad = Manager ? Manager->ScenarioRandomForBot(AIPawn, -PI / 2, PI / 2)
+		: FMath::FRandRange(-PI / 2, PI / 2);
 
 	// Rotate direction around Z axis by random angle
 	FVector RotatedDirection = ToGoal.RotateAngleAxis(FMath::RadiansToDegrees(RandomAngleRad), FVector::UpVector);
 
 	// Random length within radius
-	float Length = FMath::FRandRange(Radius * 0.3f, Radius);
+	float Length = Manager ? Manager->ScenarioRandomForBot(AIPawn, Radius * 0.3f, Radius)
+		: FMath::FRandRange(Radius * 0.3f, Radius);
 
 	FVector RandomPoint = AIPos + RotatedDirection * Length;
 

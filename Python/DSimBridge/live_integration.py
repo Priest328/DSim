@@ -20,6 +20,8 @@ def main() -> None:
     parser.add_argument("--episodes", type=int, default=10)
     parser.add_argument("--check-env", action="store_true")
     parser.add_argument("--time-scale", type=float, default=1.0)
+    parser.add_argument("--scenario-seed", type=int)
+    parser.add_argument("--fixed-fps", type=int)
     args = parser.parse_args()
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -35,11 +37,18 @@ def main() -> None:
                f"-DSimRunId={args.run_id}", f"-log={log_name}"]
     if args.time_scale != 1.0:
         command.append(f"-ExecCmds=slomo {args.time_scale}")
+    if args.scenario_seed is not None:
+        command.append(f"-DSimScenarioSeed={args.scenario_seed}")
+    if args.fixed_fps is not None:
+        command.extend(["-Deterministic", f"-FPS={args.fixed_fps}"])
     with (out / "manifest.json").open("w", encoding="utf-8") as file:
         json.dump({"git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                    "command": command, "episodes": args.episodes, "check_env": args.check_env,
                    "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                   "world_time_scale": args.time_scale}, file, indent=2)
+                   "world_time_scale": args.time_scale,
+                   "scenario_seed_base": args.scenario_seed,
+                   "fixed_fps": args.fixed_fps,
+                   "episode_seed_formula": "base + (episode_id - 1) * 7919 + pair_index"}, file, indent=2)
     env = DSimGymEnv(timeout=120)
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:

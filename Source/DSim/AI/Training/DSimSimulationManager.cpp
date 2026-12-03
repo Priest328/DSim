@@ -33,6 +33,8 @@ void ADSimSimulationManager::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeLimit="), EpisodeLimit);
+	bScenarioSeedOverride = FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioSeed="), ScenarioSeedBase);
+	bUseScenarioSeed = bScenarioSeedOverride || FParse::Param(FCommandLine::Get(), TEXT("DSimControlledSeed"));
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimRunId="), RunIdOverride) && RunIdOverride > 0)
 	{
 		RunId = RunIdOverride;
@@ -168,6 +170,14 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	}
 
 	Runtime.CurrentEpisodeId = Runtime.CompletedEpisodes + 1;
+	if (bUseScenarioSeed)
+	{
+		const int32 BaseSeed = bScenarioSeedOverride ? ScenarioSeedBase : PairConfigs[PairIndex].RandomSeed;
+		Runtime.EpisodeScenarioSeed = BaseSeed + (Runtime.CurrentEpisodeId - 1) * 7919 + PairIndex;
+		Runtime.ScenarioStream.Initialize(Runtime.EpisodeScenarioSeed);
+		UE_LOG(LogTemp, Display, TEXT("[ScenarioSeed] run=%d pair=%d episode=%d seed=%d"),
+			RunId, PairIndex, Runtime.CurrentEpisodeId, Runtime.EpisodeScenarioSeed);
+	}
 	Runtime.bEpisodeRunning = true;
 	Runtime.EpisodeStartedAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
 	Runtime.PausedWorldSeconds = 0.0f;
@@ -338,6 +348,14 @@ bool ADSimSimulationManager::RequestGymReset(int32 PairIndex, int32 RequestedRun
 bool ADSimSimulationManager::IsPairDecisionPaused(int32 PairIndex) const
 {
 	return PairRuntimes.IsValidIndex(PairIndex) && PairRuntimes[PairIndex].bDecisionPaused;
+}
+
+float ADSimSimulationManager::ScenarioRandomForBot(AActor* Bot, float Minimum, float Maximum)
+{
+	const int32 PairIndex = FindPairIndexByBot(Bot);
+	return bUseScenarioSeed && PairRuntimes.IsValidIndex(PairIndex)
+		? PairRuntimes[PairIndex].ScenarioStream.FRandRange(Minimum, Maximum)
+		: FMath::FRandRange(Minimum, Maximum);
 }
 
 void ADSimSimulationManager::SetPairBrainPaused(int32 PairIndex, bool bPaused)
@@ -563,6 +581,9 @@ void ADSimSimulationManager::ConfigureDroneForPair(int32 PairIndex)
 	Config.Drone->SetArenaId(Config.ArenaId);
 	Config.Drone->SetTargetBot(Config.Bot);
 	Config.Drone->SetDroneControlMode(Config.DroneMode);
+	if (bUseScenarioSeed && PairRuntimes.IsValidIndex(PairIndex))
+		Config.Drone->SetScenarioSeed(PairRuntimes[PairIndex].EpisodeScenarioSeed ^ 0x5A17C3);
+	else Config.Drone->ClearScenarioSeed();
 
 	if (UDSimDroneTelemetryComponent* Telemetry =
 		Config.Drone->FindComponentByClass<UDSimDroneTelemetryComponent>())

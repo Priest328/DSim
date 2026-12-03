@@ -137,6 +137,8 @@ struct FDSimExperimentPairRuntime
 	float DroneTimeDilation = 1.0f;
 	bool bDecisionPaused = false;
 	bool bBrainPaused = false;
+	FRandomStream ScenarioStream;
+	int32 EpisodeScenarioSeed = 0;
 
 	FTimerHandle TimeoutTimerHandle;
 	FTimerHandle NextEpisodeTimerHandle;
@@ -171,6 +173,7 @@ public:
 	void SetPairDecisionPaused(int32 PairIndex, bool bPaused);
 	void SetPairBrainPaused(int32 PairIndex, bool bPaused);
 	bool IsPairDecisionPaused(int32 PairIndex) const;
+	float ScenarioRandomForBot(AActor* Bot, float Minimum, float Maximum);
 
 	UFUNCTION(BlueprintCallable, Category = "DSim|Events")
 	void NotifyBotReachedGoal(AActor* BotActor);
@@ -240,4 +243,7 @@ private:
 
 	bool bStoppingExperiment = false;
 	bool bHasStartedExperiment = false;
+	bool bUseScenarioSeed = false;
+	bool bScenarioSeedOverride = false;
+	int32 ScenarioSeedBase = 0;
 };

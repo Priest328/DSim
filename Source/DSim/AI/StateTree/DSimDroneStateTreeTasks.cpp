@@ -181,11 +181,7 @@ bool UDSimSTTask_SelectDesiredFlightTarget::UpdateDesiredTarget()
 
 			if (CachedRandomTarget.IsNearlyZero() || CurrentTime - LastRandomTargetTime >= RandomTargetRefreshTime)
 			{
-				const FVector RandomOffset = FVector(
-					FMath::RandRange(-Pawn->RandomAttackOffset, Pawn->RandomAttackOffset),
-					FMath::RandRange(-Pawn->RandomAttackOffset, Pawn->RandomAttackOffset),
-					FMath::RandRange(0.f, Pawn->RandomAttackOffset)
-				);
+				const FVector RandomOffset = Pawn->SampleRandomAttackOffset();
 
 				CachedRandomTarget = Snapshot.TargetLocation + RandomOffset;
 				LastRandomTargetTime = CurrentTime;
