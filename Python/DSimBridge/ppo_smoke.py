@@ -15,6 +15,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 
 from gym_env import DSimGymEnv
+from valid_ppo import ExecutedActionPPO
 
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
@@ -94,7 +95,7 @@ def main():
     model_path = train_out / "ppo_model"
     try:
         monitored = Monitor(train_env, str(train_out / "monitor"))
-        model = PPO("MlpPolicy", monitored, n_steps=512, batch_size=64,
+        model = ExecutedActionPPO("MlpPolicy", monitored, n_steps=512, batch_size=64,
                     seed=42, verbose=1, device="cpu")
         model.learn(total_timesteps=2048)
         for name, parameter in model.policy.named_parameters():
