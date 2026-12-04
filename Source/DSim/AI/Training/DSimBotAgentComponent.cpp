@@ -3,6 +3,10 @@
 #include "DSim/AI/Training/DSimPolicyBackend.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/Character/DSimCharacter.h"
+#include "DSim/Actors/DSimCoverActor.h"
+#include "Components/SphereComponent.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "DSim/AI/Training/DSimSimulationManager.h"
 #include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
@@ -86,6 +90,10 @@ FDSimObservation UDSimBotAgentComponent::Observe() const
 {
 	FDSimObservation Result;
 	Result.FeatureNames = {TEXT("goal_dx"), TEXT("goal_dy"), TEXT("drone_dx"), TEXT("drone_dy"), TEXT("velocity_x"), TEXT("velocity_y"), TEXT("drone_valid")};
+	Result.SchemaVersion = ObservationVersion;
+	if (ObservationVersion == 2)
+		Result.FeatureNames.Append({TEXT("cover_dx"), TEXT("cover_dy"), TEXT("cover_distance"),
+			TEXT("cover_available"), TEXT("drone_distance"), TEXT("cover_between")});
 	Result.Values.Init(0.0f, Result.FeatureNames.Num());
 	const ADSimCharacter* Bot = Cast<ADSimCharacter>(GetOwner());
 	const ADSimCharacterAIController* Controller = Bot ? Cast<ADSimCharacterAIController>(Bot->GetController()) : nullptr;
@@ -101,6 +109,57 @@ FDSimObservation UDSimBotAgentComponent::Observe() const
 	Result.Values = {static_cast<float>(GoalDelta.X / 10000.0), static_cast<float>(GoalDelta.Y / 10000.0),
 		static_cast<float>(DroneDelta.X / 10000.0), static_cast<float>(DroneDelta.Y / 10000.0),
 		static_cast<float>(Velocity.X / 1000.0), static_cast<float>(Velocity.Y / 1000.0), IsValid(Drone) ? 1.0f : 0.0f};
+	if (ObservationVersion == 2)
+	{
+		AActor* NearestCover = nullptr;
+		float NearestDistance = TNumericLimits<float>::Max();
+		if (Bot->CoverDetectionSphere)
+		{
+			TArray<AActor*> Covers;
+			Bot->CoverDetectionSphere->GetOverlappingActors(Covers, ADSimCoverActor::StaticClass());
+			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+			FNavLocation BotNav;
+			if (Nav && Nav->ProjectPointToNavigation(Position, BotNav, FVector(300, 300, 500)))
+			{
+				for (AActor* Cover : Covers)
+				{
+					if (!IsValid(Cover)) continue;
+					const float Distance = FVector::Dist2D(Position, Cover->GetActorLocation());
+					if (Distance >= NearestDistance) continue;
+					FNavLocation CoverNav;
+					if (!Nav->ProjectPointToNavigation(Cover->GetActorLocation(), CoverNav, FVector(300, 300, 500))) continue;
+					UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), BotNav.Location, CoverNav.Location);
+					if (!Path || !Path->IsValid() || Path->IsPartial()) continue;
+					NearestCover = Cover;
+					NearestDistance = Distance;
+				}
+			}
+		}
+		FVector CoverDelta = FVector::ZeroVector;
+		float bCoverBetween = 0.0f;
+		if (NearestCover)
+		{
+			CoverDelta = NearestCover->GetActorLocation() - Position;
+			if (IsValid(Drone))
+			{
+				const FVector2D ToDrone(DroneDelta.X, DroneDelta.Y);
+				const FVector2D ToCover(CoverDelta.X, CoverDelta.Y);
+				const float DroneLengthSquared = ToDrone.SizeSquared();
+				if (DroneLengthSquared > KINDA_SMALL_NUMBER)
+				{
+					const float Projection = FVector2D::DotProduct(ToCover, ToDrone) / DroneLengthSquared;
+					const FVector2D Lateral = ToCover - Projection * ToDrone;
+					const FVector Bounds = NearestCover->GetComponentsBoundingBox().GetExtent();
+					bCoverBetween = Projection > 0.0f && Projection < 1.0f &&
+						Lateral.Size() <= FMath::Max(150.0f, FVector2D(Bounds.X, Bounds.Y).Size()) ? 1.0f : 0.0f;
+				}
+			}
+		}
+		Result.Values.Append({static_cast<float>(CoverDelta.X / 10000.0), static_cast<float>(CoverDelta.Y / 10000.0),
+			NearestCover ? NearestDistance / 10000.0f : 0.0f, NearestCover ? 1.0f : 0.0f,
+			IsValid(Drone) ? static_cast<float>(FVector::Dist2D(Position, Drone->GetActorLocation()) / 10000.0) : 0.0f,
+			bCoverBetween});
+	}
 	return Result;
 }
 

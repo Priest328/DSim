@@ -19,6 +19,9 @@ class ProtocolTests(unittest.TestCase):
         answer = response(message, RandomPolicy(deterministic=True).choose(allowed, key[3]))
         self.assertEqual(answer["action"]["value"], 1)
         self.assertEqual(answer["episode_id"], 2)
+        v2 = {**message, "schema_version": 2, "observation": [0.0] * 13}
+        self.assertEqual(response(v2, 1)["schema_version"], 2)
+        self.assertEqual(action_request(v2)[0], key)
 
     def test_rejects_invalid_inputs(self):
         for raw in ("{", "[]", json.dumps({**self.request, "protocol_version": 2})):

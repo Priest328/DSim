@@ -23,6 +23,8 @@ def main() -> None:
     parser.add_argument("--scenario-seed", type=int)
     parser.add_argument("--fixed-fps", type=int)
     parser.add_argument("--jitter", type=float, default=0.0)
+    parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard"))
+    parser.add_argument("--observation-version", type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -36,6 +38,10 @@ def main() -> None:
                "-DSimGymControlled", "-DSimGymPauseTrace", "-DSimPairLimit=1",
                f"-DSimEpisodeLimit={max(args.episodes + 20, 40)}",
                f"-DSimRunId={args.run_id}", f"-log={log_name}"]
+    command.extend((f"-DSimObservationVersion={args.observation_version}",
+                    "-DSimPolicyResponseTimeout=300"))
+    if args.difficulty:
+        command.extend((f"-DSimDifficulty={args.difficulty}", "-DSimDifficultyPairs=0"))
     if args.time_scale != 1.0:
         command.append(f"-ExecCmds=slomo {args.time_scale}")
     if args.scenario_seed is not None:
@@ -51,9 +57,10 @@ def main() -> None:
                    "world_time_scale": args.time_scale,
                    "scenario_seed_base": args.scenario_seed,
                    "scenario_jitter_cm": args.jitter,
+                   "difficulty": args.difficulty, "observation_version": args.observation_version,
                    "fixed_fps": args.fixed_fps,
                    "episode_seed_formula": "base + (episode_id - 1) * 7919 + pair_index"}, file, indent=2)
-    env = DSimGymEnv(timeout=120)
+    env = DSimGymEnv(timeout=120, observation_version=args.observation_version)
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:
         with (out / "python_trace.jsonl").open("w", encoding="utf-8", buffering=1) as trace:

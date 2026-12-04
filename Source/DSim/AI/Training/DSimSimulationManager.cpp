@@ -35,11 +35,15 @@ void ADSimSimulationManager::BeginPlay()
 	int32 EpisodeLimit = 0;
 	int32 RunIdOverride = 0;
 	float PolicyTimeoutOverride = 0.0f;
+	int32 ObservationVersionOverride = 0;
 	FString PolicyUrlOverride;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeLimit="), EpisodeLimit);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyResponseTimeout="), PolicyTimeoutOverride);
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimObservationVersion="), ObservationVersionOverride) &&
+		ObservationVersionOverride != 1 && ObservationVersionOverride != 2)
+		UE_LOG(LogTemp, Fatal, TEXT("[Observation] Unsupported version %d"), ObservationVersionOverride);
 	bScenarioSeedOverride = FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioSeed="), ScenarioSeedBase);
 	bUseScenarioSeed = bScenarioSeedOverride || FParse::Param(FCommandLine::Get(), TEXT("DSimControlledSeed"));
 	FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioJitter="), ScenarioJitter);
@@ -86,6 +90,8 @@ void ADSimSimulationManager::BeginPlay()
 		{
 			PairConfigs[PairIndex].PolicyResponseTimeoutSeconds = PolicyTimeoutOverride;
 		}
+		if (ObservationVersionOverride > 0 && (ScenarioDifficulty.IsEmpty() || ScenarioDifficultyPairs.Contains(PairIndex)))
+			PairConfigs[PairIndex].ObservationVersion = ObservationVersionOverride;
 		if (PairLimit > 0 && PairIndex >= PairLimit)
 		{
 			PairConfigs[PairIndex].bEnabled = false;
@@ -271,6 +277,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 			Agent->SetPolicyBackend(Runtime.ActivePolicyBackend);
 		}
 		else Agent->SetPolicyBackend(nullptr);
+		Agent->SetObservationVersion(Config.ObservationVersion);
 		FDSimStepId InitialId;
 		InitialId.Agent.RunId = RunId;
 		InitialId.Agent.PairIndex = PairIndex;

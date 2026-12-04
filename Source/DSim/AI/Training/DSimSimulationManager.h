@@ -98,6 +98,9 @@ struct FDSimExperimentPairConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Random")
 	int32 RandomSeed = 25;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "External Policy", meta = (ClampMin = "1", ClampMax = "2"))
+	int32 ObservationVersion = 1;
 };
 
 USTRUCT()

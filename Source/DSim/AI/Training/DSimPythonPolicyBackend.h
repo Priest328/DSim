@@ -38,6 +38,7 @@ private:
 	FDSimObservation RequestedObservation;
 	FString Endpoint = TEXT("ws://127.0.0.1:8765");
 	float Timeout = 5.0f;
+	int32 ActiveObservationVersion = 1;
 	double WaitStartedAt = 0.0;
 	bool bHelloAcked = false;
 	bool bEpisodeStarted = false;

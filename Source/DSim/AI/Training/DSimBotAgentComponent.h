@@ -31,6 +31,7 @@ public:
 	bool FinishEpisode(EDSimEpisodeFinishReason Reason);
 	UDSimPolicyBackend* GetConfiguredBackend() const { return ConfiguredBackend; }
 	FDSimObservation Observe() const;
+	void SetObservationVersion(int32 Version) { ObservationVersion = Version; }
 	FDSimActionSpec GetActionSpec() const;
 	bool IsEpisodeActive() const { return bEpisodeActive; }
 	bool UsesAsynchronousPolicy() const;
@@ -62,4 +63,5 @@ private:
 	static constexpr int32 MaxDiagnosticTransitions = 256;
 	bool bEpisodeActive = false;
 	bool bActionPending = false;
+	int32 ObservationVersion = 1;
 };

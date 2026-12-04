@@ -7,10 +7,65 @@ import unittest
 
 from websockets.asyncio.client import connect
 
-from gym_env import DSimGymEnv, DSimBridgeError, FEATURES, SCALES
+from gym_env import DSimGymEnv, DSimBridgeError, FEATURES, SCALES, FEATURES_V2, SCALES_V2
 
 
 class GymEnvTests(unittest.TestCase):
+    def test_v2_reset_and_observation_validation(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        env = DSimGymEnv(port=port, timeout=5, observation_version=2)
+        errors = []
+        observation = [1.2, 0.1, -0.07, 0.02, 0, 0, 1, 0.1, -0.2,
+                       (0.1**2 + 0.2**2)**0.5, 1, (0.07**2 + 0.02**2)**0.5, 0]
+
+        async def unreal():
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({"type": "hello", "protocol_version": 1}))
+                await ws.recv()
+                base = {"protocol_version": 1, "schema_version": 2, "run_id": 42,
+                        "pair_index": 0, "episode_id": 1, "step_index": 0}
+                await ws.send(json.dumps({**base, "type": "episode_start",
+                                          "observation_features": FEATURES_V2,
+                                          "observation_scales": SCALES_V2}))
+                assert json.loads(await ws.recv())["schema_version"] == 2
+                await ws.send(json.dumps({**base, "type": "action_request",
+                                          "observation": observation, "feature_names": FEATURES_V2,
+                                          "allowed_actions": [1, 2, 3]}))
+                assert json.loads(await ws.recv())["schema_version"] == 2
+                await ws.send(json.dumps({**base, "type": "transition",
+                                          "observation": observation, "next_observation": observation,
+                                          "action": {"kind": "discrete", "value": 1}, "reward": 1.0,
+                                          "terminated": True, "truncated": False, "aborted": False}))
+                await ws.send(json.dumps({**base, "type": "episode_end",
+                                          "finish_reason": "GoalReached", "total_reward": 1.0,
+                                          "unassigned_reward": 0.0, "aborted": False}))
+
+        def run_peer():
+            try:
+                asyncio.run(unreal())
+            except BaseException as exc:
+                errors.append(exc)
+
+        peer = threading.Thread(target=run_peer)
+        peer.start()
+        try:
+            initial, info = env.reset()
+            self.assertEqual((initial.shape, info["schema_version"]), ((13,), 2))
+            self.assertTrue(env.observation_space.contains(initial))
+            result = env.step(0)
+            self.assertEqual((result[1], result[2], result[3]), (1.0, True, False))
+            with self.assertRaises(DSimBridgeError):
+                env._observation(observation[:9] + [float("nan")] + observation[10:])
+            with self.assertRaises(DSimBridgeError):
+                env._observation(observation[:9] + [0.0] + observation[10:])
+        finally:
+            env.close()
+            peer.join(timeout=5)
+        if errors:
+            raise errors[0]
+
     def test_terminal_before_action_is_applied(self):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

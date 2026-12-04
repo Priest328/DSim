@@ -1,4 +1,6 @@
-"""Run one unchanged C++ policy episode and preserve its raw UE outputs."""
+"""Run unchanged C++ policy episodes and verify explicit difficulty pair scope."""
+import argparse
+import csv
 import json
 import subprocess
 import time
@@ -6,36 +8,65 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
-RUN_ID = 113
-OUT = ROOT / "Saved" / "Experiments" / f"Run_{RUN_ID:03d}"
-if OUT.exists():
-    raise SystemExit(f"Existing run directory: {OUT}")
-OUT.mkdir(parents=True)
-command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
-           "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPairLimit=1",
-           "-DSimEpisodeLimit=1", f"-DSimRunId={RUN_ID}", "-DSimFreshTraining",
-           f"-log=DSim_Cpp_{RUN_ID:03d}.log"]
-(OUT / "manifest.json").write_text(json.dumps({
-    "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-    "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-}, indent=2), encoding="utf-8")
-process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-try:
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        summaries = list(OUT.rglob("episode_summary.csv"))
-        if summaries and len(summaries[0].read_text(encoding="utf-8").splitlines()) >= 2:
-            print(f"C++ smoke completed: {summaries[0]}")
-            break
-        if process.poll() is not None:
-            raise RuntimeError(f"Unreal exited early: {process.returncode}")
-        time.sleep(1)
-    else:
-        raise TimeoutError("C++ smoke did not produce episode summary")
-finally:
-    process.terminate()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--run-id", type=int, required=True)
+    parser.add_argument("--pair-limit", type=int, default=1)
+    parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard"))
+    parser.add_argument("--difficulty-pairs", default="0")
+    parser.add_argument("--scenario-seed", type=int, default=5000)
+    parser.add_argument("--timeout", type=float, default=180)
+    args = parser.parse_args()
+    out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
+    if out.exists():
+        parser.error(f"Existing run directory: {out}")
+    out.mkdir(parents=True)
+    command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
+               "-game", "-nullrhi", "-unattended", "-nosplash", f"-DSimPairLimit={args.pair_limit}",
+               "-DSimEpisodeLimit=1", f"-DSimRunId={args.run_id}", "-DSimFreshTraining",
+               "-DSimSkipTrainingSave", f"-DSimScenarioSeed={args.scenario_seed}",
+               "-ExecCmds=slomo 10", f"-log=DSim_Cpp_{args.run_id:03d}.log"]
+    if args.difficulty:
+        command.extend((f"-DSimDifficulty={args.difficulty}",
+                        f"-DSimDifficultyPairs={args.difficulty_pairs}"))
+    (out / "manifest.json").write_text(json.dumps({
+        "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    }, indent=2), encoding="utf-8")
+    process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:
-        process.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
+        deadline = time.monotonic() + args.timeout
+        while time.monotonic() < deadline:
+            summaries = list(out.rglob("episode_summary.csv"))
+            finished = 0
+            for path in summaries:
+                with path.open(encoding="utf-8") as file:
+                    finished += len(list(csv.DictReader(file))) >= 1
+            if finished >= args.pair_limit:
+                break
+            if process.poll() is not None:
+                raise RuntimeError(f"Unreal exited early: {process.returncode}")
+            time.sleep(1)
+        else:
+            raise TimeoutError(f"C++ smoke produced {finished}/{args.pair_limit} pair summaries")
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    log = ROOT / "Saved" / "Logs" / f"DSim_Cpp_{args.run_id:03d}.log"
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if args.difficulty:
+        actual = [line for line in text.splitlines() if "[ScenarioDifficulty] run=" in line]
+        targets = {int(value) for value in args.difficulty_pairs.split(",")}
+        if {int(line.split("pair=")[1].split()[0]) for line in actual} != targets:
+            raise RuntimeError(f"Difficulty applied to unexpected pairs: {actual}")
+    print(f"C++ smoke completed: {finished} pair summaries; profile pairs verified", flush=True)
+
+
+if __name__ == "__main__":
+    main()

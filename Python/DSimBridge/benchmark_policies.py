@@ -22,7 +22,7 @@ POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo", "toward_cov
 
 def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo: float,
                checkpoint: Path, policy_seed: int, jitter: float, difficulty: str | None = None,
-               drone_offset_x: float | None = None) -> dict:
+               drone_offset_x: float | None = None, observation_version: int = 1) -> dict:
     out = ROOT / "Saved" / "Experiments" / f"Run_{run_id:03d}"
     if out.exists():
         raise RuntimeError(f"Existing run directory: {out}")
@@ -32,6 +32,7 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                "-DSimGymControlled", "-DSimPairLimit=1", f"-DSimEpisodeLimit={episodes}",
                f"-DSimRunId={run_id}", f"-DSimScenarioSeed={scenario_seed}",
                f"-DSimScenarioJitter={jitter}", "-DSimPolicyResponseTimeout=300",
+               f"-DSimObservationVersion={observation_version}",
                "-DSimCoverAudit",
                f"-ExecCmds=slomo {slomo}", f"-log=DSim_Benchmark_{run_id:03d}.log"]
     if difficulty:
@@ -46,12 +47,13 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         "episode_seed_formula": "base + (episode_id - 1) * 7919",
         "policy_seed": policy_seed, "difficulty": difficulty or "legacy",
         "difficulty_drone_offset_x_cm": drone_offset_x,
+        "observation_version": observation_version,
         "deterministic_policy": name in ("toward_goal", "toward_cover", "cover_heuristic", "trained_ppo"),
         "cover_heuristic_threshold_cm": 1200 if name == "cover_heuristic" else None,
         "checkpoint": str(checkpoint) if name == "trained_ppo" else None,
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
-    env = DSimGymEnv(timeout=120)
+    env = DSimGymEnv(timeout=120, observation_version=observation_version)
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     rng = np.random.default_rng(policy_seed)
     model = None
@@ -146,6 +148,7 @@ def main():
     parser.add_argument("--jitter", type=float, default=0.0)
     parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard"))
     parser.add_argument("--drone-offset-x", type=float)
+    parser.add_argument("--observation-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--checkpoint", type=Path, default=ROOT / "Saved/Experiments/PPO_Pilot_170/final_model.zip")
     parser.add_argument("--policies", nargs="+", choices=POLICIES, default=POLICIES)
     args = parser.parse_args()
@@ -153,7 +156,7 @@ def main():
     for name in args.policies:
         results.append(run_policy(name, args.first_run + POLICIES.index(name), args.episodes,
                                   args.scenario_seed, args.slomo, args.checkpoint, args.policy_seed,
-                                  args.jitter, args.difficulty, args.drone_offset_x))
+                                  args.jitter, args.difficulty, args.drone_offset_x, args.observation_version))
     print(json.dumps(results, indent=2), flush=True)
 
 

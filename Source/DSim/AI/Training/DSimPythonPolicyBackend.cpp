@@ -78,8 +78,11 @@ void UDSimPythonPolicyBackend::HandleConnected()
 void UDSimPythonPolicyBackend::SendEpisodeStart()
 {
 	if (bFailed || !bHelloAcked) return;
+	UDSimBotAgentComponent* Agent = GetTypedOuter<UDSimBotAgentComponent>();
+	const FDSimObservation Observation = Agent ? Agent->Observe() : FDSimObservation();
+	ActiveObservationVersion = Observation.SchemaVersion;
 	const TSharedRef<FJsonObject> Json = MakeMessage(TEXT("episode_start"), CurrentId);
-	Json->SetNumberField(TEXT("schema_version"), 1);
+	Json->SetNumberField(TEXT("schema_version"), ActiveObservationVersion);
 	const TSharedRef<FJsonObject> Rewards = MakeShared<FJsonObject>();
 	Rewards->SetNumberField(TEXT("goal_reached"), GoalReward);
 	Rewards->SetNumberField(TEXT("bot_killed"), BotKilledReward);
@@ -87,11 +90,12 @@ void UDSimPythonPolicyBackend::SendEpisodeStart()
 	Rewards->SetNumberField(TEXT("timeout"), TimeoutReward);
 	Json->SetObjectField(TEXT("terminal_rewards"), Rewards);
 	TArray<TSharedPtr<FJsonValue>> Features;
-	for (const TCHAR* Name : {TEXT("goal_dx"), TEXT("goal_dy"), TEXT("drone_dx"), TEXT("drone_dy"),
-		TEXT("velocity_x"), TEXT("velocity_y"), TEXT("drone_valid")})
-		Features.Add(MakeShared<FJsonValueString>(Name));
+	for (const FName& Name : Observation.FeatureNames)
+		Features.Add(MakeShared<FJsonValueString>(Name.ToString()));
 	Json->SetArrayField(TEXT("observation_features"), Features);
-	Json->SetArrayField(TEXT("observation_scales"), Numbers({10000.0f, 10000.0f, 10000.0f, 10000.0f, 1000.0f, 1000.0f, 1.0f}));
+	TArray<float> Scales = {10000.0f, 10000.0f, 10000.0f, 10000.0f, 1000.0f, 1000.0f, 1.0f};
+	if (ActiveObservationVersion == 2) Scales.Append({10000.0f, 10000.0f, 10000.0f, 1.0f, 10000.0f, 1.0f});
+	Json->SetArrayField(TEXT("observation_scales"), Numbers(Scales));
 	bEpisodeStarted = Send(Json);
 	WaitStartedAt = FPlatformTime::Seconds();
 }
@@ -182,7 +186,7 @@ void UDSimPythonPolicyBackend::HandleText(const FString& Text)
 		return;
 	}
 	if (!bEpisodeStarted || bFailed || !bRequestPending || bReady) return; // duplicate or ended episode
-	if (Schema != 1) { Fail(TEXT("schema mismatch")); return; }
+	if (Schema != RequestedObservation.SchemaVersion) { Fail(TEXT("schema mismatch")); return; }
 	const TSharedPtr<FJsonObject>* ActionJsonPtr = nullptr;
 	FString Kind;
 	double Value = 0;
@@ -232,6 +236,7 @@ void UDSimPythonPolicyBackend::OnEpisodeCompleted(const FDSimEpisodeResult& Resu
 	if (bEpisodeStarted && bHelloAcked && IsValid(Transport) && Transport->IsConnected())
 	{
 		const TSharedRef<FJsonObject> Json = MakeMessage(TEXT("episode_end"), Result.Id);
+		Json->SetNumberField(TEXT("schema_version"), ActiveObservationVersion);
 		Json->SetStringField(TEXT("finish_reason"), UEnum::GetValueAsString(Result.FinishReason));
 		Json->SetNumberField(TEXT("total_reward"), Result.TotalReward);
 		Json->SetNumberField(TEXT("unassigned_reward"), Result.UnassignedReward);

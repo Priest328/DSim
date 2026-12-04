@@ -17,6 +17,9 @@ from protocol import VERSION, SCHEMA_VERSION, ProtocolError, action_request, dec
 
 FEATURES = ("goal_dx", "goal_dy", "drone_dx", "drone_dy", "velocity_x", "velocity_y", "drone_valid")
 SCALES = (10000.0, 10000.0, 10000.0, 10000.0, 1000.0, 1000.0, 1.0)
+FEATURES_V2 = FEATURES + ("cover_dx", "cover_dy", "cover_distance", "cover_available",
+                          "drone_distance", "cover_between")
+SCALES_V2 = SCALES + (10000.0, 10000.0, 10000.0, 1.0, 10000.0, 1.0)
 GYM_TO_DSIM_ACTION = (1, 2, 3)
 
 
@@ -27,12 +30,24 @@ class DSimBridgeError(RuntimeError):
 class DSimGymEnv(gym.Env[np.ndarray, int]):
     metadata = {"render_modes": []}
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 8765, timeout: float = 120.0):
+    def __init__(self, host: str = "127.0.0.1", port: int = 8765, timeout: float = 120.0,
+                 observation_version: int = 1):
         super().__init__()
+        if observation_version not in (1, 2):
+            raise ValueError("observation_version must be 1 or 2")
+        self.observation_version = observation_version
+        self.features = FEATURES if observation_version == 1 else FEATURES_V2
+        self.scales = SCALES if observation_version == 1 else SCALES_V2
         self.action_space = spaces.Discrete(3)
+        low = [-np.inf] * len(self.features)
+        high = [np.inf] * len(self.features)
+        for flag_index in ((6,) if observation_version == 1 else (6, 10, 12)):
+            low[flag_index], high[flag_index] = 0.0, 1.0
+        if observation_version == 2:
+            low[9], low[11] = 0.0, 0.0
         self.observation_space = spaces.Box(
-            low=np.array([-np.inf] * 6 + [0.0], dtype=np.float32),
-            high=np.array([np.inf] * 6 + [1.0], dtype=np.float32),
+            low=np.array(low, dtype=np.float32),
+            high=np.array(high, dtype=np.float32),
             dtype=np.float32,
         )
         self.timeout = timeout
@@ -141,14 +156,25 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
                 key = episode_end(message)
             else:
                 key = episode_message(message, kind)
+            if message["schema_version"] != self.observation_version:
+                raise DSimBridgeError("Unreal observation version differs from Gym adapter")
             if expected is not None and key[:3] != expected:
                 raise DSimBridgeError(f"Episode ID mismatch: expected {expected}, got {key[:3]}")
             return message
 
     def _observation(self, values: Any) -> np.ndarray:
         result = np.asarray(values, dtype=np.float32)
-        if result.shape != (7,) or not np.isfinite(result).all() or not self.observation_space.contains(result):
+        if result.shape != (len(self.features),) or not np.isfinite(result).all() or not self.observation_space.contains(result):
             raise DSimBridgeError(f"Invalid observation: {values}")
+        if self.observation_version == 2:
+            if any(result[index] not in (0.0, 1.0) for index in (6, 10, 12)):
+                raise DSimBridgeError("Invalid observation flag")
+            if result[10] == 0 and np.any(result[[7, 8, 9, 12]] != 0):
+                raise DSimBridgeError("Unavailable cover must have zero cover features")
+            if result[10] == 1 and not np.isclose(result[9], np.hypot(result[7], result[8]), atol=1e-3):
+                raise DSimBridgeError("Cover distance differs from relative position")
+            if not np.isclose(result[11], np.hypot(result[2], result[3]), atol=1e-3):
+                raise DSimBridgeError("Drone distance differs from relative position")
         return result
 
     def reset(self, *, seed: int | None = None, options: dict[str, Any] | None = None):
@@ -164,7 +190,7 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
             if "run_id" in options and options["run_id"] != desired_run:
                 raise DSimBridgeError("First reset must use the active Unreal RunId")
             self._send({"type": "reset_request", "protocol_version": VERSION,
-                        "schema_version": SCHEMA_VERSION, "run_id": desired_run,
+                        "schema_version": self.observation_version, "run_id": desired_run,
                         "pair_index": self._pair_index, "episode_id": desired_episode, "step_index": 0})
         else:
             desired_run = options.get("run_id", self._run_id)
@@ -172,15 +198,15 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
                 raise DSimBridgeError("run_id must be an integer not lower than the active RunId")
             desired_episode = self._episode_id + 1 if desired_run == self._run_id else 1
             self._send({"type": "reset_request", "protocol_version": VERSION,
-                        "schema_version": SCHEMA_VERSION, "run_id": desired_run,
+                        "schema_version": self.observation_version, "run_id": desired_run,
                         "pair_index": self._pair_index, "episode_id": desired_episode, "step_index": 0})
             start = self._wait("episode_start", (desired_run, self._pair_index, desired_episode))
         self._run_id, self._episode_id = desired_run, desired_episode
-        if start.get("observation_features") != list(FEATURES) or start.get("observation_scales") != list(SCALES):
+        if start.get("observation_features") != list(self.features) or start.get("observation_scales") != list(self.scales):
             raise DSimBridgeError("Unreal observation schema does not match Gym adapter")
         self.terminal_rewards = dict(start.get("terminal_rewards", {}))
         self._request = self._wait("action_request", (desired_run, self._pair_index, desired_episode))
-        if self._request.get("feature_names") != list(FEATURES):
+        if self._request.get("feature_names") != list(self.features):
             raise DSimBridgeError("Action request feature order mismatch")
         if self._request["step_index"] != 0:
             raise DSimBridgeError("Episode did not start at step 0")
@@ -191,7 +217,7 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
 
     def _info(self) -> dict[str, Any]:
         return {"run_id": self._run_id, "pair_index": self._pair_index,
-                "episode_id": self._episode_id, "schema_version": SCHEMA_VERSION}
+                "episode_id": self._episode_id, "schema_version": self.observation_version}
 
     def step(self, action: int):
         if self._done or self._request is None:
@@ -201,7 +227,7 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
         request = self._request
         key = (self._run_id, self._pair_index, self._episode_id, request["step_index"])
         self._send({"type": "action_response", "protocol_version": VERSION,
-                    "schema_version": SCHEMA_VERSION,
+                    "schema_version": self.observation_version,
                     **{name: request[name] for name in ("run_id", "pair_index", "episode_id", "step_index")},
                     "action": {"kind": "discrete", "value": GYM_TO_DSIM_ACTION[int(action)]}})
         result = self._wait("transition", key[:3], allow_episode_end=True)
@@ -262,7 +288,7 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
             self._done = True
         else:
             next_request = self._wait("action_request", key[:3])
-            if next_request.get("feature_names") != list(FEATURES):
+            if next_request.get("feature_names") != list(self.features):
                 raise DSimBridgeError("Action request feature order mismatch")
             if next_request["step_index"] != key[3] + 1 or not np.array_equal(
                 observation, self._observation(next_request["observation"])

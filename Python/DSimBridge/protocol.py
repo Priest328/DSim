@@ -6,6 +6,7 @@ from typing import Any
 
 VERSION = 1
 SCHEMA_VERSION = 1
+SUPPORTED_SCHEMAS = (1, 2)
 ACTIONS = {1: "TowardGoal", 2: "TowardCover", 3: "RandomMove"}
 REQUIRED_IDS = ("run_id", "pair_index", "episode_id", "step_index")
 
@@ -40,7 +41,7 @@ def action_request(message: dict[str, Any]) -> tuple[tuple[int, int, int, int], 
     if message.get("type") != "action_request":
         raise ProtocolError("unexpected_type")
     key = ids(message)
-    if type(message.get("schema_version")) is not int or message["schema_version"] != SCHEMA_VERSION:
+    if type(message.get("schema_version")) is not int or message["schema_version"] not in SUPPORTED_SCHEMAS:
         raise ProtocolError("unsupported_schema_version")
     observation = message.get("observation")
     allowed = message.get("allowed_actions")
@@ -58,7 +59,7 @@ def action_request(message: dict[str, Any]) -> tuple[tuple[int, int, int, int], 
 def episode_message(message: dict[str, Any], expected_type: str) -> tuple[int, int, int, int]:
     if message.get("type") != expected_type:
         raise ProtocolError("unexpected_type")
-    if type(message.get("schema_version")) is not int or message["schema_version"] != SCHEMA_VERSION:
+    if type(message.get("schema_version")) is not int or message["schema_version"] not in SUPPORTED_SCHEMAS:
         raise ProtocolError("unsupported_schema_version")
     return ids(message)
 
@@ -96,7 +97,7 @@ def response(message: dict[str, Any], value: int) -> dict[str, Any]:
     if value not in ACTIONS:
         raise ProtocolError("invalid_action")
     return {"type": "action_response", "protocol_version": VERSION,
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": message["schema_version"],
             **{name: message[name] for name in REQUIRED_IDS},
             "action": {"kind": "discrete", "value": value, "name": ACTIONS[value]}}
 
