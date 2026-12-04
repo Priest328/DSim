@@ -518,6 +518,19 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Missing bot, drone, or goal for pair %d"), PairIndex);
 		return;
 	}
+	ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Config.Bot->GetController());
+	if (!IsValid(Controller) || !IsValid(Controller->GetBlackboardComponent()))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Missing bot controller or blackboard for pair %d"), PairIndex);
+		return;
+	}
+	const auto UpdateGoal = [Controller](const FVector& Location)
+	{
+		Controller->GetBlackboardComponent()->SetValueAsVector(AIBlackboardKeys::GoalLocation, Location);
+		if (IsValid(Controller->RLComp)) Controller->RLComp->SetGoalPosition(Location);
+	};
+	// Keep the blackboard consistent with the restored goal if a candidate is rejected.
+	UpdateGoal(Runtime.GoalSnapshot.InitialTransform.GetLocation());
 	FVector DroneOffset = FVector::ZeroVector;
 	FVector GoalOffset = FVector::ZeroVector;
 	if (ScenarioDifficulty.Equals(TEXT("Medium"), ESearchCase::IgnoreCase))
@@ -559,12 +572,7 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 		return;
 	}
 	Runtime.GoalSnapshot.Actor->SetActorLocation(GoalLocation, false, nullptr, ETeleportType::TeleportPhysics);
-	if (ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Config.Bot->GetController()))
-	{
-		if (UBlackboardComponent* Blackboard = Controller->GetBlackboardComponent())
-			Blackboard->SetValueAsVector(AIBlackboardKeys::GoalLocation, GoalLocation);
-		if (IsValid(Controller->RLComp)) Controller->RLComp->SetGoalPosition(GoalLocation);
-	}
+	UpdateGoal(GoalLocation);
 	Config.Drone->SetActorLocation(DroneLocation, false, nullptr, ETeleportType::TeleportPhysics);
 	UE_LOG(LogTemp, Display, TEXT("[ScenarioDifficulty] run=%d pair=%d episode=%d profile=%s seed=%d bot=%s drone=%s goal=%s mode=%d"),
 		RunId, PairIndex, Runtime.CurrentEpisodeId, *ScenarioDifficulty, Runtime.EpisodeScenarioSeed,
