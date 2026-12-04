@@ -39,7 +39,7 @@ Medium TowardGoal was repeated for five episodes with the same seeds and exact s
 
 ## Artifacts and reproduction
 
-Code commit: `3b20df1`. Pilot report commit: `5357ef2`. UE build succeeded with `Build.bat DSimEditor Win64 Development -Project=E:\projects\ds\DSim\DSim.uproject -WaitMutex -NoHotReload`; Python bridge suite passed 8/8. Source-audit command: `UnrealEditor-Cmd.exe DSim.uproject -run=pythonscript -script=Python/DSimBridge/ue_scene_audit.py -unattended -nullrhi`. Its read-only map export is `Saved/scene_audit.json`.
+Code commits: `3b20df1` (profiles and runner), `ff779cf` (reset blackboard to the restored goal before candidate validation). Pilot report commit: `5357ef2`. UE build succeeded after the fix with `Build.bat DSimEditor Win64 Development -Project=E:\projects\ds\DSim\DSim.uproject -WaitMutex -NoHotReload`; Python bridge suite passed 8/8. Post-fix live Run_291 completed one Medium episode with a validated placement and six executed actions. Source-audit command: `UnrealEditor-Cmd.exe DSim.uproject -run=pythonscript -script=Python/DSimBridge/ue_scene_audit.py -unattended -nullrhi`. Its read-only map export is `Saved/scene_audit.json`.
 
 Run from the repository root with a **new unused RunId** (the runner refuses to overwrite a run):
 
