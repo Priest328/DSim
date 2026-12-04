@@ -251,6 +251,7 @@ private:
 	int32 ScenarioSeedBase = 0;
 	float ScenarioJitter = 0.0f;
 	FString ScenarioDifficulty;
+	TSet<int32> ScenarioDifficultyPairs;
 	float ScenarioDroneOffsetX = 0.0f;
 	bool bScenarioDroneOffsetOverride = false;
 	void ApplyScenarioDifficulty(int32 PairIndex);

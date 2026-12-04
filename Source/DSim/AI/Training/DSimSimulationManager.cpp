@@ -45,13 +45,27 @@ void ADSimSimulationManager::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioJitter="), ScenarioJitter);
 	ScenarioJitter = FMath::Max(0.0f, ScenarioJitter);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimDifficulty="), ScenarioDifficulty);
+	if (!ScenarioDifficulty.IsEmpty())
+	{
+		FString PairList;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyPairs="), PairList) || PairList.IsEmpty())
+			UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] DSimDifficultyPairs is required when a profile is selected"));
+		TArray<FString> Tokens;
+		PairList.ParseIntoArray(Tokens, TEXT(","), true);
+		if (Tokens.IsEmpty()) UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] No target pairs specified"));
+		for (const FString& Token : Tokens)
+		{
+			if (!Token.IsNumeric() || FCString::Atoi(*Token) < 0 || !PairConfigs.IsValidIndex(FCString::Atoi(*Token)))
+				UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Invalid pair index '%s'"), *Token);
+			ScenarioDifficultyPairs.Add(FCString::Atoi(*Token));
+		}
+	}
 	bScenarioDroneOffsetOverride = FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyDroneOffsetX="), ScenarioDroneOffsetX);
 	if (!ScenarioDifficulty.IsEmpty() && !ScenarioDifficulty.Equals(TEXT("Easy"), ESearchCase::IgnoreCase) &&
 		!ScenarioDifficulty.Equals(TEXT("Medium"), ESearchCase::IgnoreCase) &&
 		!ScenarioDifficulty.Equals(TEXT("Hard"), ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Unknown profile %s; using legacy placement"), *ScenarioDifficulty);
-		ScenarioDifficulty.Empty();
+		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Unknown profile %s"), *ScenarioDifficulty);
 	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimRunId="), RunIdOverride) && RunIdOverride > 0)
 	{
@@ -213,7 +227,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	ResetActorFromSnapshot(Runtime.BotSnapshot);
 	ResetActorFromSnapshot(Runtime.GoalSnapshot);
 	ApplyScenarioDifficulty(PairIndex);
-	if (bUseScenarioSeed && ScenarioJitter > 0.0f && IsValid(Config.Drone))
+	if (bUseScenarioSeed && ScenarioJitter > 0.0f && IsValid(Config.Drone) &&
+		(ScenarioDifficulty.IsEmpty() || ScenarioDifficultyPairs.Contains(PairIndex)))
 	{
 		FRandomStream SpawnStream(Runtime.EpisodeScenarioSeed ^ 0x31B7D5);
 		const FVector Offset(SpawnStream.FRandRange(-ScenarioJitter, ScenarioJitter),
@@ -510,18 +525,19 @@ void ADSimSimulationManager::SaveInitialSnapshots()
 
 void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 {
-	if (ScenarioDifficulty.IsEmpty() || !PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex)) return;
+	if (ScenarioDifficulty.IsEmpty() || !ScenarioDifficultyPairs.Contains(PairIndex)) return;
+	check(PairConfigs.IsValidIndex(PairIndex) && PairRuntimes.IsValidIndex(PairIndex));
 	const FDSimExperimentPairConfig& Config = PairConfigs[PairIndex];
 	const FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
 	if (!IsValid(Config.Bot) || !IsValid(Config.Drone) || !IsValid(Runtime.GoalSnapshot.Actor))
 	{
-		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Missing bot, drone, or goal for pair %d"), PairIndex);
+		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Missing bot, drone, or goal for pair %d"), PairIndex);
 		return;
 	}
 	ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Config.Bot->GetController());
 	if (!IsValid(Controller) || !IsValid(Controller->GetBlackboardComponent()))
 	{
-		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Missing bot controller or blackboard for pair %d"), PairIndex);
+		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Missing bot controller or blackboard for pair %d"), PairIndex);
 		return;
 	}
 	const auto UpdateGoal = [Controller](const FVector& Location)
@@ -549,7 +565,7 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 	const FVector DroneLocation = Runtime.DroneSnapshot.InitialTransform.GetLocation() + DroneOffset;
 	if (FVector::Dist2D(DroneLocation, BotLocation) < 500.0f)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Rejected drone spawn too close to bot"));
+		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Rejected drone spawn too close to bot"));
 		return;
 	}
 	bool bValidGoal = true;
@@ -567,13 +583,15 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 	}
 	if (!bValidGoal)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Rejected unreachable goal %s for pair %d episode %d"),
+		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Rejected unreachable goal %s for pair %d episode %d"),
 			*GoalLocation.ToString(), PairIndex, Runtime.CurrentEpisodeId);
 		return;
 	}
-	Runtime.GoalSnapshot.Actor->SetActorLocation(GoalLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (!Runtime.GoalSnapshot.Actor->SetActorLocation(GoalLocation, false, nullptr, ETeleportType::TeleportPhysics))
+		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Failed to place goal for pair %d"), PairIndex);
 	UpdateGoal(GoalLocation);
-	Config.Drone->SetActorLocation(DroneLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (!Config.Drone->SetActorLocation(DroneLocation, false, nullptr, ETeleportType::TeleportPhysics))
+		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Failed to place drone for pair %d"), PairIndex);
 	UE_LOG(LogTemp, Display, TEXT("[ScenarioDifficulty] run=%d pair=%d episode=%d profile=%s seed=%d bot=%s drone=%s goal=%s mode=%d"),
 		RunId, PairIndex, Runtime.CurrentEpisodeId, *ScenarioDifficulty, Runtime.EpisodeScenarioSeed,
 		*BotLocation.ToString(), *Config.Drone->GetActorLocation().ToString(), *GoalLocation.ToString(),

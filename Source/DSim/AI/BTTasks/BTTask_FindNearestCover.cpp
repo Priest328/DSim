@@ -10,18 +10,26 @@
 #include "DSim/AI/ML/DSimReinforcementLearningComp.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/Character/DSimCharacter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
 	AAIController* AICon = OwnerComp.GetAIOwner();
 	ADSimCharacter* Bot = Cast<ADSimCharacter>(AICon->GetPawn());
 	if (!Bot || !Bot->CoverDetectionSphere) return EBTNodeResult::Failed;
+	const UDSimBotAgentComponent* AuditAgent = Bot->FindComponentByClass<UDSimBotAgentComponent>();
+	const bool bAudit = FParse::Param(FCommandLine::Get(), TEXT("DSimCoverAudit")) &&
+		AuditAgent && AuditAgent->IsEpisodeActive();
 
 	TArray<AActor*> Covers;
 	Bot->CoverDetectionSphere->GetOverlappingActors(Covers, ADSimCoverActor::StaticClass());
 
 	if (Covers.Num() == 0)
 	{
+		if (bAudit)
+			UE_LOG(LogTemp, Display, TEXT("[CoverDecision] no overlapping cover bot=%s location=%s"),
+				*GetNameSafe(Bot), *Bot->GetActorLocation().ToString());
 		if (UDSimBotAgentComponent* Agent = Bot->FindComponentByClass<UDSimBotAgentComponent>();
 			Agent && Agent->IsEpisodeActive())
 		{
@@ -77,5 +85,13 @@ EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent
 	}
 
 	OwnerComp.GetBlackboardComponent()->SetValueAsVector(AIBlackboardKeys::NearestCover, FVector(BestCover->GetActorLocation().X, BestCover->GetActorLocation().Y, 70.f));
+	if (bAudit)
+	{
+		const AActor* Drone = Cast<AActor>(OwnerComp.GetBlackboardComponent()->GetValueAsObject(AIBlackboardKeys::DroneActor));
+		UE_LOG(LogTemp, Display, TEXT("[CoverDecision] bot=%s cover=%s bot_location=%s cover_location=%s distance_to_cover=%.1f distance_to_drone=%.1f"),
+			*GetNameSafe(Bot), *GetNameSafe(BestCover), *BotLocation.ToString(), *BestCover->GetActorLocation().ToString(),
+			FVector::Dist2D(BotLocation, BestCover->GetActorLocation()),
+			IsValid(Drone) ? FVector::Dist2D(BotLocation, Drone->GetActorLocation()) : -1.0f);
+	}
 	return EBTNodeResult::Succeeded;
 }

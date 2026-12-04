@@ -17,7 +17,7 @@ from gym_env import DSimGymEnv
 
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
-POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo")
+POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo", "toward_cover", "cover_heuristic")
 
 
 def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo: float,
@@ -32,9 +32,11 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                "-DSimGymControlled", "-DSimPairLimit=1", f"-DSimEpisodeLimit={episodes}",
                f"-DSimRunId={run_id}", f"-DSimScenarioSeed={scenario_seed}",
                f"-DSimScenarioJitter={jitter}", "-DSimPolicyResponseTimeout=300",
+               "-DSimCoverAudit",
                f"-ExecCmds=slomo {slomo}", f"-log=DSim_Benchmark_{run_id:03d}.log"]
     if difficulty:
         command.append(f"-DSimDifficulty={difficulty}")
+        command.append("-DSimDifficultyPairs=0")
     if drone_offset_x is not None:
         command.append(f"-DSimDifficultyDroneOffsetX={drone_offset_x}")
     (out / "manifest.json").write_text(json.dumps({
@@ -44,7 +46,8 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         "episode_seed_formula": "base + (episode_id - 1) * 7919",
         "policy_seed": policy_seed, "difficulty": difficulty or "legacy",
         "difficulty_drone_offset_x_cm": drone_offset_x,
-        "deterministic_policy": name in ("toward_goal", "trained_ppo"),
+        "deterministic_policy": name in ("toward_goal", "toward_cover", "cover_heuristic", "trained_ppo"),
+        "cover_heuristic_threshold_cm": 1200 if name == "cover_heuristic" else None,
         "checkpoint": str(checkpoint) if name == "trained_ppo" else None,
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
@@ -68,6 +71,10 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                         action = int(rng.integers(0, 3))
                     elif name == "toward_goal":
                         action = 0
+                    elif name == "toward_cover":
+                        action = 1
+                    elif name == "cover_heuristic":
+                        action = 1 if math.hypot(float(observation[2]), float(observation[3])) < 0.12 else 0
                     else:
                         action = int(model.predict(observation, deterministic=name == "trained_ppo")[0])
                     observation, reward, terminated, truncated, info = env.step(action)
@@ -118,6 +125,11 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                  ("GoalReached", "BotKilledByDrone", "DroneCrashed", "Timeout")},
               "MeanReward": sum(float(row["TotalReward"]) for row in rows) / episodes,
               "EpisodeLength": sum(actions) / episodes, "action_distribution": distribution}
+    audit_text = ue_log.read_text(encoding="utf-8", errors="replace")
+    # Other map arenas keep ticking even with DSimPairLimit=1; count arena-0 bot only.
+    result["cover_target_selections_pair0"] = audit_text.count("[CoverDecision] bot=BP_ThirdPersonCharacter_C_1 ")
+    result["cover_unavailable_count_pair0"] = audit_text.count(
+        "[CoverDecision] no overlapping cover bot=BP_ThirdPersonCharacter_C_1")
     if not all(math.isfinite(value) for value in (result["MeanReward"], result["EpisodeLength"])):
         raise RuntimeError("Non-finite benchmark result")
     (out / "benchmark_result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -134,7 +146,7 @@ def main():
     parser.add_argument("--jitter", type=float, default=0.0)
     parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard"))
     parser.add_argument("--drone-offset-x", type=float)
-    parser.add_argument("--checkpoint", type=Path, default=ROOT / "Saved/Experiments/Run_122/ppo_model.zip")
+    parser.add_argument("--checkpoint", type=Path, default=ROOT / "Saved/Experiments/PPO_Pilot_170/final_model.zip")
     parser.add_argument("--policies", nargs="+", choices=POLICIES, default=POLICIES)
     args = parser.parse_args()
     results = []
