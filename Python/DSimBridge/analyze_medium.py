@@ -14,8 +14,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNS = {"toward_goal": 301, "toward_cover": 304, "random": 300,
-        "cover_heuristic": 305, "trained_ppo": 303}
+RUN_OFFSETS = {"toward_goal": 1, "toward_cover": 4, "random": 0,
+               "cover_heuristic": 5, "trained_ppo": 3}
 START = re.compile(r"\[ScenarioSeed\] run=(\d+) pair=0 episode=(\d+)")
 COVER = re.compile(r"\[CoverDecision\] bot=BP_ThirdPersonCharacter_C_1 cover=(\S+).*?"
                    r"cover_location=X=([\d.\-]+) Y=([\d.\-]+).*?"
@@ -55,6 +55,8 @@ def load_run(policy: str, run_id: int) -> dict:
             telemetry[episode] = list(csv.DictReader(file))
     selected_rows = [item for values in selected.values() for item in values]
     reached = {}
+    first_reached = {}
+    first_min_distance = {}
     los = []
     closest = []
     for episode, frames in telemetry.items():
@@ -62,9 +64,14 @@ def load_run(policy: str, run_id: int) -> dict:
         targets = {tuple(item["xy"]) for item in selected[episode]}
         reached[episode] = sum(min(math.dist(point, target) for point in points) <= 300
                                for target in targets)
+        if selected[episode]:
+            first_target = selected[episode][0]["xy"]
+            first_min_distance[episode] = min(math.dist(point, first_target) for point in points)
+            first_reached[episode] = first_min_distance[episode] <= 300
         los.extend(int(frame["has_los"]) for frame in frames)
         closest.append(min(float(frame["distance_to_target"]) for frame in frames))
     drone_changes = []
+    goal_changes = []
     reward_positive = 0
     prior = None
     for row in trace:
@@ -75,6 +82,8 @@ def load_run(policy: str, run_id: int) -> dict:
                 before = math.hypot(prior[2], prior[3]) * 10000
                 after = math.hypot(row["observation"][2], row["observation"][3]) * 10000
                 drone_changes.append(after - before)
+                goal_changes.append((math.hypot(row["observation"][0], row["observation"][1]) -
+                                     math.hypot(prior[0], prior[1])) * 10000)
             reward_positive += row["reward"] > 0.1
             prior = row["observation"]
     totals = [float(row["TotalReward"]) for row in episodes]
@@ -83,13 +92,20 @@ def load_run(policy: str, run_id: int) -> dict:
             "selection_distance_cm_mean": mean([item["cover_cm"] for item in selected_rows]) if selected_rows else None,
             "selection_distance_cm_max": max([item["cover_cm"] for item in selected_rows], default=None),
             "selection_drone_distance_cm_mean": mean([item["drone_cm"] for item in selected_rows]) if selected_rows else None,
+            "cover_target_switches_pair0": sum(sum(a["name"] != b["name"] for a, b in zip(items, items[1:]))
+                                               for items in selected.values()),
             "unique_targets_per_episode_mean": mean([len({item["name"] for item in selected[n]})
                                                      for n in range(1, len(episodes) + 1)]),
             "selected_targets_reached_within_300cm": sum(reached.values()),
             "episodes_reaching_selected_target": sum(value > 0 for value in reached.values()),
+            "first_selected_target_reached_episodes": sum(first_reached.values()),
+            "first_selected_target_min_distance_cm_mean": mean(first_min_distance.values()) if first_min_distance else None,
             "los_frame_fraction": mean(los), "mean_min_drone_distance_cm": mean(closest),
             "cover_action_drone_distance_delta_cm_median": median(drone_changes) if drone_changes else None,
             "cover_action_drone_distance_delta_cm_mean": mean(drone_changes) if drone_changes else None,
+            "cover_action_goal_distance_delta_cm_mean": mean(goal_changes) if goal_changes else None,
+            "cover_actions_increasing_goal_distance_fraction":
+                mean(change > 0 for change in goal_changes) if goal_changes else None,
             "positive_step_rewards_over_0_1": reward_positive,
             "episode_rewards": totals,
             "episode_reasons": [row["FinishReason"].split("::")[-1] for row in episodes],
@@ -101,12 +117,13 @@ def load_run(policy: str, run_id: int) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--first-run", type=int, default=300)
     parser.add_argument("--output", type=Path, default=ROOT / "Saved/Experiments/Medium_300_Analysis")
     args = parser.parse_args()
     if args.output.exists():
         parser.error(f"Output already exists: {args.output}")
     args.output.mkdir(parents=True)
-    data = {policy: load_run(policy, run_id) for policy, run_id in RUNS.items()}
+    data = {policy: load_run(policy, args.first_run + offset) for policy, offset in RUN_OFFSETS.items()}
     first = data["toward_goal"]["reset_observations"]
     if len(first) != 20 or any(item["reset_observations"] != first for item in data.values()):
         raise RuntimeError("Policies did not start from matching observations")

@@ -59,6 +59,8 @@ class GymEnvTests(unittest.TestCase):
             with self.assertRaises(DSimBridgeError):
                 env._observation(observation[:9] + [float("nan")] + observation[10:])
             with self.assertRaises(DSimBridgeError):
+                env._observation(observation[:11] + [float("inf")] + observation[12:])
+            with self.assertRaises(DSimBridgeError):
                 env._observation(observation[:9] + [0.0] + observation[10:])
         finally:
             env.close()
