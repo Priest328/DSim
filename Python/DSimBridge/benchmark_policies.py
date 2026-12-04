@@ -21,7 +21,8 @@ POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo")
 
 
 def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo: float,
-               checkpoint: Path, policy_seed: int, jitter: float) -> dict:
+               checkpoint: Path, policy_seed: int, jitter: float, difficulty: str | None = None,
+               drone_offset_x: float | None = None) -> dict:
     out = ROOT / "Saved" / "Experiments" / f"Run_{run_id:03d}"
     if out.exists():
         raise RuntimeError(f"Existing run directory: {out}")
@@ -30,14 +31,20 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
                "-DSimGymControlled", "-DSimPairLimit=1", f"-DSimEpisodeLimit={episodes}",
                f"-DSimRunId={run_id}", f"-DSimScenarioSeed={scenario_seed}",
-               f"-DSimScenarioJitter={jitter}",
+               f"-DSimScenarioJitter={jitter}", "-DSimPolicyResponseTimeout=300",
                f"-ExecCmds=slomo {slomo}", f"-log=DSim_Benchmark_{run_id:03d}.log"]
+    if difficulty:
+        command.append(f"-DSimDifficulty={difficulty}")
+    if drone_offset_x is not None:
+        command.append(f"-DSimDifficultyDroneOffsetX={drone_offset_x}")
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "command": command, "policy": name, "episodes": episodes,
         "scenario_seed_base": scenario_seed, "scenario_jitter_cm": jitter,
         "episode_seed_formula": "base + (episode_id - 1) * 7919",
-        "policy_seed": policy_seed, "deterministic_policy": name in ("toward_goal", "trained_ppo"),
+        "policy_seed": policy_seed, "difficulty": difficulty or "legacy",
+        "difficulty_drone_offset_x_cm": drone_offset_x,
+        "deterministic_policy": name in ("toward_goal", "trained_ppo"),
         "checkpoint": str(checkpoint) if name == "trained_ppo" else None,
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
@@ -74,6 +81,16 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                         break
     finally:
         env.close()
+        # UE writes the terminal Gym message before flushing its summary CSV.
+        # Let the final episode's output finish before stopping the process.
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            summaries = list(out.rglob("episode_summary.csv"))
+            if summaries:
+                with summaries[0].open(encoding="utf-8") as file:
+                    if len(list(csv.DictReader(file))) >= episodes:
+                        break
+            time.sleep(0.1)
         process.terminate()
         try:
             process.wait(timeout=10)
@@ -81,6 +98,9 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
             process.kill()
             process.wait()
     wall = time.monotonic() - started
+    ue_log = ROOT / "Saved" / "Logs" / f"DSim_Benchmark_{run_id:03d}.log"
+    if "[ScenarioDifficulty] Rejected" in ue_log.read_text(encoding="utf-8", errors="replace"):
+        raise RuntimeError(f"Invalid scenario placement in {ue_log}")
     summary_file = next(out.rglob("episode_summary.csv"))
     with summary_file.open(encoding="utf-8") as file:
         rows = list(csv.DictReader(file))
@@ -112,13 +132,16 @@ def main():
     parser.add_argument("--policy-seed", type=int, default=7001)
     parser.add_argument("--slomo", type=float, default=10.0)
     parser.add_argument("--jitter", type=float, default=0.0)
+    parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard"))
+    parser.add_argument("--drone-offset-x", type=float)
     parser.add_argument("--checkpoint", type=Path, default=ROOT / "Saved/Experiments/Run_122/ppo_model.zip")
     parser.add_argument("--policies", nargs="+", choices=POLICIES, default=POLICIES)
     args = parser.parse_args()
     results = []
     for name in args.policies:
         results.append(run_policy(name, args.first_run + POLICIES.index(name), args.episodes,
-                                  args.scenario_seed, args.slomo, args.checkpoint, args.policy_seed, args.jitter))
+                                  args.scenario_seed, args.slomo, args.checkpoint, args.policy_seed,
+                                  args.jitter, args.difficulty, args.drone_offset_x))
     print(json.dumps(results, indent=2), flush=True)
 
 

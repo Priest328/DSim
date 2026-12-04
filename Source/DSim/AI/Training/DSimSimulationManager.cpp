@@ -4,14 +4,19 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BrainComponent.h"
 #include "DSim/AI/DSimCharacterAIController.h"
+#include "DSim/AI/ML/DSimReinforcementLearningComp.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/AI/Training/DSimPolicyBackend.h"
 #include "DSim/AI/Training/DSimPythonPolicyBackend.h"
 #include "DSim/Character/DSimCharacter.h"
+#include "DSim/Actors/DSimGoalActor.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
 #include "DSim/Character/Drone/Components/DSimDroneTelemetryComponent.h"
 #include "GameFramework/MovementComponent.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -29,14 +34,25 @@ void ADSimSimulationManager::BeginPlay()
 	int32 PairLimit = 0;
 	int32 EpisodeLimit = 0;
 	int32 RunIdOverride = 0;
+	float PolicyTimeoutOverride = 0.0f;
 	FString PolicyUrlOverride;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeLimit="), EpisodeLimit);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyResponseTimeout="), PolicyTimeoutOverride);
 	bScenarioSeedOverride = FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioSeed="), ScenarioSeedBase);
 	bUseScenarioSeed = bScenarioSeedOverride || FParse::Param(FCommandLine::Get(), TEXT("DSimControlledSeed"));
 	FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioJitter="), ScenarioJitter);
 	ScenarioJitter = FMath::Max(0.0f, ScenarioJitter);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimDifficulty="), ScenarioDifficulty);
+	bScenarioDroneOffsetOverride = FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyDroneOffsetX="), ScenarioDroneOffsetX);
+	if (!ScenarioDifficulty.IsEmpty() && !ScenarioDifficulty.Equals(TEXT("Easy"), ESearchCase::IgnoreCase) &&
+		!ScenarioDifficulty.Equals(TEXT("Medium"), ESearchCase::IgnoreCase) &&
+		!ScenarioDifficulty.Equals(TEXT("Hard"), ESearchCase::IgnoreCase))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Unknown profile %s; using legacy placement"), *ScenarioDifficulty);
+		ScenarioDifficulty.Empty();
+	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimRunId="), RunIdOverride) && RunIdOverride > 0)
 	{
 		RunId = RunIdOverride;
@@ -51,6 +67,10 @@ void ADSimSimulationManager::BeginPlay()
 		if (FParse::Param(FCommandLine::Get(), TEXT("DSimGymControlled")))
 		{
 			PairConfigs[PairIndex].bGymControlled = true;
+		}
+		if (PolicyTimeoutOverride > 0.0f)
+		{
+			PairConfigs[PairIndex].PolicyResponseTimeoutSeconds = PolicyTimeoutOverride;
 		}
 		if (PairLimit > 0 && PairIndex >= PairLimit)
 		{
@@ -191,6 +211,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 
 	ResetActorFromSnapshot(Runtime.DroneSnapshot);
 	ResetActorFromSnapshot(Runtime.BotSnapshot);
+	ResetActorFromSnapshot(Runtime.GoalSnapshot);
+	ApplyScenarioDifficulty(PairIndex);
 	if (bUseScenarioSeed && ScenarioJitter > 0.0f && IsValid(Config.Drone))
 	{
 		FRandomStream SpawnStream(Runtime.EpisodeScenarioSeed ^ 0x31B7D5);
@@ -476,7 +498,78 @@ void ADSimSimulationManager::SaveInitialSnapshots()
 
 		SaveSnapshot(Runtime.DroneSnapshot, Config.Drone);
 		SaveSnapshot(Runtime.BotSnapshot, Config.Bot);
+		if (IsValid(Config.Bot))
+		{
+			TArray<AActor*> Goals;
+			UGameplayStatics::GetAllActorsOfClassWithTag(this, ADSimGoalActor::StaticClass(),
+				Config.Bot->BotEnvironmentTag, Goals);
+			if (!Goals.IsEmpty()) SaveSnapshot(Runtime.GoalSnapshot, Goals[0]);
+		}
 	}
+}
+
+void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
+{
+	if (ScenarioDifficulty.IsEmpty() || !PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex)) return;
+	const FDSimExperimentPairConfig& Config = PairConfigs[PairIndex];
+	const FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
+	if (!IsValid(Config.Bot) || !IsValid(Config.Drone) || !IsValid(Runtime.GoalSnapshot.Actor))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Missing bot, drone, or goal for pair %d"), PairIndex);
+		return;
+	}
+	FVector DroneOffset = FVector::ZeroVector;
+	FVector GoalOffset = FVector::ZeroVector;
+	if (ScenarioDifficulty.Equals(TEXT("Medium"), ESearchCase::IgnoreCase))
+	{
+		DroneOffset = FVector(1000.0, 0.0, 0.0);
+		GoalOffset = FVector(0.0, (Runtime.EpisodeScenarioSeed & 1) ? 1200.0 : -1200.0, 0.0);
+	}
+	else if (ScenarioDifficulty.Equals(TEXT("Hard"), ESearchCase::IgnoreCase))
+	{
+		DroneOffset = FVector(3500.0, 0.0, 0.0);
+		GoalOffset = FVector(0.0, (Runtime.EpisodeScenarioSeed & 1) ? 2200.0 : -2200.0, 0.0);
+	}
+	if (bScenarioDroneOffsetOverride) DroneOffset.X = ScenarioDroneOffsetX;
+	const FVector BotLocation = Config.Bot->GetActorLocation();
+	const FVector GoalLocation = Runtime.GoalSnapshot.InitialTransform.GetLocation() + GoalOffset;
+	const FVector DroneLocation = Runtime.DroneSnapshot.InitialTransform.GetLocation() + DroneOffset;
+	if (FVector::Dist2D(DroneLocation, BotLocation) < 500.0f)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Rejected drone spawn too close to bot"));
+		return;
+	}
+	bool bValidGoal = true;
+	if (!GoalOffset.IsNearlyZero())
+	{
+		UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+		FNavLocation BotNav, GoalNav;
+		bValidGoal = Nav && Nav->ProjectPointToNavigation(BotLocation, BotNav, FVector(300, 300, 500)) &&
+			Nav->ProjectPointToNavigation(GoalLocation, GoalNav, FVector(300, 300, 500));
+		if (bValidGoal)
+		{
+			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), BotNav.Location, GoalNav.Location);
+			bValidGoal = Path && Path->IsValid() && !Path->IsPartial();
+		}
+	}
+	if (!bValidGoal)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[ScenarioDifficulty] Rejected unreachable goal %s for pair %d episode %d"),
+			*GoalLocation.ToString(), PairIndex, Runtime.CurrentEpisodeId);
+		return;
+	}
+	Runtime.GoalSnapshot.Actor->SetActorLocation(GoalLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Config.Bot->GetController()))
+	{
+		if (UBlackboardComponent* Blackboard = Controller->GetBlackboardComponent())
+			Blackboard->SetValueAsVector(AIBlackboardKeys::GoalLocation, GoalLocation);
+		if (IsValid(Controller->RLComp)) Controller->RLComp->SetGoalPosition(GoalLocation);
+	}
+	Config.Drone->SetActorLocation(DroneLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	UE_LOG(LogTemp, Display, TEXT("[ScenarioDifficulty] run=%d pair=%d episode=%d profile=%s seed=%d bot=%s drone=%s goal=%s mode=%d"),
+		RunId, PairIndex, Runtime.CurrentEpisodeId, *ScenarioDifficulty, Runtime.EpisodeScenarioSeed,
+		*BotLocation.ToString(), *Config.Drone->GetActorLocation().ToString(), *GoalLocation.ToString(),
+		static_cast<int32>(Config.DroneMode));
 }
 
 void ADSimSimulationManager::SaveSnapshot(FDSimActorSnapshot& Snapshot, AActor* Actor) const

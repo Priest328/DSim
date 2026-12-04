@@ -124,6 +124,9 @@ struct FDSimExperimentPairRuntime
 	FDSimActorSnapshot BotSnapshot;
 
 	UPROPERTY()
+	FDSimActorSnapshot GoalSnapshot;
+
+	UPROPERTY()
 	TObjectPtr<UDSimBotTrainingAlgorithmComponent> ActiveAlgorithm = nullptr;
 
 	UPROPERTY(Transient)
@@ -247,4 +250,8 @@ private:
 	bool bScenarioSeedOverride = false;
 	int32 ScenarioSeedBase = 0;
 	float ScenarioJitter = 0.0f;
+	FString ScenarioDifficulty;
+	float ScenarioDroneOffsetX = 0.0f;
+	bool bScenarioDroneOffsetOverride = false;
+	void ApplyScenarioDifficulty(int32 PairIndex);
 };
