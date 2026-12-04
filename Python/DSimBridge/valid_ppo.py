@@ -9,6 +9,8 @@ from stable_baselines3.common.utils import obs_as_tensor
 
 
 class ExecutedActionPPO(PPO):
+    unexecuted_actions_excluded = 0
+
     def collect_rollouts(self, env, callback, rollout_buffer, n_rollout_steps):
         assert self._last_obs is not None
         if env.num_envs != 1:
@@ -44,10 +46,11 @@ class ExecutedActionPPO(PPO):
                     with th.no_grad():
                         correction += self.gamma * float(self.policy.predict_values(terminal_obs)[0])
                 rollout_buffer.rewards[rollout_buffer.pos - 1, 0] += correction
+                self.unexecuted_actions_excluded += 1
                 self._last_obs = new_obs
                 self._last_episode_starts = dones
                 valid_steps_in_episode = 0
-                self.logger.record("rollout/unexecuted_actions_excluded", 1, exclude="tensorboard")
+                self.logger.record("rollout/unexecuted_actions_excluded", self.unexecuted_actions_excluded)
                 continue
             self.num_timesteps += env.num_envs
             callback.update_locals(locals())

@@ -44,6 +44,20 @@ Random and Untrained PPO sampled stochastically; TowardGoal and Trained PPO acte
 
 Run_134 (`slomo 1`) and Run_135 (`slomo 10`) used identical cyclic actions, base seed 5000, and ten episodes. `slomo 1` produced 177 Gym steps in 181.19 active wall seconds (0.98 steps/s), mean reward −1.048. `slomo 10` produced 183 steps in 21.29 seconds (8.59 steps/s), mean reward −1.144. All episodes ended `BotKilledByDrone`, but terminal observations and per-episode action counts differed. The accelerated setting improves observed collection throughput about 8.8× in this short run and changes trajectories. It is not equivalent to an 8.8× faster PPO learner because optimizer time and policy quality were not compared here.
 
-## Pilot training
+## Completed PPO pilot: Run_170
 
-Pending a diversified scenario check and valid-rollout training run.
+The bounded pilot completed **10,240 valid Unreal action transitions**, in five segments of 2,048, without increasing its planned budget. It used `ExecutedActionPPO` with `MlpPolicy`, `n_steps=512`, `batch_size=64`, 10 epochs, learning rate 0.0003, gamma 0.99, GAE lambda 0.95, clip range 0.2, entropy coefficient 0, value coefficient 0.5, maximum gradient norm 0.5, policy seed 42, training scenario seeds 8000/13000/18000/23000/28000, evaluation scenario seed 18000, 150 cm drone jitter, and `slomo 10`. Full settings are in `Saved/Experiments/PPO_Pilot_170/parameters.json`. Training completed 307 episodes with mean reward 0.1053 and mean executed episode length 33.05. All 20 metric updates and checked model parameters/gradients were finite. Six unexecuted terminal actions were excluded from the rollout buffer; `valid_ppo.py` attributes their terminal reward to the preceding executed action in the same rollout and raises if that attribution is impossible. The Python regression test checks this contract.
+
+| Valid steps | Evaluation RunId | GoalReached | Mean reward | Deterministic action distribution (Goal / Cover / Random) |
+|---:|---:|---:|---:|---:|
+| 2,048 | 171 | 10/10 | 1.806 | 429 / 0 / 0 |
+| 4,096 | 173 | 10/10 | 1.824 | 426 / 0 / 0 |
+| 6,144 | 175 | 9/10 | 1.556 | 414 / 0 / 0 |
+| 8,192 | 180 | 10/10 | 1.828 | 427 / 0 / 0 |
+| 10,240 | 179 | 10/10 | 1.822 | 427 / 0 / 0 |
+
+The 8,192-step evaluation Run_177 stopped after 3/10 episodes during an interrupted session. Its raw files remain untouched; complete replacement Run_180 uses the same checkpoint and evaluation seed. Training resumed from `checkpoint_08192.zip`, then completed Run_178 and Run_179. There was no repeat of the first 8,192 steps. The best checkpoint is the 8,192-step model; the final checkpoint is the 10,240-step model.
+
+Stochastic training action counts by consecutive segment were 854/697/497, 1438/435/175, 1789/206/53, 1947/79/22, and 2017/26/5 (Goal/Cover/Random), each summing to 2,048 executed actions. Cover and RandomMove were sampled in training but declined sharply; no deterministic evaluation used either. The pilot therefore learned a strong preference for the already perfect TowardGoal baseline, not evidence of a useful cover strategy. The single evaluation failure at 6,144 steps and non-bitwise repeated outcomes also caution against interpreting small differences in evaluation reward as policy improvement.
+
+Artifacts: `Saved/Experiments/PPO_Pilot_170/{checkpoint_02048.zip,checkpoint_04096.zip,checkpoint_06144.zip,checkpoint_08192.zip,checkpoint_10240.zip,best_model.zip,final_model.zip,train_metrics.jsonl,evaluation_history.json,summary.json,learning_curve.png,training_diagnostics.png,evaluation_goal_rate.png}`; per-run manifests, monitor CSV, evaluation JSON, Python traces, and UE episode summary CSV under `Saved/Experiments/Run_170` through `Run_180`; UE logs `Saved/Logs/DSim_Pilot_170.log` through `DSim_Pilot_180.log` for runs that completed or partially ran. These ignored experiment artifacts were preserved without editing raw records. Run `uv run --python 3.12 --with-requirements Python/DSimBridge/requirements.txt --with matplotlib Python/DSimBridge/ppo_pilot.py --first-run 170` only in a clean workspace with no existing Run_170 artifacts; the runner refuses to overwrite an existing pilot. The completed pilot must not be rerun.
