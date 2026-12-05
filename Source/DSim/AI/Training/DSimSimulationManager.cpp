@@ -11,6 +11,7 @@
 #include "DSim/AI/Training/DSimPythonPolicyBackend.h"
 #include "DSim/Character/DSimCharacter.h"
 #include "DSim/Actors/DSimGoalActor.h"
+#include "DSim/Actors/DSimCoverActor.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "DSim/Character/Drone/Components/DSimDroneTelemetryComponent.h"
@@ -304,10 +305,6 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		InitialId.Agent.ArenaId = Config.ArenaId;
 		InitialId.EpisodeId = Runtime.CurrentEpisodeId;
 		Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
-		if (ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase) && ScenarioDifficultyPairs.Contains(PairIndex) &&
-			Agent->GetCoverTarget() == nullptr)
-			UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Rejected CoverTest: no reachable cover for pair %d episode %d"),
-				PairIndex, Runtime.CurrentEpisodeId);
 	}
 	if (Config.bGymControlled && IsValid(Config.Bot))
 	{
@@ -623,6 +620,28 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Rejected unreachable goal %s for pair %d episode %d"),
 			*GoalLocation.ToString(), PairIndex, Runtime.CurrentEpisodeId);
 		return;
+	}
+	if (ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase))
+	{
+		UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+		FNavLocation BotNav;
+		bool bReachableCover = false;
+		TArray<AActor*> Covers;
+		UGameplayStatics::GetAllActorsOfClass(this, ADSimCoverActor::StaticClass(), Covers);
+		if (Nav && Nav->ProjectPointToNavigation(BotLocation, BotNav, FVector(300, 300, 500)))
+		{
+			for (const AActor* Cover : Covers)
+			{
+				if (!IsValid(Cover) || FVector::Dist2D(BotLocation, Cover->GetActorLocation()) > 3000.0f) continue;
+				FNavLocation CoverNav;
+				if (!Nav->ProjectPointToNavigation(Cover->GetActorLocation(), CoverNav, FVector(300, 300, 500))) continue;
+				UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), BotNav.Location, CoverNav.Location);
+				if (Path && Path->IsValid() && !Path->IsPartial()) { bReachableCover = true; break; }
+			}
+		}
+		if (!bReachableCover)
+			UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Rejected CoverTest: no nearby reachable cover for pair %d episode %d"),
+				PairIndex, Runtime.CurrentEpisodeId);
 	}
 	if (!Runtime.GoalSnapshot.Actor->SetActorLocation(GoalLocation, false, nullptr, ETeleportType::TeleportPhysics))
 		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Failed to place goal for pair %d"), PairIndex);
