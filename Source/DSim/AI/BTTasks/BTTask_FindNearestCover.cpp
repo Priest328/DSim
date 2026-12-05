@@ -21,6 +21,14 @@ EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent
 	const UDSimBotAgentComponent* AuditAgent = Bot->FindComponentByClass<UDSimBotAgentComponent>();
 	const bool bAudit = FParse::Param(FCommandLine::Get(), TEXT("DSimCoverAudit")) &&
 		AuditAgent && AuditAgent->IsEpisodeActive();
+	if (AuditAgent && AuditAgent->IsEpisodeActive() && AuditAgent->UsesStableCover())
+	{
+		const ADSimCoverActor* Target = AuditAgent->GetCoverTarget();
+		if (!IsValid(Target)) return EBTNodeResult::Failed;
+		OwnerComp.GetBlackboardComponent()->SetValueAsVector(AIBlackboardKeys::NearestCover,
+			FVector(Target->GetActorLocation().X, Target->GetActorLocation().Y, 70.0f));
+		return EBTNodeResult::Succeeded;
+	}
 
 	TArray<AActor*> Covers;
 	Bot->CoverDetectionSphere->GetOverlappingActors(Covers, ADSimCoverActor::StaticClass());
@@ -33,7 +41,7 @@ EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent
 		if (UDSimBotAgentComponent* Agent = Bot->FindComponentByClass<UDSimBotAgentComponent>();
 			Agent && Agent->IsEpisodeActive())
 		{
-			Agent->AddReward(-0.1f);
+			if (!Agent->UsesRewardSchemaV2()) Agent->AddReward(-0.1f);
 		}
 		else if (ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(AICon))
 		{

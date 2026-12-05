@@ -101,6 +101,10 @@ struct FDSimExperimentPairConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "External Policy", meta = (ClampMin = "1", ClampMax = "2"))
 	int32 ObservationVersion = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "External Policy", meta = (ClampMin = "1", ClampMax = "2"))
+	int32 RewardSchemaVersion = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "External Policy")
+	bool bStableCover = false;
 };
 
 USTRUCT()

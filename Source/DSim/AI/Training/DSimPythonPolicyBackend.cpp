@@ -83,6 +83,7 @@ void UDSimPythonPolicyBackend::SendEpisodeStart()
 	ActiveObservationVersion = Observation.SchemaVersion;
 	const TSharedRef<FJsonObject> Json = MakeMessage(TEXT("episode_start"), CurrentId);
 	Json->SetNumberField(TEXT("schema_version"), ActiveObservationVersion);
+	Json->SetNumberField(TEXT("reward_schema_version"), Agent ? Agent->GetRewardSchemaVersion() : 1);
 	const TSharedRef<FJsonObject> Rewards = MakeShared<FJsonObject>();
 	Rewards->SetNumberField(TEXT("goal_reached"), GoalReward);
 	Rewards->SetNumberField(TEXT("bot_killed"), BotKilledReward);
@@ -213,6 +214,7 @@ void UDSimPythonPolicyBackend::OnTransition(const FDSimStepResult& Result)
 	Json->SetArrayField(TEXT("next_observation"), Numbers(Result.Observation.Values));
 	Json->SetObjectField(TEXT("action"), ActionJson(Result.Action));
 	Json->SetNumberField(TEXT("reward"), Result.Reward);
+	Json->SetBoolField(TEXT("cover_reached"), Result.bCoverReached);
 	Json->SetBoolField(TEXT("terminated"), Result.bTerminated);
 	Json->SetBoolField(TEXT("truncated"), Result.bTruncated);
 	Json->SetBoolField(TEXT("aborted"), Result.bAborted);

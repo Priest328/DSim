@@ -37,7 +37,9 @@ EBTNodeResult::Type UBTTask_GiveReward::ExecuteTask(
 				*GetNameSafe(Bot), *GetNodeName(), RewardAmount, Agent->GetNextStepIndex(), Action,
 				*Bot->GetActorLocation().ToString());
 		}
-		Agent->AddReward(RewardAmount);
+		// Schema 2 accounts for progress and cover arrival once at the RL transition boundary.
+		// The BT task retains its control-flow result but cannot reward repeated execution.
+		if (!Agent->UsesRewardSchemaV2()) Agent->AddReward(RewardAmount);
 		return bFailEvenIfSucceed ? EBTNodeResult::Failed : EBTNodeResult::Succeeded;
 	}
 

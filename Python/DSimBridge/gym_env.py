@@ -72,6 +72,7 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
         self._episode_reward = 0.0
         self._episode_steps = 0
         self.terminal_rewards: dict[str, float] = {}
+        self.reward_schema_version = 1
 
     def _serve(self) -> None:
         asyncio.set_event_loop(self._loop)
@@ -205,6 +206,7 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
         if start.get("observation_features") != list(self.features) or start.get("observation_scales") != list(self.scales):
             raise DSimBridgeError("Unreal observation schema does not match Gym adapter")
         self.terminal_rewards = dict(start.get("terminal_rewards", {}))
+        self.reward_schema_version = int(start.get("reward_schema_version", 1))
         self._request = self._wait("action_request", (desired_run, self._pair_index, desired_episode))
         if self._request.get("feature_names") != list(self.features):
             raise DSimBridgeError("Action request feature order mismatch")
@@ -217,7 +219,8 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
 
     def _info(self) -> dict[str, Any]:
         return {"run_id": self._run_id, "pair_index": self._pair_index,
-                "episode_id": self._episode_id, "schema_version": self.observation_version}
+                "episode_id": self._episode_id, "schema_version": self.observation_version,
+                "reward_schema_version": self.reward_schema_version}
 
     def step(self, action: int):
         if self._done or self._request is None:
@@ -267,6 +270,7 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
         if result["aborted"]:
             raise DSimBridgeError("Unreal aborted the transition")
         info = self._info()
+        info["cover_reached"] = bool(result.get("cover_reached", False))
         self._episode_steps += 1
         if terminated or truncated:
             end = self._wait("episode_end", key[:3])

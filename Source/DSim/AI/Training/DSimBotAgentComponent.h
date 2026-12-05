@@ -7,6 +7,7 @@
 
 class UDSimBotTrainingAlgorithmComponent;
 class UDSimPolicyBackend;
+class ADSimCoverActor;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FDSimTransitionCompleted, const FDSimStepResult&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FDSimEpisodeCompleted, const FDSimEpisodeResult&);
@@ -32,6 +33,13 @@ public:
 	UDSimPolicyBackend* GetConfiguredBackend() const { return ConfiguredBackend; }
 	FDSimObservation Observe() const;
 	void SetObservationVersion(int32 Version) { ObservationVersion = Version; }
+	void SetStableCoverEnabled(bool bEnabled) { bStableCoverEnabled = bEnabled; }
+	bool UsesStableCover() const { return bStableCoverEnabled; }
+	void SetRewardSchemaVersion(int32 Version) { RewardSchemaVersion = Version; }
+	bool UsesRewardSchemaV2() const { return RewardSchemaVersion == 2; }
+	int32 GetRewardSchemaVersion() const { return RewardSchemaVersion; }
+	ADSimCoverActor* GetCoverTarget() const;
+	bool WasCoverReached() const { return bCoverReached; }
 	FDSimActionSpec GetActionSpec() const;
 	bool IsEpisodeActive() const { return bEpisodeActive; }
 	bool UsesAsynchronousPolicy() const;
@@ -64,4 +72,11 @@ private:
 	bool bEpisodeActive = false;
 	bool bActionPending = false;
 	int32 ObservationVersion = 1;
+	int32 RewardSchemaVersion = 1;
+	bool bStableCoverEnabled = false;
+	mutable TWeakObjectPtr<ADSimCoverActor> CoverTarget;
+	mutable int32 CoverPathCheckedStep = INDEX_NONE;
+	bool bCoverReached = false;
+	bool bCoverRewardIssued = false;
+	FVector ActionStartPosition = FVector::ZeroVector;
 };

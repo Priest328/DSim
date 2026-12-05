@@ -63,6 +63,7 @@ struct FDSimStepResult
 	UPROPERTY(BlueprintReadOnly) FDSimObservation Observation;
 	UPROPERTY(BlueprintReadOnly) FDSimAction Action;
 	UPROPERTY(BlueprintReadOnly) float Reward = 0.0f;
+	UPROPERTY(BlueprintReadOnly) bool bCoverReached = false;
 	UPROPERTY(BlueprintReadOnly) bool bTerminated = false;
 	UPROPERTY(BlueprintReadOnly) bool bTruncated = false;
 	UPROPERTY(BlueprintReadOnly) bool bAborted = false;

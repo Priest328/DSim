@@ -32,6 +32,10 @@ void UDSimBotAgentComponent::BeginEpisode(const FDSimStepId& InitialId, UDSimBot
 	CompletedTransitions.Reset();
 	DiagnosticTransitionsEvicted = 0;
 	bActionPending = false;
+	CoverTarget.Reset();
+	CoverPathCheckedStep = INDEX_NONE;
+	bCoverReached = false;
+	bCoverRewardIssued = false;
 	Backend = ConfiguredBackend;
 	if (!IsValid(Backend) && IsValid(InAlgorithm))
 	{
@@ -86,6 +90,80 @@ bool UDSimBotAgentComponent::DequeueTransition(FDSimStepResult& OutResult)
 	return true;
 }
 
+ADSimCoverActor* UDSimBotAgentComponent::GetCoverTarget() const
+{
+	if (!bStableCoverEnabled) return nullptr;
+	const ADSimCharacter* Bot = Cast<ADSimCharacter>(GetOwner());
+	const ADSimCharacterAIController* Controller = Bot ? Cast<ADSimCharacterAIController>(Bot->GetController()) : nullptr;
+	const UBlackboardComponent* Blackboard = Controller ? Controller->GetBlackboardComponent() : nullptr;
+	if (!Bot || !Blackboard || !Bot->CoverDetectionSphere) return nullptr;
+	const FVector Position = Bot->GetActorLocation();
+	TArray<AActor*> Overlaps;
+	Bot->CoverDetectionSphere->GetOverlappingActors(Overlaps, ADSimCoverActor::StaticClass());
+	const auto InRange = [&Overlaps](const ADSimCoverActor* Cover)
+	{
+		return IsValid(Cover) && Overlaps.Contains(Cover);
+	};
+	if (!InRange(CoverTarget.Get())) CoverTarget.Reset();
+	// Validate a retained target at most once per RL step; ordinary observations reuse it.
+	if (CoverTarget.IsValid() && CoverPathCheckedStep == CurrentId.StepIndex) return CoverTarget.Get();
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	FNavLocation BotNav;
+	if (!Nav || !Nav->ProjectPointToNavigation(Position, BotNav, FVector(300, 300, 500)))
+	{
+		CoverTarget.Reset();
+		return nullptr;
+	}
+	const auto PathLength = [this, Nav, &BotNav](const ADSimCoverActor* Cover) -> float
+	{
+		FNavLocation CoverNav;
+		if (!Nav->ProjectPointToNavigation(Cover->GetActorLocation(), CoverNav, FVector(300, 300, 500))) return -1.0f;
+		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), BotNav.Location, CoverNav.Location);
+		return Path && Path->IsValid() && !Path->IsPartial() ? Path->GetPathLength() : -1.0f;
+	};
+	if (CoverTarget.IsValid() && PathLength(CoverTarget.Get()) >= 0.0f)
+	{
+		CoverPathCheckedStep = CurrentId.StepIndex;
+		return CoverTarget.Get();
+	}
+	CoverTarget.Reset();
+	const FVector Goal = Blackboard->GetValueAsVector(AIBlackboardKeys::GoalLocation);
+	const AActor* Drone = Cast<AActor>(Blackboard->GetValueAsObject(AIBlackboardKeys::DroneActor));
+	float BestScore = TNumericLimits<float>::Max();
+	for (AActor* Actor : Overlaps)
+	{
+		ADSimCoverActor* Candidate = Cast<ADSimCoverActor>(Actor);
+		if (!InRange(Candidate)) continue;
+		const float Length = PathLength(Candidate);
+		if (Length < 0.0f) continue;
+		const FVector Location = Candidate->GetActorLocation();
+		const float GoalDetour = FMath::Max(0.0f, FVector::Dist2D(Location, Goal) - FVector::Dist2D(Position, Goal));
+		float ShieldBonus = 0.0f;
+		if (IsValid(Drone))
+		{
+			const FVector ToDrone = Drone->GetActorLocation() - Position;
+			const FVector ToCover = Location - Position;
+			const float Projection = FVector::DotProduct(FVector(ToCover.X, ToCover.Y, 0), FVector(ToDrone.X, ToDrone.Y, 0)) /
+				FMath::Max(1.0f, ToDrone.X * ToDrone.X + ToDrone.Y * ToDrone.Y);
+			const FVector Lateral = ToCover - Projection * ToDrone;
+			const FVector Extent = Candidate->GetComponentsBoundingBox().GetExtent();
+			if (Projection > 0.0f && Projection < 1.0f && FVector2D(Lateral.X, Lateral.Y).Size() < FMath::Max(150.0f, FVector2D(Extent.X, Extent.Y).Size()))
+				ShieldBonus = 400.0f;
+		}
+		const float Score = Length + 0.35f * GoalDetour - ShieldBonus;
+		if (Score < BestScore || (FMath::IsNearlyEqual(Score, BestScore) &&
+			(!CoverTarget.IsValid() || Candidate->GetName() < CoverTarget->GetName())))
+		{
+			BestScore = Score;
+			CoverTarget = Candidate;
+		}
+	}
+	CoverPathCheckedStep = CurrentId.StepIndex;
+	UE_LOG(LogTemp, Display, TEXT("[CoverTarget] pair=%d episode=%d step=%d target=%s score=%.1f"),
+		CurrentId.Agent.PairIndex, CurrentId.EpisodeId, CurrentId.StepIndex, *GetNameSafe(CoverTarget.Get()), BestScore);
+	return CoverTarget.Get();
+}
+
 FDSimObservation UDSimBotAgentComponent::Observe() const
 {
 	FDSimObservation Result;
@@ -111,9 +189,9 @@ FDSimObservation UDSimBotAgentComponent::Observe() const
 		static_cast<float>(Velocity.X / 1000.0), static_cast<float>(Velocity.Y / 1000.0), IsValid(Drone) ? 1.0f : 0.0f};
 	if (ObservationVersion == 2)
 	{
-		AActor* NearestCover = nullptr;
-		float NearestDistance = TNumericLimits<float>::Max();
-		if (Bot->CoverDetectionSphere)
+		AActor* NearestCover = bStableCoverEnabled ? GetCoverTarget() : nullptr;
+		float NearestDistance = NearestCover ? FVector::Dist2D(Position, NearestCover->GetActorLocation()) : TNumericLimits<float>::Max();
+		if (!bStableCoverEnabled && Bot->CoverDetectionSphere)
 		{
 			TArray<AActor*> Covers;
 			Bot->CoverDetectionSphere->GetOverlappingActors(Covers, ADSimCoverActor::StaticClass());
@@ -195,6 +273,12 @@ bool UDSimBotAgentComponent::SubmitActionWithObservation(const FDSimAction& Acti
 		!(Backend->AllowsLegacyNone() && Action.DiscreteAction == EBotAction::None))) return false;
 	PendingAction = Action;
 	PendingObservation = StartObservation;
+	ActionStartPosition = GetOwner()->GetActorLocation();
+	if (bStableCoverEnabled && Action.DiscreteAction != EBotAction::TowardCover)
+	{
+		CoverTarget.Reset();
+		CoverPathCheckedStep = INDEX_NONE;
+	}
 	bActionPending = true;
 	++AcceptedActions;
 	switch (Action.DiscreteAction)
@@ -224,8 +308,39 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 	FDSimStepResult Result;
 	Result.Id = CurrentId;
 	Result.StartObservation = bActionPending ? PendingObservation : Observe();
+	if (bStableCoverEnabled) CoverPathCheckedStep = INDEX_NONE;
 	Result.Observation = Observe();
 	Result.Action = Action;
+	const ADSimCharacter* CoverBot = Cast<ADSimCharacter>(GetOwner());
+	if (bActionPending && Action.DiscreteAction == EBotAction::TowardCover && CoverBot && CoverTarget.IsValid() &&
+		FVector::Dist2D(ActionStartPosition, CoverTarget->GetActorLocation()) > 250.0f &&
+		FVector::Dist2D(CoverBot->GetActorLocation(), CoverTarget->GetActorLocation()) <= 250.0f)
+	{
+		Result.bCoverReached = !bCoverReached;
+		bCoverReached = true;
+	}
+	if (RewardSchemaVersion == 2 && bActionPending && GetOwner())
+	{
+		const ADSimCharacter* Bot = Cast<ADSimCharacter>(GetOwner());
+		const ADSimCharacterAIController* Controller = Bot ? Cast<ADSimCharacterAIController>(Bot->GetController()) : nullptr;
+		const UBlackboardComponent* Blackboard = Controller ? Controller->GetBlackboardComponent() : nullptr;
+		if (Blackboard)
+		{
+			const FVector Goal = Blackboard->GetValueAsVector(AIBlackboardKeys::GoalLocation);
+			const float Progress = FVector::Dist2D(ActionStartPosition, Goal) - FVector::Dist2D(Bot->GetActorLocation(), Goal);
+			Backend->AddReward(FMath::Clamp(Progress / 1000.0f * 0.02f, -0.02f, 0.02f));
+		}
+		if (Result.bCoverReached)
+		{
+			if (!bCoverRewardIssued)
+			{
+				Backend->AddReward(0.1f);
+				bCoverRewardIssued = true;
+				UE_LOG(LogTemp, Display, TEXT("[CoverReward] pair=%d episode=%d step=%d target=%s amount=0.1"),
+					CurrentId.Agent.PairIndex, CurrentId.EpisodeId, CurrentId.StepIndex, *GetNameSafe(CoverTarget.Get()));
+			}
+		}
+	}
 	const float TotalReward = Backend->GetEpisodeReward();
 	Result.Reward = TotalReward - LastPublishedReward;
 	LastPublishedReward = TotalReward;
@@ -238,6 +353,7 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 	Result.bAborted = Reason == EDSimEpisodeFinishReason::StoppedManually || Reason == EDSimEpisodeFinishReason::ExternalPolicyError;
 	bActionPending = false;
 	++CurrentId.StepIndex;
+	if (bStableCoverEnabled) CoverPathCheckedStep = CurrentId.StepIndex;
 	if (CompletedTransitions.Num() >= MaxDiagnosticTransitions)
 	{
 		CompletedTransitions.RemoveAt(0);

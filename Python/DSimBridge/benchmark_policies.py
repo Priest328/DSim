@@ -5,6 +5,8 @@ import argparse
 import csv
 import json
 import math
+import shutil
+import statistics
 import subprocess
 import time
 from collections import Counter
@@ -17,13 +19,13 @@ from gym_env import DSimGymEnv
 
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
-POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo", "toward_cover", "cover_heuristic")
+POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo", "toward_cover", "cover_heuristic", "cover_then_goal")
 
 
 def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo: float,
                checkpoint: Path, policy_seed: int, jitter: float, difficulty: str | None = None,
                drone_offset_x: float | None = None, observation_version: int = 1,
-               reward_audit: bool = False) -> dict:
+               reward_audit: bool = False, reward_version: int = 1) -> dict:
     out = ROOT / "Saved" / "Experiments" / f"Run_{run_id:03d}"
     if out.exists():
         raise RuntimeError(f"Existing run directory: {out}")
@@ -43,6 +45,8 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         command.append(f"-DSimDifficultyDroneOffsetX={drone_offset_x}")
     if reward_audit:
         command.append("-DSimRewardAudit")
+    if reward_version != 1:
+        command.extend((f"-DSimRewardSchemaVersion={reward_version}", "-DSimRewardPairs=0"))
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "command": command, "policy": name, "episodes": episodes,
@@ -51,8 +55,9 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         "policy_seed": policy_seed, "difficulty": difficulty or "legacy",
         "difficulty_drone_offset_x_cm": drone_offset_x,
         "observation_version": observation_version,
+        "reward_schema_version": reward_version,
         "reward_audit": reward_audit,
-        "deterministic_policy": name in ("toward_goal", "toward_cover", "cover_heuristic", "trained_ppo"),
+        "deterministic_policy": name in ("toward_goal", "toward_cover", "cover_heuristic", "cover_then_goal", "trained_ppo"),
         "cover_heuristic_threshold_cm": 1200 if name == "cover_heuristic" else None,
         "checkpoint": str(checkpoint) if name == "trained_ppo" else None,
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -70,6 +75,8 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         with (out / "python_trace.jsonl").open("w", encoding="utf-8", buffering=1) as trace:
             for episode in range(episodes):
                 observation, info = env.reset()
+                episode_started = time.monotonic()
+                reached_cover = False
                 trace.write(json.dumps({"event": "reset", "episode": episode + 1,
                                         "observation": observation.tolist(), "info": info}) + "\n")
                 while True:
@@ -79,15 +86,19 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                         action = 0
                     elif name == "toward_cover":
                         action = 1
+                    elif name == "cover_then_goal":
+                        action = 0 if reached_cover else 1
                     elif name == "cover_heuristic":
                         action = 1 if math.hypot(float(observation[2]), float(observation[3])) < 0.12 else 0
                     else:
                         action = int(model.predict(observation, deterministic=name == "trained_ppo")[0])
                     observation, reward, terminated, truncated, info = env.step(action)
+                    reached_cover = reached_cover or bool(info.get("cover_reached", False))
                     trace.write(json.dumps({"event": "step", "episode": episode + 1,
                                             "action": action, "observation": observation.tolist(),
                                             "reward": reward, "terminated": terminated,
-                                            "truncated": truncated, "info": info}) + "\n")
+                                            "truncated": truncated, "info": info,
+                                            "wall_seconds_since_reset": time.monotonic() - episode_started}) + "\n")
                     if terminated or truncated:
                         if (episode + 1) % 10 == 0:
                             print(f"{name}: {episode + 1}/{episodes}", flush=True)
@@ -112,6 +123,7 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
             process.wait()
     wall = time.monotonic() - started
     ue_log = ROOT / "Saved" / "Logs" / f"DSim_Benchmark_{run_id:03d}.log"
+    shutil.copy2(ue_log, out / "unreal.log")
     if "[ScenarioDifficulty] Rejected" in ue_log.read_text(encoding="utf-8", errors="replace"):
         raise RuntimeError(f"Invalid scenario placement in {ue_log}")
     summary_file = next(out.rglob("episode_summary.csv"))
@@ -130,12 +142,27 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
               **{reason + "Rate": reasons[reason] / episodes for reason in
                  ("GoalReached", "BotKilledByDrone", "DroneCrashed", "Timeout")},
               "MeanReward": sum(float(row["TotalReward"]) for row in rows) / episodes,
+              "MedianReward": statistics.median(float(row["TotalReward"]) for row in rows),
               "EpisodeLength": sum(actions) / episodes, "action_distribution": distribution}
     audit_text = ue_log.read_text(encoding="utf-8", errors="replace")
     # Other map arenas keep ticking even with DSimPairLimit=1; count arena-0 bot only.
     result["cover_target_selections_pair0"] = audit_text.count("[CoverDecision] bot=BP_ThirdPersonCharacter_C_1 ")
     result["cover_unavailable_count_pair0"] = audit_text.count(
         "[CoverDecision] no overlapping cover bot=BP_ThirdPersonCharacter_C_1")
+    trace_rows = [json.loads(line) for line in (out / "python_trace.jsonl").read_text(encoding="utf-8").splitlines()]
+    arrivals = [row for row in trace_rows if row["event"] == "step" and row["info"].get("cover_reached")]
+    result["cover_reached_count"] = len(arrivals)
+    result["mean_wall_seconds_to_first_cover"] = (statistics.mean(min(row["wall_seconds_since_reset"] for row in arrivals
+        if row["episode"] == episode) for episode in {row["episode"] for row in arrivals}) if arrivals else None)
+    targets = [line.split("target=", 1)[1].split()[0] for line in audit_text.splitlines() if "[CoverTarget] pair=0 " in line]
+    result["cover_target_changes"] = sum(left != right for left, right in zip(targets, targets[1:]))
+    result["cover_reward_events"] = audit_text.count("[CoverReward] pair=0 ")
+    result["repeated_cover_reward_events"] = max(0, result["cover_reward_events"] - len({row["episode"] for row in arrivals}))
+    los = []
+    for telemetry in out.rglob("telemetry_ep_*.csv"):
+        with telemetry.open(encoding="utf-8") as file:
+            los.extend(int(row["has_los"]) for row in csv.DictReader(file) if row["has_los"] in ("0", "1"))
+    result["drone_los_fraction"] = statistics.mean(los) if los else None
     if not all(math.isfinite(value) for value in (result["MeanReward"], result["EpisodeLength"])):
         raise RuntimeError("Non-finite benchmark result")
     (out / "benchmark_result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -150,10 +177,11 @@ def main():
     parser.add_argument("--policy-seed", type=int, default=7001)
     parser.add_argument("--slomo", type=float, default=10.0)
     parser.add_argument("--jitter", type=float, default=0.0)
-    parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard"))
+    parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard", "CoverTest"))
     parser.add_argument("--drone-offset-x", type=float)
     parser.add_argument("--observation-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--reward-audit", action="store_true")
+    parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--checkpoint", type=Path, default=ROOT / "Saved/Experiments/PPO_Pilot_170/final_model.zip")
     parser.add_argument("--policies", nargs="+", choices=POLICIES, default=POLICIES)
     args = parser.parse_args()
@@ -162,7 +190,7 @@ def main():
         results.append(run_policy(name, args.first_run + POLICIES.index(name), args.episodes,
                                   args.scenario_seed, args.slomo, args.checkpoint, args.policy_seed,
                                   args.jitter, args.difficulty, args.drone_offset_x,
-                                  args.observation_version, args.reward_audit))
+                                  args.observation_version, args.reward_audit, args.reward_version))
     print(json.dumps(results, indent=2), flush=True)
 
 

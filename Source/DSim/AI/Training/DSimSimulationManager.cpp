@@ -36,6 +36,15 @@ void ADSimSimulationManager::BeginPlay()
 	int32 RunIdOverride = 0;
 	float PolicyTimeoutOverride = 0.0f;
 	int32 ObservationVersionOverride = 0;
+	int32 RewardVersionOverride = 0;
+	FString RewardPairList, CoverPairList;
+	FParse::Value(FCommandLine::Get(), TEXT("DSimRewardSchemaVersion="), RewardVersionOverride);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimRewardPairs="), RewardPairList);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimStableCoverPairs="), CoverPairList);
+	if (RewardVersionOverride != 0 && RewardVersionOverride != 1 && RewardVersionOverride != 2)
+		UE_LOG(LogTemp, Fatal, TEXT("[Reward] Unsupported schema version %d"), RewardVersionOverride);
+	if (RewardVersionOverride != 0 && RewardPairList.IsEmpty())
+		UE_LOG(LogTemp, Fatal, TEXT("[Reward] DSimRewardPairs is required for a reward override"));
 	FString PolicyUrlOverride;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
@@ -67,7 +76,8 @@ void ADSimSimulationManager::BeginPlay()
 	bScenarioDroneOffsetOverride = FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyDroneOffsetX="), ScenarioDroneOffsetX);
 	if (!ScenarioDifficulty.IsEmpty() && !ScenarioDifficulty.Equals(TEXT("Easy"), ESearchCase::IgnoreCase) &&
 		!ScenarioDifficulty.Equals(TEXT("Medium"), ESearchCase::IgnoreCase) &&
-		!ScenarioDifficulty.Equals(TEXT("Hard"), ESearchCase::IgnoreCase))
+		!ScenarioDifficulty.Equals(TEXT("Hard"), ESearchCase::IgnoreCase) &&
+		!ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase))
 	{
 		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Unknown profile %s"), *ScenarioDifficulty);
 	}
@@ -92,6 +102,14 @@ void ADSimSimulationManager::BeginPlay()
 		}
 		if (ObservationVersionOverride > 0 && (ScenarioDifficulty.IsEmpty() || ScenarioDifficultyPairs.Contains(PairIndex)))
 			PairConfigs[PairIndex].ObservationVersion = ObservationVersionOverride;
+		TArray<FString> RewardPairs, CoverPairs;
+		RewardPairList.ParseIntoArray(RewardPairs, TEXT(","), true);
+		CoverPairList.ParseIntoArray(CoverPairs, TEXT(","), true);
+		if (RewardVersionOverride > 0 && RewardPairs.Contains(FString::FromInt(PairIndex)))
+			PairConfigs[PairIndex].RewardSchemaVersion = RewardVersionOverride;
+		if (CoverPairs.Contains(FString::FromInt(PairIndex)) ||
+			(ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase) && ScenarioDifficultyPairs.Contains(PairIndex)))
+			PairConfigs[PairIndex].bStableCover = true;
 		if (PairLimit > 0 && PairIndex >= PairLimit)
 		{
 			PairConfigs[PairIndex].bEnabled = false;
@@ -278,6 +296,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		}
 		else Agent->SetPolicyBackend(nullptr);
 		Agent->SetObservationVersion(Config.ObservationVersion);
+		Agent->SetRewardSchemaVersion(Config.RewardSchemaVersion);
+		Agent->SetStableCoverEnabled(Config.bStableCover);
 		FDSimStepId InitialId;
 		InitialId.Agent.RunId = RunId;
 		InitialId.Agent.PairIndex = PairIndex;
@@ -560,6 +580,12 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 	{
 		DroneOffset = FVector(1000.0, 0.0, 0.0);
 		GoalOffset = FVector(0.0, (Runtime.EpisodeScenarioSeed & 1) ? 1200.0 : -1200.0, 0.0);
+	}
+	else if (ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase))
+	{
+		// Place the pursuer beyond the existing south cover lane; keep the map asset untouched.
+		DroneOffset = FVector(2800.0, -2600.0, 0.0);
+		GoalOffset = FVector(0.0, (Runtime.EpisodeScenarioSeed & 1) ? 600.0 : -600.0, 0.0);
 	}
 	else if (ScenarioDifficulty.Equals(TEXT("Hard"), ESearchCase::IgnoreCase))
 	{
