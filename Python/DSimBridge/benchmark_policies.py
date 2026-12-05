@@ -22,7 +22,8 @@ POLICIES = ("random", "toward_goal", "untrained_ppo", "trained_ppo", "toward_cov
 
 def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo: float,
                checkpoint: Path, policy_seed: int, jitter: float, difficulty: str | None = None,
-               drone_offset_x: float | None = None, observation_version: int = 1) -> dict:
+               drone_offset_x: float | None = None, observation_version: int = 1,
+               reward_audit: bool = False) -> dict:
     out = ROOT / "Saved" / "Experiments" / f"Run_{run_id:03d}"
     if out.exists():
         raise RuntimeError(f"Existing run directory: {out}")
@@ -40,6 +41,8 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         command.append("-DSimDifficultyPairs=0")
     if drone_offset_x is not None:
         command.append(f"-DSimDifficultyDroneOffsetX={drone_offset_x}")
+    if reward_audit:
+        command.append("-DSimRewardAudit")
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "command": command, "policy": name, "episodes": episodes,
@@ -48,6 +51,7 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         "policy_seed": policy_seed, "difficulty": difficulty or "legacy",
         "difficulty_drone_offset_x_cm": drone_offset_x,
         "observation_version": observation_version,
+        "reward_audit": reward_audit,
         "deterministic_policy": name in ("toward_goal", "toward_cover", "cover_heuristic", "trained_ppo"),
         "cover_heuristic_threshold_cm": 1200 if name == "cover_heuristic" else None,
         "checkpoint": str(checkpoint) if name == "trained_ppo" else None,
@@ -149,6 +153,7 @@ def main():
     parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard"))
     parser.add_argument("--drone-offset-x", type=float)
     parser.add_argument("--observation-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--reward-audit", action="store_true")
     parser.add_argument("--checkpoint", type=Path, default=ROOT / "Saved/Experiments/PPO_Pilot_170/final_model.zip")
     parser.add_argument("--policies", nargs="+", choices=POLICIES, default=POLICIES)
     args = parser.parse_args()
@@ -156,7 +161,8 @@ def main():
     for name in args.policies:
         results.append(run_policy(name, args.first_run + POLICIES.index(name), args.episodes,
                                   args.scenario_seed, args.slomo, args.checkpoint, args.policy_seed,
-                                  args.jitter, args.difficulty, args.drone_offset_x, args.observation_version))
+                                  args.jitter, args.difficulty, args.drone_offset_x,
+                                  args.observation_version, args.reward_audit))
     print(json.dumps(results, indent=2), flush=True)
 
 

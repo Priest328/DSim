@@ -5,6 +5,9 @@
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/Character/DSimCharacter.h"
+#include "BehaviorTree/BlackboardComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 UBTTask_GiveReward::UBTTask_GiveReward()
 {
@@ -26,6 +29,14 @@ EBTNodeResult::Type UBTTask_GiveReward::ExecuteTask(
 	if (UDSimBotAgentComponent* Agent = IsValid(Bot) ? Bot->FindComponentByClass<UDSimBotAgentComponent>() : nullptr;
 		Agent && Agent->IsEpisodeActive())
 	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimRewardAudit")))
+		{
+			const uint8 Action = OwnerComp.GetBlackboardComponent()
+				? OwnerComp.GetBlackboardComponent()->GetValueAsEnum(AIBlackboardKeys::CurrentBotAction) : 0;
+			UE_LOG(LogTemp, Display, TEXT("[RewardAudit] bot=%s node=%s amount=%.4f step=%d action=%d location=%s"),
+				*GetNameSafe(Bot), *GetNodeName(), RewardAmount, Agent->GetNextStepIndex(), Action,
+				*Bot->GetActorLocation().ToString());
+		}
 		Agent->AddReward(RewardAmount);
 		return bFailEvenIfSucceed ? EBTNodeResult::Failed : EBTNodeResult::Succeeded;
 	}
