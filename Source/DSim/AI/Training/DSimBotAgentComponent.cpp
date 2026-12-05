@@ -36,6 +36,7 @@ void UDSimBotAgentComponent::BeginEpisode(const FDSimStepId& InitialId, UDSimBot
 	CoverPathCheckedStep = INDEX_NONE;
 	bCoverReached = false;
 	bCoverRewardIssued = false;
+	bCoverActionActive = false;
 	Backend = ConfiguredBackend;
 	if (!IsValid(Backend) && IsValid(InAlgorithm))
 	{
@@ -106,7 +107,8 @@ ADSimCoverActor* UDSimBotAgentComponent::GetCoverTarget() const
 	};
 	if (!InRange(CoverTarget.Get())) CoverTarget.Reset();
 	// Validate a retained target at most once per RL step; ordinary observations reuse it.
-	if (CoverTarget.IsValid() && CoverPathCheckedStep == CurrentId.StepIndex) return CoverTarget.Get();
+	if (CoverTarget.IsValid() && CoverPathCheckedStep != INDEX_NONE &&
+		CurrentId.StepIndex - CoverPathCheckedStep < 10) return CoverTarget.Get();
 	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 	FNavLocation BotNav;
 	if (!Nav || !Nav->ProjectPointToNavigation(Position, BotNav, FVector(300, 300, 500)))
@@ -271,10 +273,12 @@ bool UDSimBotAgentComponent::SubmitActionWithObservation(const FDSimAction& Acti
 	if (!bEpisodeActive || !IsValid(Backend) || bActionPending || Action.Kind != EDSimActionKind::Discrete ||
 		(!GetActionSpec().DiscreteActions.Contains(Action.DiscreteAction) &&
 		!(Backend->AllowsLegacyNone() && Action.DiscreteAction == EBotAction::None))) return false;
+	const bool bLeavingCover = bStableCoverEnabled && bCoverActionActive && Action.DiscreteAction != EBotAction::TowardCover;
+	bCoverActionActive = Action.DiscreteAction == EBotAction::TowardCover;
 	PendingAction = Action;
 	PendingObservation = StartObservation;
 	ActionStartPosition = GetOwner()->GetActorLocation();
-	if (bStableCoverEnabled && Action.DiscreteAction != EBotAction::TowardCover)
+	if (bLeavingCover)
 	{
 		CoverTarget.Reset();
 		CoverPathCheckedStep = INDEX_NONE;
@@ -308,7 +312,6 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 	FDSimStepResult Result;
 	Result.Id = CurrentId;
 	Result.StartObservation = bActionPending ? PendingObservation : Observe();
-	if (bStableCoverEnabled) CoverPathCheckedStep = INDEX_NONE;
 	Result.Observation = Observe();
 	Result.Action = Action;
 	const ADSimCharacter* CoverBot = Cast<ADSimCharacter>(GetOwner());
@@ -353,7 +356,6 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 	Result.bAborted = Reason == EDSimEpisodeFinishReason::StoppedManually || Reason == EDSimEpisodeFinishReason::ExternalPolicyError;
 	bActionPending = false;
 	++CurrentId.StepIndex;
-	if (bStableCoverEnabled) CoverPathCheckedStep = CurrentId.StepIndex;
 	if (CompletedTransitions.Num() >= MaxDiagnosticTransitions)
 	{
 		CompletedTransitions.RemoveAt(0);

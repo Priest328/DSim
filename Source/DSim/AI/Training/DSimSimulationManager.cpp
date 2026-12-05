@@ -304,6 +304,10 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		InitialId.Agent.ArenaId = Config.ArenaId;
 		InitialId.EpisodeId = Runtime.CurrentEpisodeId;
 		Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
+		if (ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase) && ScenarioDifficultyPairs.Contains(PairIndex) &&
+			Agent->GetCoverTarget() == nullptr)
+			UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Rejected CoverTest: no reachable cover for pair %d episode %d"),
+				PairIndex, Runtime.CurrentEpisodeId);
 	}
 	if (Config.bGymControlled && IsValid(Config.Bot))
 	{
@@ -585,7 +589,7 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 	{
 		// Place the pursuer beyond the existing south cover lane; keep the map asset untouched.
 		DroneOffset = FVector(2800.0, -2600.0, 0.0);
-		GoalOffset = FVector(0.0, (Runtime.EpisodeScenarioSeed & 1) ? 600.0 : -600.0, 0.0);
+		GoalOffset = FVector(0.0, (Runtime.EpisodeScenarioSeed % 5 - 2) * 400.0, 0.0);
 	}
 	else if (ScenarioDifficulty.Equals(TEXT("Hard"), ESearchCase::IgnoreCase))
 	{

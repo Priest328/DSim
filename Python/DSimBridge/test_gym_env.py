@@ -28,7 +28,8 @@ class GymEnvTests(unittest.TestCase):
                         "pair_index": 0, "episode_id": 1, "step_index": 0}
                 await ws.send(json.dumps({**base, "type": "episode_start",
                                           "observation_features": FEATURES_V2,
-                                          "observation_scales": SCALES_V2}))
+                                          "observation_scales": SCALES_V2,
+                                          "reward_schema_version": 2}))
                 assert json.loads(await ws.recv())["schema_version"] == 2
                 await ws.send(json.dumps({**base, "type": "action_request",
                                           "observation": observation, "feature_names": FEATURES_V2,
@@ -37,6 +38,7 @@ class GymEnvTests(unittest.TestCase):
                 await ws.send(json.dumps({**base, "type": "transition",
                                           "observation": observation, "next_observation": observation,
                                           "action": {"kind": "discrete", "value": 1}, "reward": 1.0,
+                                          "cover_reached": True,
                                           "terminated": True, "truncated": False, "aborted": False}))
                 await ws.send(json.dumps({**base, "type": "episode_end",
                                           "finish_reason": "GoalReached", "total_reward": 1.0,
@@ -53,9 +55,11 @@ class GymEnvTests(unittest.TestCase):
         try:
             initial, info = env.reset()
             self.assertEqual((initial.shape, info["schema_version"]), ((13,), 2))
+            self.assertEqual(info["reward_schema_version"], 2)
             self.assertTrue(env.observation_space.contains(initial))
             result = env.step(0)
             self.assertEqual((result[1], result[2], result[3]), (1.0, True, False))
+            self.assertTrue(result[4]["cover_reached"])
             with self.assertRaises(DSimBridgeError):
                 env._observation(observation[:9] + [float("nan")] + observation[10:])
             with self.assertRaises(DSimBridgeError):

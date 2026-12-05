@@ -39,7 +39,7 @@ class ProtocolTests(unittest.TestCase):
                    "action": {"kind": "discrete", "value": 1}}
         self.assertEqual(transition(message), (5, 0, 2, 3))
         for field, value in (("reward", float("nan")), ("terminated", 1),
-                             ("action", {"kind": "discrete", "value": 0})):
+                             ("action", {"kind": "discrete", "value": 0}), ("cover_reached", 1)):
             with self.subTest(field=field), self.assertRaises(ProtocolError):
                 transition({**message, field: value})
 

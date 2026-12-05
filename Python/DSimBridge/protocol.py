@@ -70,6 +70,8 @@ def transition(message: dict[str, Any]) -> tuple[int, int, int, int]:
         raise ProtocolError("invalid_reward")
     if any(type(message.get(field)) is not bool for field in ("terminated", "truncated", "aborted")):
         raise ProtocolError("invalid_transition_flags")
+    if "cover_reached" in message and type(message["cover_reached"]) is not bool:
+        raise ProtocolError("invalid_cover_reached")
     for field in ("observation", "next_observation"):
         values = message.get(field)
         if not isinstance(values, list) or not values or any(

@@ -78,5 +78,6 @@ private:
 	mutable int32 CoverPathCheckedStep = INDEX_NONE;
 	bool bCoverReached = false;
 	bool bCoverRewardIssued = false;
+	bool bCoverActionActive = false;
 	FVector ActionStartPosition = FVector::ZeroVector;
 };
