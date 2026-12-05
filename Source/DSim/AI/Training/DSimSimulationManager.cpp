@@ -46,6 +46,22 @@ void ADSimSimulationManager::BeginPlay()
 		UE_LOG(LogTemp, Fatal, TEXT("[Reward] Unsupported schema version %d"), RewardVersionOverride);
 	if (RewardVersionOverride != 0 && RewardPairList.IsEmpty())
 		UE_LOG(LogTemp, Fatal, TEXT("[Reward] DSimRewardPairs is required for a reward override"));
+	const auto ParsePairScope = [this](const FString& List, const TCHAR* Label)
+	{
+		TSet<int32> Result;
+		if (List.IsEmpty()) return Result;
+		TArray<FString> Tokens;
+		List.ParseIntoArray(Tokens, TEXT(","), true);
+		for (const FString& Token : Tokens)
+		{
+			if (!Token.IsNumeric() || !PairConfigs.IsValidIndex(FCString::Atoi(*Token)))
+				UE_LOG(LogTemp, Fatal, TEXT("[%s] Invalid pair index '%s'"), Label, *Token);
+			Result.Add(FCString::Atoi(*Token));
+		}
+		return Result;
+	};
+	const TSet<int32> RewardPairs = ParsePairScope(RewardPairList, TEXT("Reward"));
+	const TSet<int32> CoverPairs = ParsePairScope(CoverPairList, TEXT("StableCover"));
 	FString PolicyUrlOverride;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
@@ -82,6 +98,8 @@ void ADSimSimulationManager::BeginPlay()
 	{
 		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Unknown profile %s"), *ScenarioDifficulty);
 	}
+	if (ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase) && ScenarioJitter > 0.0f)
+		UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] CoverTest rejects drone spawn jitter; use seeded goal lanes with -DSimScenarioJitter=0"));
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimRunId="), RunIdOverride) && RunIdOverride > 0)
 	{
 		RunId = RunIdOverride;
@@ -103,12 +121,9 @@ void ADSimSimulationManager::BeginPlay()
 		}
 		if (ObservationVersionOverride > 0 && (ScenarioDifficulty.IsEmpty() || ScenarioDifficultyPairs.Contains(PairIndex)))
 			PairConfigs[PairIndex].ObservationVersion = ObservationVersionOverride;
-		TArray<FString> RewardPairs, CoverPairs;
-		RewardPairList.ParseIntoArray(RewardPairs, TEXT(","), true);
-		CoverPairList.ParseIntoArray(CoverPairs, TEXT(","), true);
-		if (RewardVersionOverride > 0 && RewardPairs.Contains(FString::FromInt(PairIndex)))
+		if (RewardVersionOverride > 0 && RewardPairs.Contains(PairIndex))
 			PairConfigs[PairIndex].RewardSchemaVersion = RewardVersionOverride;
-		if (CoverPairs.Contains(FString::FromInt(PairIndex)) ||
+		if (CoverPairs.Contains(PairIndex) ||
 			(ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase) && ScenarioDifficultyPairs.Contains(PairIndex)))
 			PairConfigs[PairIndex].bStableCover = true;
 		if (PairLimit > 0 && PairIndex >= PairLimit)

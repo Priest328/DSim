@@ -80,4 +80,8 @@ private:
 	bool bCoverRewardIssued = false;
 	bool bCoverActionActive = false;
 	FVector ActionStartPosition = FVector::ZeroVector;
+	mutable int32 CoverObservationCalls = 0;
+	mutable double CoverObservationMilliseconds = 0.0;
+	mutable double CoverObservationMaxMilliseconds = 0.0;
+	mutable int32 CoverPathQueries = 0;
 };

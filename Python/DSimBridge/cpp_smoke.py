@@ -14,7 +14,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--pair-limit", type=int, default=1)
-    parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard"))
+    parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard", "CoverTest"))
     parser.add_argument("--difficulty-pairs", default="0")
     parser.add_argument("--scenario-seed", type=int, default=5000)
     parser.add_argument("--timeout", type=float, default=180)

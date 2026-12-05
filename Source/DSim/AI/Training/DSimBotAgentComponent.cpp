@@ -10,6 +10,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "DSim/AI/Training/DSimSimulationManager.h"
 #include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
+#include "HAL/PlatformTime.h"
 
 UDSimBotAgentComponent::UDSimBotAgentComponent()
 {
@@ -37,6 +38,10 @@ void UDSimBotAgentComponent::BeginEpisode(const FDSimStepId& InitialId, UDSimBot
 	bCoverReached = false;
 	bCoverRewardIssued = false;
 	bCoverActionActive = false;
+	CoverObservationCalls = 0;
+	CoverObservationMilliseconds = 0.0;
+	CoverObservationMaxMilliseconds = 0.0;
+	CoverPathQueries = 0;
 	Backend = ConfiguredBackend;
 	if (!IsValid(Backend) && IsValid(InAlgorithm))
 	{
@@ -118,6 +123,7 @@ ADSimCoverActor* UDSimBotAgentComponent::GetCoverTarget() const
 	}
 	const auto PathLength = [this, Nav, &BotNav](const ADSimCoverActor* Cover) -> float
 	{
+		++CoverPathQueries;
 		FNavLocation CoverNav;
 		if (!Nav->ProjectPointToNavigation(Cover->GetActorLocation(), CoverNav, FVector(300, 300, 500))) return -1.0f;
 		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), BotNav.Location, CoverNav.Location);
@@ -168,6 +174,7 @@ ADSimCoverActor* UDSimBotAgentComponent::GetCoverTarget() const
 
 FDSimObservation UDSimBotAgentComponent::Observe() const
 {
+	const double StartedAt = FPlatformTime::Seconds();
 	FDSimObservation Result;
 	Result.FeatureNames = {TEXT("goal_dx"), TEXT("goal_dy"), TEXT("drone_dx"), TEXT("drone_dy"), TEXT("velocity_x"), TEXT("velocity_y"), TEXT("drone_valid")};
 	Result.SchemaVersion = ObservationVersion;
@@ -239,6 +246,13 @@ FDSimObservation UDSimBotAgentComponent::Observe() const
 			NearestCover ? NearestDistance / 10000.0f : 0.0f, NearestCover ? 1.0f : 0.0f,
 			IsValid(Drone) ? static_cast<float>(FVector::Dist2D(Position, Drone->GetActorLocation()) / 10000.0) : 0.0f,
 			bCoverBetween});
+	}
+	if (ObservationVersion == 2)
+	{
+		const double Milliseconds = (FPlatformTime::Seconds() - StartedAt) * 1000.0;
+		++CoverObservationCalls;
+		CoverObservationMilliseconds += Milliseconds;
+		CoverObservationMaxMilliseconds = FMath::Max(CoverObservationMaxMilliseconds, Milliseconds);
 	}
 	return Result;
 }
@@ -401,6 +415,10 @@ bool UDSimBotAgentComponent::FinishEpisode(EDSimEpisodeFinishReason Reason)
 		CurrentId.Agent.RunId, CurrentId.Agent.PairIndex, CurrentId.EpisodeId,
 		*UEnum::GetValueAsString(Reason), CompletedActions, AcceptedActions,
 		TransitionReward, EpisodeResult.UnassignedReward, EpisodeResult.TotalReward);
+	if (ObservationVersion == 2)
+		UE_LOG(LogTemp, Display, TEXT("[CoverObservationPerf] pair=%d episode=%d calls=%d path_queries=%d mean_ms=%.4f max_ms=%.4f"),
+			CurrentId.Agent.PairIndex, CurrentId.EpisodeId, CoverObservationCalls, CoverPathQueries,
+			CoverObservationCalls ? CoverObservationMilliseconds / CoverObservationCalls : 0.0, CoverObservationMaxMilliseconds);
 	Backend->OnEpisodeCompleted(EpisodeResult);
 	OnEpisodeCompleted.Broadcast(EpisodeResult);
 	Backend = nullptr;
