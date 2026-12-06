@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.7",
+	"EngineAssociation": "5.8",
 	"Category": "",
 	"Description": "",
 	"Modules": [
@@ -15,6 +15,10 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "StateTree",
+			"Enabled": true
+		},
 		{
 			"Name": "GameplayStateTree",
 			"Enabled": true
