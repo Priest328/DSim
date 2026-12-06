@@ -1,4 +1,6 @@
 #include "DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 UDSimDroneFlightNavigationComponent::UDSimDroneFlightNavigationComponent()
 {
@@ -15,11 +17,18 @@ bool UDSimDroneFlightNavigationComponent::FindSafeFlightTarget(const FVector& De
 
 	const FVector From = Owner->GetActorLocation();
 	const FVector ClampedDesiredTarget = ClampAltitude(DesiredTarget);
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	bAuditThisPlan = FParse::Param(FCommandLine::Get(), TEXT("DSimDroneNavAudit")) && Now - LastAuditWorldTime >= 5.0;
+	if (bAuditThisPlan) LastAuditWorldTime = Now;
 
 	if (HasClearPath(From, ClampedDesiredTarget))
 	{
 		OutSafeTarget = ClampedDesiredTarget;
 		LastSafeTarget = OutSafeTarget;
+		if (bAuditThisPlan) UE_LOG(LogTemp, Display, TEXT("[DroneNavAudit] result=direct drone=%s from=%s target=%s displacement=%.1f stuck_seconds=0"),
+			*GetNameSafe(Owner), *From.ToString(), *ClampedDesiredTarget.ToString(), FVector::Dist(From, LastAuditLocation));
+		StuckSinceWorldTime = -1.0;
+		LastAuditLocation = From;
 		return true;
 	}
 
@@ -46,6 +55,18 @@ bool UDSimDroneFlightNavigationComponent::FindSafeFlightTarget(const FVector& De
 
 	OutSafeTarget = BestLocation;
 	LastSafeTarget = OutSafeTarget;
+	if (bFound) StuckSinceWorldTime = -1.0;
+	else if (StuckSinceWorldTime < 0.0) StuckSinceWorldTime = Now;
+	if (bAuditThisPlan)
+	{
+		int32 Rejected = 0;
+		for (const FDroneFlightCandidate& Candidate : Candidates) Rejected += !Candidate.bHasClearPath;
+		UE_LOG(LogTemp, Display, TEXT("[DroneNavAudit] result=%s drone=%s from=%s target=%s safe=%s candidates=%d rejected=%d displacement=%.1f stuck_seconds=%.2f"),
+			bFound ? TEXT("detour") : TEXT("no_route"), *GetNameSafe(Owner), *From.ToString(),
+			*ClampedDesiredTarget.ToString(), *OutSafeTarget.ToString(), Candidates.Num(), Rejected,
+			FVector::Dist(From, LastAuditLocation), StuckSinceWorldTime < 0.0 ? 0.0 : Now - StuckSinceWorldTime);
+		LastAuditLocation = From;
+	}
 	return bFound;
 }
 
@@ -69,6 +90,23 @@ bool UDSimDroneFlightNavigationComponent::HasClearPath(const FVector& From, cons
 		FCollisionShape::MakeSphere(DroneRadius),
 		Params
 	);
+	if (bAuditThisPlan)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[DroneNavAudit] channel=%d radius=%.1f from=%s to=%s blocked=%d penetration=%d actor=%s component=%s hit_time=%.3f"),
+			static_cast<int32>(ObstacleTraceChannel.GetValue()), DroneRadius, *From.ToString(), *To.ToString(),
+			bHit ? 1 : 0, Hit.bStartPenetrating ? 1 : 0, *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), Hit.Time);
+		FCollisionObjectQueryParams Types;
+		Types.AddObjectTypesToQuery(ECC_WorldStatic);
+		Types.AddObjectTypesToQuery(ECC_WorldDynamic);
+		TArray<FHitResult> ObjectHits;
+		GetWorld()->SweepMultiByObjectType(ObjectHits, From, To, FQuat::Identity, Types,
+			FCollisionShape::MakeSphere(DroneRadius), Params);
+		const FHitResult* First = ObjectHits.IsEmpty() ? nullptr : &ObjectHits[0];
+		UE_LOG(LogTemp, Display, TEXT("[DroneNavAudit] object_probe types=WorldStatic,WorldDynamic hits=%d first_blocking=%d first_penetration=%d actor=%s component=%s from=%s to=%s"),
+			ObjectHits.Num(), First && First->bBlockingHit ? 1 : 0, First && First->bStartPenetrating ? 1 : 0,
+			First ? *GetNameSafe(First->GetActor()) : TEXT("None"), First ? *GetNameSafe(First->GetComponent()) : TEXT("None"),
+			*From.ToString(), *To.ToString());
+	}
 
 	return !bHit;
 }

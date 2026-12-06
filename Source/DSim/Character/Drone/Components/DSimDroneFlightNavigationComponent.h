@@ -66,6 +66,10 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Drone|Flight Navigation")
 	FVector LastSafeTarget = FVector::ZeroVector;
+	mutable bool bAuditThisPlan = false;
+	double LastAuditWorldTime = -1000.0;
+	double StuckSinceWorldTime = -1.0;
+	FVector LastAuditLocation = FVector::ZeroVector;
 	
 private:
 	UPROPERTY(EditAnywhere, Category = "Drone|Attack Dive")
