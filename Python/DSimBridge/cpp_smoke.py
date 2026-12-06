@@ -1,6 +1,7 @@
 """Run unchanged C++ policy episodes and verify explicit difficulty pair scope."""
 import argparse
 import csv
+import hashlib
 import json
 import subprocess
 import time
@@ -18,6 +19,7 @@ def main() -> None:
     parser.add_argument("--difficulty-pairs", default="0")
     parser.add_argument("--scenario-seed", type=int, default=5000)
     parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--nav-audit", action="store_true")
     args = parser.parse_args()
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -31,8 +33,21 @@ def main() -> None:
     if args.difficulty:
         command.extend((f"-DSimDifficulty={args.difficulty}",
                         f"-DSimDifficultyPairs={args.difficulty_pairs}"))
+    if args.nav_audit:
+        command.append("-DSimDroneNavAudit")
+    tracked = [ROOT / "Content/Maps/L_TestMap.umap",
+               ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.cpp",
+               ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.h",
+               ROOT / "Source/DSim/Character/Drone/DSimDronePawn.cpp"]
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "git_status": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip(),
+        "sha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in tracked},
+        "ue_version": "5.8", "build_target": "DSimEditor Win64 Development",
+        "run_id": args.run_id, "scenario_seed": args.scenario_seed,
+        "difficulty": args.difficulty or "legacy", "time_scale": 10,
+        "observation_version": 1, "reward_schema_version": 1,
+        "nav_audit": args.nav_audit, "pair_limit": args.pair_limit,
         "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
