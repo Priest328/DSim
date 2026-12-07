@@ -77,10 +77,11 @@ bool UDSimDroneTelemetryComponent::SaveTelemetryToCsv(const FString& FileName)
 		CsvContent += MakeCsvLine(Frame);
 	}
 
-	const FString Directory = FPaths::ProjectSavedDir() / TEXT("Experiments");
+	const FString FullPath = FPaths::IsRelative(FileName)
+		? FPaths::ProjectSavedDir() / TEXT("Experiments") / FileName
+		: FileName;
+	const FString Directory = FPaths::GetPath(FullPath);
 	IFileManager::Get().MakeDirectory(*Directory, true);
-
-	const FString FullPath = Directory / FileName;
 
 	return FFileHelper::SaveStringToFile(CsvContent, *FullPath);
 }
