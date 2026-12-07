@@ -28,20 +28,21 @@ UE 5.8 `DSimEditor Win64 Development` build: **succeeded** after each code stage
 | 706 | Medium | 6100 | 1 | 3 | 3 BotKilledByDrone; 1, 15, 7 actions | no-route and bounds diagnostics under test |
 | 707 | CoverTest | 6100 | 1 | 3 | 3 BotKilledByDrone; 8, 12, 13 actions | navigation runtime reset under test |
 | 710 | Medium | 6100 | 1 | 3 | 3 BotKilledByDrone; 2, 7, 7 actions | **clean tree**, HEAD `099eadf`, final code |
+| 711 | Hard | 6100 | 1 | 3 | 3 BotKilledByDrone; 5, 9, 8 actions | **clean tree**, HEAD `371ae02`; every sampled route was direct |
 
-These are C++ tabular-policy smoke runs, not policy comparisons. Physical trajectories differ between repeated same-seed runs. Run 710 confirms movement, attack, episode reset, telemetry output and no immediate spawn crash on a direct route. It does **not** validate detour selection, initial overlap with static geometry, no-route recovery, or a valid attack through/around cover. The `slomo 10` floor collision remains unresolved; use `slomo 1` for further geometry diagnosis.
+These are C++ tabular-policy smoke runs, not policy comparisons. Physical trajectories differ between repeated same-seed runs. Run 710 confirms movement, attack, episode reset, telemetry output and no immediate spawn crash on a direct route. Hard in Run 711 also showed direct paths only; there were no sampled `blocked=1`, `detour`, or `no_route` logs. The runs do **not** validate detour selection, initial overlap with static geometry, no-route recovery, or a valid attack through/around cover. The `slomo 10` floor collision remains unresolved; use `slomo 1` for further geometry diagnosis.
 
 Existing UE automation: `DSim.Bridge.StaleReply` **passed** in `Saved/Logs/DSim_Automation_709.log`. The `DSim.Agent.Lifecycle` test **crashed** in `UDSimBotAgentComponent::SubmitActionWithObservation()` at line 294 during the full suite (`Saved/Logs/DSim_Automation_708.log`), so the full suite is not green. This is outside the navigation edit and needs separate investigation. UE startup also emitted uninitialized debug-property warnings.
 
 ## Raw artifacts and reproduction
 
-Each `Saved/Experiments/Run_700` through `Run_707`, and `Run_710`, contains an immutable `manifest.json` with Git SHA, dirty status, source/map hashes, UE target, RunId, seed, profile, time scale, observation/reward versions, and opt-in audit flag. Episode summaries and telemetry are under each `Arena_00_RL` directory. UE logs are `Saved/Logs/DSim_Cpp_<RunId>.log`. Runs 700–707 are exploratory and their manifests explicitly record their dirty states; **Run 710** records clean Git status. No raw run was edited after creation.
+Each `Saved/Experiments/Run_700` through `Run_707`, `Run_710`, and `Run_711` contains an immutable `manifest.json` with Git SHA, dirty status, source/map hashes, UE target, RunId, seed, profile, time scale, observation/reward versions, and opt-in audit flag. Episode summaries and telemetry are under each `Arena_00_RL` directory. UE logs are `Saved/Logs/DSim_Cpp_<RunId>.log`. Runs 700–707 are exploratory and their manifests explicitly record their dirty states; **Runs 710–711** record clean Git status. No raw run was edited after creation.
 
 From the isolated branch, build with:
 
 ```powershell
 & 'E:\UE\UE_5.8\Engine\Build\BatchFiles\Build.bat' DSimEditor Win64 Development '-Project=E:\projects\ds\DSim_ue58_recovery\DSim.uproject' -WaitMutex -NoHotReload
-uv run --python 3.12 --no-project Python/DSimBridge/cpp_smoke.py --run-id 711 --difficulty Medium --scenario-seed 6100 --nav-audit --episodes 3 --time-scale 1 --timeout 240
+uv run --python 3.12 --no-project Python/DSimBridge/cpp_smoke.py --run-id 712 --difficulty Medium --scenario-seed 6100 --nav-audit --episodes 3 --time-scale 1 --timeout 240
 ```
 
 Use a new RunId because the script refuses to overwrite a run. The profile applies only to pair 0. No merge or push was performed.
@@ -56,5 +57,6 @@ Use a new RunId because the script refuses to overwrite a run. The profile appli
 * `3474b91` — configurable smoke duration/time scale.
 * `e1f899a` — ignore self-overlap callbacks.
 * `099eadf` — stop on no route, reset diagnostics, record collision bounds.
+* `371ae02` — initial diagnostic report.
 
 The integration branch is clean and builds, and a direct-route drone moves in short `slomo 1` runs. The requested **verified obstacle bypass and recovery baseline is not yet established**. Before any Tactical Cover benchmark or merge, create controlled obstacle/initial-penetration cases (preferably a separate test level or automation fixture), verify the no-route and recovery branches, diagnose the `slomo 10` floor collision, and fix the pre-existing Agent lifecycle automation crash. Do not equate the clean HEAD map with the dirty historical map.
