@@ -1,4 +1,5 @@
 #include "DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.h"
+#include "DSim/Character/Drone/DSimDronePawn.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -80,6 +81,8 @@ bool UDSimDroneFlightNavigationComponent::HasClearPath(const FVector& From, cons
 	FHitResult Hit;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(GetOwner());
+	if (const ADSimDronePawn* Drone = Cast<ADSimDronePawn>(GetOwner()))
+		Params.AddIgnoredActor(Drone->GetTargetBot());
 
 	const bool bHit = GetWorld()->SweepSingleByChannel(
 		Hit,
