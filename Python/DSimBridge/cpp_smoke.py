@@ -20,6 +20,8 @@ def main() -> None:
     parser.add_argument("--scenario-seed", type=int, default=5000)
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--nav-audit", action="store_true")
+    parser.add_argument("--episodes", type=int, default=1)
+    parser.add_argument("--time-scale", type=float, default=10.0)
     args = parser.parse_args()
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -27,9 +29,9 @@ def main() -> None:
     out.mkdir(parents=True)
     command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
                "-game", "-nullrhi", "-unattended", "-nosplash", f"-DSimPairLimit={args.pair_limit}",
-               "-DSimEpisodeLimit=1", f"-DSimRunId={args.run_id}", "-DSimFreshTraining",
+               f"-DSimEpisodeLimit={args.episodes}", f"-DSimRunId={args.run_id}", "-DSimFreshTraining",
                "-DSimSkipTrainingSave", f"-DSimScenarioSeed={args.scenario_seed}",
-               "-ExecCmds=slomo 10", f"-log=DSim_Cpp_{args.run_id:03d}.log"]
+               f"-ExecCmds=slomo {args.time_scale}", f"-log=DSim_Cpp_{args.run_id:03d}.log"]
     if args.difficulty:
         command.extend((f"-DSimDifficulty={args.difficulty}",
                         f"-DSimDifficultyPairs={args.difficulty_pairs}"))
@@ -45,7 +47,8 @@ def main() -> None:
         "sha256": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest() for path in tracked},
         "ue_version": "5.8", "build_target": "DSimEditor Win64 Development",
         "run_id": args.run_id, "scenario_seed": args.scenario_seed,
-        "difficulty": args.difficulty or "legacy", "time_scale": 10,
+        "difficulty": args.difficulty or "legacy", "time_scale": args.time_scale,
+        "episodes": args.episodes,
         "observation_version": 1, "reward_schema_version": 1,
         "nav_audit": args.nav_audit, "pair_limit": args.pair_limit,
         "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -58,7 +61,7 @@ def main() -> None:
             finished = 0
             for path in summaries:
                 with path.open(encoding="utf-8") as file:
-                    finished += len(list(csv.DictReader(file))) >= 1
+                    finished += len(list(csv.DictReader(file))) >= args.episodes
             if finished >= args.pair_limit:
                 break
             if process.poll() is not None:
