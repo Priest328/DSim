@@ -29,6 +29,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Drone|Flight Navigation")
 	bool FindSafeFlightTarget(const FVector& DesiredTarget, FVector& OutSafeTarget);
+	void ResetNavigationRuntime();
 
 	UFUNCTION(BlueprintPure, Category = "Drone|Flight Navigation")
 	FVector GetLastSafeTarget() const { return LastSafeTarget; }
@@ -70,6 +71,8 @@ private:
 	double LastAuditWorldTime = -1000.0;
 	double StuckSinceWorldTime = -1.0;
 	FVector LastAuditLocation = FVector::ZeroVector;
+	bool bHasLastAuditLocation = false;
+	double StationarySinceWorldTime = -1.0;
 	
 private:
 	UPROPERTY(EditAnywhere, Category = "Drone|Attack Dive")

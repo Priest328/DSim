@@ -8,6 +8,16 @@ UDSimDroneFlightNavigationComponent::UDSimDroneFlightNavigationComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
+void UDSimDroneFlightNavigationComponent::ResetNavigationRuntime()
+{
+	LastSafeTarget = FVector::ZeroVector;
+	LastAuditLocation = FVector::ZeroVector;
+	bHasLastAuditLocation = false;
+	LastAuditWorldTime = -1000.0;
+	StuckSinceWorldTime = -1.0;
+	StationarySinceWorldTime = -1.0;
+}
+
 bool UDSimDroneFlightNavigationComponent::FindSafeFlightTarget(const FVector& DesiredTarget, FVector& OutSafeTarget)
 {
 	AActor* Owner = GetOwner();
@@ -21,15 +31,25 @@ bool UDSimDroneFlightNavigationComponent::FindSafeFlightTarget(const FVector& De
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	bAuditThisPlan = FParse::Param(FCommandLine::Get(), TEXT("DSimDroneNavAudit")) && Now - LastAuditWorldTime >= 5.0;
 	if (bAuditThisPlan) LastAuditWorldTime = Now;
+	const float AuditDisplacement = bHasLastAuditLocation ? FVector::Dist(From, LastAuditLocation) : 0.0f;
+	if (bAuditThisPlan)
+	{
+		if (bHasLastAuditLocation && AuditDisplacement < 5.0f && FVector::Dist(From, ClampedDesiredTarget) > DroneRadius)
+		{
+			if (StationarySinceWorldTime < 0.0) StationarySinceWorldTime = Now;
+		}
+		else StationarySinceWorldTime = -1.0;
+	}
 
 	if (HasClearPath(From, ClampedDesiredTarget))
 	{
 		OutSafeTarget = ClampedDesiredTarget;
 		LastSafeTarget = OutSafeTarget;
-		if (bAuditThisPlan) UE_LOG(LogTemp, Display, TEXT("[DroneNavAudit] result=direct drone=%s from=%s target=%s displacement=%.1f stuck_seconds=0"),
-			*GetNameSafe(Owner), *From.ToString(), *ClampedDesiredTarget.ToString(), FVector::Dist(From, LastAuditLocation));
+		if (bAuditThisPlan) UE_LOG(LogTemp, Display, TEXT("[DroneNavAudit] result=direct drone=%s from=%s target=%s displacement=%.1f stationary_seconds=%.2f"),
+			*GetNameSafe(Owner), *From.ToString(), *ClampedDesiredTarget.ToString(), AuditDisplacement,
+			StationarySinceWorldTime < 0.0 ? 0.0 : Now - StationarySinceWorldTime);
 		StuckSinceWorldTime = -1.0;
-		LastAuditLocation = From;
+		if (bAuditThisPlan) { LastAuditLocation = From; bHasLastAuditLocation = true; }
 		return true;
 	}
 
@@ -37,7 +57,7 @@ bool UDSimDroneFlightNavigationComponent::FindSafeFlightTarget(const FVector& De
 
 	bool bFound = false;
 	float BestScore = -FLT_MAX;
-	FVector BestLocation = ClampedDesiredTarget;
+	FVector BestLocation = From;
 
 	for (const FDroneFlightCandidate& Candidate : Candidates)
 	{
@@ -65,8 +85,9 @@ bool UDSimDroneFlightNavigationComponent::FindSafeFlightTarget(const FVector& De
 		UE_LOG(LogTemp, Display, TEXT("[DroneNavAudit] result=%s drone=%s from=%s target=%s safe=%s candidates=%d rejected=%d displacement=%.1f stuck_seconds=%.2f"),
 			bFound ? TEXT("detour") : TEXT("no_route"), *GetNameSafe(Owner), *From.ToString(),
 			*ClampedDesiredTarget.ToString(), *OutSafeTarget.ToString(), Candidates.Num(), Rejected,
-			FVector::Dist(From, LastAuditLocation), StuckSinceWorldTime < 0.0 ? 0.0 : Now - StuckSinceWorldTime);
+			AuditDisplacement, StuckSinceWorldTime < 0.0 ? 0.0 : Now - StuckSinceWorldTime);
 		LastAuditLocation = From;
+		bHasLastAuditLocation = true;
 	}
 	return bFound;
 }

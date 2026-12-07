@@ -58,6 +58,10 @@ ADSimDronePawn::ADSimDronePawn()
 void ADSimDronePawn::BeginPlay()
 {
 	Super::BeginPlay();
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDroneNavAudit")))
+		UE_LOG(LogTemp, Display, TEXT("[DroneSpawnCollision] drone=%s box_extent=%s collision_object_type=%d location=%s"),
+			*GetNameSafe(this), *BoxComponent->GetScaledBoxExtent().ToString(),
+			static_cast<int32>(BoxComponent->GetCollisionObjectType()), *GetActorLocation().ToString());
 
 	BoxComponent->OnComponentHit.AddDynamic(this, &ADSimDronePawn::OnDroneHit);
 	BoxComponent->OnComponentBeginOverlap.AddDynamic(this, &ADSimDronePawn::OnDroneOverlapped);
@@ -190,7 +194,9 @@ void ADSimDronePawn::ApplyAutopilotMovement(float DeltaTime)
 		}
 		else
 		{
-			SafeFlightTarget = TargetToUse;
+			SafeFlightTarget = OutSafeTarget;
+			CurrentAutopilotVelocity = FVector::ZeroVector;
+			return;
 		}
 	}
 	else
@@ -734,6 +740,7 @@ void ADSimDronePawn::AbortAttackDive()
 void ADSimDronePawn::ResetAutopilotRuntime()
 {
 	GetWorldTimerManager().ClearTimer(AutopilotStartDelayTimer);
+	if (IsValid(DroneFlightNavigationComponent)) DroneFlightNavigationComponent->ResetNavigationRuntime();
 
 	bWaitingForAutopilotStart = false;
 
