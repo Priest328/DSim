@@ -21,6 +21,8 @@
 #include "Components/StateTreeComponent.h"
 #include "DSim/AI/Training/DSimSimulationManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 ADSimDronePawn::ADSimDronePawn()
 {
@@ -255,6 +257,11 @@ void ADSimDronePawn::OnDroneOverlapped(
 	const FHitResult& SweepResult
 )
 {
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDroneNavAudit")))
+		UE_LOG(LogTemp, Warning, TEXT("[DroneSpawnCollision] arena=%d drone=%s position=%s other=%s other_component=%s hit_component=%s"),
+			ArenaId, *GetNameSafe(this), *GetActorLocation().ToString(), *GetNameSafe(OtherActor),
+			*GetNameSafe(OtherComp), *GetNameSafe(OverlappedComponent));
+	if (!IsValid(OtherActor) || OtherActor == this) return;
 	DroneExplode();
 }
 
