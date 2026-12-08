@@ -1,5 +1,6 @@
 #include "DSim/AI/Training/Tests/DSimTestPolicyBackend.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
+#include "GameFramework/Actor.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -9,7 +10,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimBotAgentLifecycleTest, "DSim.Agent.Lifecyc
 
 bool FDSimBotAgentLifecycleTest::RunTest(const FString&)
 {
-	UDSimBotAgentComponent* Agent = NewObject<UDSimBotAgentComponent>(GetTransientPackage());
+	AActor* Owner = NewObject<AActor>(GetTransientPackage());
+	UDSimBotAgentComponent* Agent = NewObject<UDSimBotAgentComponent>(Owner);
 	UDSimTestPolicyBackend* Backend = NewObject<UDSimTestPolicyBackend>(Agent);
 	Agent->SetPolicyBackend(Backend);
 	FDSimStepId Id;
