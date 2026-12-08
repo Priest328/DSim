@@ -24,7 +24,9 @@ def main() -> None:
     parser.add_argument("--time-scale", type=float, default=10.0)
     parser.add_argument("--save-training", action="store_true")
     parser.add_argument("--double-q", action="store_true")
+    parser.add_argument("--only-pair", type=int)
     args = parser.parse_args()
+    expected_pairs = 1 if args.only_pair is not None else args.pair_limit
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
         parser.error(f"Existing run directory: {out}")
@@ -43,6 +45,8 @@ def main() -> None:
         command.append("-DSimSkipTrainingSave")
     if args.double_q:
         command.append("-DSimPair0DoubleQ")
+    if args.only_pair is not None:
+        command.append(f"-DSimOnlyPair={args.only_pair}")
     tracked = [ROOT / "Content/Maps/L_TestMap.umap",
                ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.cpp",
                ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.h",
@@ -58,6 +62,7 @@ def main() -> None:
         "observation_version": 1, "reward_schema_version": 1,
         "nav_audit": args.nav_audit, "pair_limit": args.pair_limit,
         "save_training": args.save_training, "pair0_double_q": args.double_q,
+        "only_pair": args.only_pair,
         "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
@@ -69,13 +74,13 @@ def main() -> None:
             for path in summaries:
                 with path.open(encoding="utf-8") as file:
                     finished += len(list(csv.DictReader(file))) >= args.episodes
-            if finished >= args.pair_limit:
+            if finished >= expected_pairs:
                 break
             if process.poll() is not None:
                 raise RuntimeError(f"Unreal exited early: {process.returncode}")
             time.sleep(1)
         else:
-            raise TimeoutError(f"C++ smoke produced {finished}/{args.pair_limit} pair summaries")
+            raise TimeoutError(f"C++ smoke produced {finished}/{expected_pairs} pair summaries")
     finally:
         process.terminate()
         try:
