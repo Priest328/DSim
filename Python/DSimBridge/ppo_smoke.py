@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import subprocess
 import time
@@ -52,7 +53,7 @@ class TraceEnv(gym.Wrapper):
             super().close()
 
 
-def open_run(run_id: int, role: str):
+def open_run(run_id: int, role: str, args):
     out = ROOT / "Saved" / "Experiments" / f"Run_{run_id:03d}"
     if out.exists():
         raise RuntimeError(f"Run directory already exists: {out}")
@@ -61,15 +62,22 @@ def open_run(run_id: int, role: str):
                "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
                "-DSimGymControlled", "-DSimPairLimit=1", "-DSimEpisodeLimit=500",
                f"-DSimRunId={run_id}", f"-log=DSim_PPO_{run_id:03d}.log",
-               "-ExecCmds=slomo 10"]
+               f"-ExecCmds=slomo {args.time_scale}", "-DSimObservationVersion=2",
+               "-DSimRewardSchemaVersion=2", "-DSimRewardPairs=0",
+               "-DSimDifficulty=Medium", "-DSimDifficultyPairs=0",
+               f"-DSimScenarioSeed={args.train_seed if role == 'train' else args.eval_seed}"]
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "git_status": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip(),
+        "map_sha256": hashlib.sha256((ROOT / "Content/Maps/L_TestMap.umap").read_bytes()).hexdigest(),
         "command": command, "role": role, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "sb3_algorithm": "PPO", "policy": "MlpPolicy", "n_steps": 512,
-        "total_timesteps": 2048 if role == "train" else None, "seed": 42,
-        "world_time_scale": 10.0
+        "sb3_algorithm": "ExecutedActionPPO", "policy": "MlpPolicy", "n_steps": args.n_steps,
+        "total_timesteps": args.steps if role == "train" else None,
+        "seed": args.train_seed if role == "train" else args.eval_seed,
+        "world_time_scale": args.time_scale, "observation_version": 2, "reward_schema_version": 2,
+        "ue_version": "5.8", "build_target": "DSimEditor Win64 Development"
     }, indent=2), encoding="utf-8")
-    env = TraceEnv(DSimGymEnv(timeout=120), out / "python_trace.jsonl")
+    env = TraceEnv(DSimGymEnv(timeout=120, observation_version=2), out / "python_trace.jsonl")
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     return out, env, process
 
@@ -88,16 +96,26 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--train-run", type=int, required=True)
     parser.add_argument("--eval-run", type=int, required=True)
+    parser.add_argument("--steps", type=int, default=1024)
+    parser.add_argument("--n-steps", type=int, default=256)
+    parser.add_argument("--time-scale", type=float, default=1.0)
+    parser.add_argument("--train-seed", type=int, default=6100)
+    parser.add_argument("--eval-seed", type=int, default=9900)
+    parser.add_argument("--eval-episodes", type=int, default=2)
     args = parser.parse_args()
     if args.train_run == args.eval_run:
         parser.error("Training and evaluation need different RunIds")
-    train_out, train_env, process = open_run(args.train_run, "train")
+    if args.steps < args.n_steps or args.steps % args.n_steps or args.n_steps < 2:
+        parser.error("steps must be a positive multiple of n-steps")
+    if (ROOT / "Saved" / "Experiments" / f"Run_{args.eval_run:03d}").exists():
+        parser.error("Evaluation RunId already exists")
+    train_out, train_env, process = open_run(args.train_run, "train", args)
     model_path = train_out / "ppo_model"
     try:
         monitored = Monitor(train_env, str(train_out / "monitor"))
-        model = ExecutedActionPPO("MlpPolicy", monitored, n_steps=512, batch_size=64,
-                    seed=42, verbose=1, device="cpu")
-        model.learn(total_timesteps=2048)
+        model = ExecutedActionPPO("MlpPolicy", monitored, n_steps=args.n_steps, batch_size=64,
+                    seed=args.train_seed, verbose=1, device="cpu")
+        model.learn(total_timesteps=args.steps)
         for name, parameter in model.policy.named_parameters():
             if not torch.isfinite(parameter).all():
                 raise RuntimeError(f"Non-finite PPO parameter: {name}")
@@ -111,7 +129,9 @@ def main():
     with (train_out / "python_trace.jsonl").open(encoding="utf-8") as file:
         steps = [json.loads(row) for row in file if '"event": "step"' in row]
     training_summary = {
-        "environment_steps": len(steps), "completed_episodes": len(episodes),
+        "environment_steps": len(steps), "valid_executed_steps": model.num_timesteps,
+        "unexecuted_actions_excluded_by_collector": model.unexecuted_actions_excluded,
+        "completed_episodes": len(episodes),
         "early_terminal_steps": sum(step["info"].get("action_executed") is False for step in steps),
         "mean_episode_reward": float(np.mean([float(ep["r"]) for ep in episodes])),
         "mean_episode_length": float(np.mean([int(ep["l"]) for ep in episodes])),
@@ -122,12 +142,14 @@ def main():
         "checkpoint": str(model_path) + ".zip",
     }
     (train_out / "training_summary.json").write_text(json.dumps(training_summary, indent=2), encoding="utf-8")
+    if model.num_timesteps != args.steps or not training_summary["observations_and_rewards_finite"]:
+        raise RuntimeError("Invalid executed transition count or non-finite rollout")
 
-    eval_out, eval_env, process = open_run(args.eval_run, "evaluation")
+    eval_out, eval_env, process = open_run(args.eval_run, "evaluation", args)
     try:
         loaded = PPO.load(str(model_path) + ".zip", env=eval_env, device="cpu")
         results = []
-        for episode in range(5):
+        for episode in range(args.eval_episodes):
             observation, _ = eval_env.reset()
             total = 0.0
             length = 0
