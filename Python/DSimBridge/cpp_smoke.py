@@ -22,6 +22,8 @@ def main() -> None:
     parser.add_argument("--nav-audit", action="store_true")
     parser.add_argument("--episodes", type=int, default=1)
     parser.add_argument("--time-scale", type=float, default=10.0)
+    parser.add_argument("--save-training", action="store_true")
+    parser.add_argument("--double-q", action="store_true")
     args = parser.parse_args()
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -30,13 +32,17 @@ def main() -> None:
     command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
                "-game", "-nullrhi", "-unattended", "-nosplash", f"-DSimPairLimit={args.pair_limit}",
                f"-DSimEpisodeLimit={args.episodes}", f"-DSimRunId={args.run_id}", "-DSimFreshTraining",
-               "-DSimSkipTrainingSave", f"-DSimScenarioSeed={args.scenario_seed}",
+               f"-DSimScenarioSeed={args.scenario_seed}",
                f"-ExecCmds=slomo {args.time_scale}", f"-log=DSim_Cpp_{args.run_id:03d}.log"]
     if args.difficulty:
         command.extend((f"-DSimDifficulty={args.difficulty}",
                         f"-DSimDifficultyPairs={args.difficulty_pairs}"))
     if args.nav_audit:
         command.append("-DSimDroneNavAudit")
+    if not args.save_training:
+        command.append("-DSimSkipTrainingSave")
+    if args.double_q:
+        command.append("-DSimPair0DoubleQ")
     tracked = [ROOT / "Content/Maps/L_TestMap.umap",
                ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.cpp",
                ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.h",
@@ -51,6 +57,7 @@ def main() -> None:
         "episodes": args.episodes,
         "observation_version": 1, "reward_schema_version": 1,
         "nav_audit": args.nav_audit, "pair_limit": args.pair_limit,
+        "save_training": args.save_training, "pair0_double_q": args.double_q,
         "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
