@@ -5,6 +5,8 @@
 #include "BrainComponent.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/ML/DSimReinforcementLearningComp.h"
+#include "DSim/AI/ML/DSimDoubleQLearningAlgorithmComponent.h"
+#include "DSim/AI/ML/DSimDoubleQLearningAlgorithmConfig.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/AI/Training/DSimPolicyBackend.h"
@@ -106,6 +108,11 @@ void ADSimSimulationManager::BeginPlay()
 	}
 	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
 	{
+		if (PairIndex == 0 && FParse::Param(FCommandLine::Get(), TEXT("DSimPair0DoubleQ")))
+		{
+			PairConfigs[PairIndex].AlgorithmClass = UDSimDoubleQLearningAlgorithmComponent::StaticClass();
+			PairConfigs[PairIndex].AlgorithmConfig = NewObject<UDSimDoubleQLearningAlgorithmConfig>(this);
+		}
 		if (FParse::Param(FCommandLine::Get(), TEXT("DSimPythonPolicy")))
 		{
 			PairConfigs[PairIndex].PolicyBackendClass = UDSimPythonPolicyBackend::StaticClass();
