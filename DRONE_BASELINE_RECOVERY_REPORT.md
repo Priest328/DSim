@@ -34,6 +34,8 @@ These are C++ tabular-policy smoke runs, not policy comparisons. Physical trajec
 
 Existing UE automation: `DSim.Bridge.StaleReply` **passed** in `Saved/Logs/DSim_Automation_709.log`. The `DSim.Agent.Lifecycle` test **crashed** in `UDSimBotAgentComponent::SubmitActionWithObservation()` at line 294 during the full suite (`Saved/Logs/DSim_Automation_708.log`), so the full suite is not green. This is outside the navigation edit and needs separate investigation. UE startup also emitted uninitialized debug-property warnings.
 
+On 2026-12-08, the isolated editor-world `DSim.Drone.NavigationGeometry` automation test **passed** (`Saved/Logs/DSim_Automation_Nav_712.log`). It constructs a temporary blocking wall without saving a level, verifies all five candidates rejected and safe target held at the drone, moves the wall over the drone to verify initial penetration blocks the route, then removes the wall and verifies direct route recovery. It also checks navigation reset. This proves route selection under controlled collision geometry, not full-flight obstacle avoidance in a gameplay episode.
+
 ## Raw artifacts and reproduction
 
 Each `Saved/Experiments/Run_700` through `Run_707`, `Run_710`, and `Run_711` contains an immutable `manifest.json` with Git SHA, dirty status, source/map hashes, UE target, RunId, seed, profile, time scale, observation/reward versions, and opt-in audit flag. Episode summaries and telemetry are under each `Arena_00_RL` directory. UE logs are `Saved/Logs/DSim_Cpp_<RunId>.log`. Runs 700–707 are exploratory and their manifests explicitly record their dirty states; **Runs 710–711** record clean Git status. No raw run was edited after creation.
@@ -58,5 +60,7 @@ Use a new RunId because the script refuses to overwrite a run. The profile appli
 * `e1f899a` — ignore self-overlap callbacks.
 * `099eadf` — stop on no route, reset diagnostics, record collision bounds.
 * `371ae02` — initial diagnostic report.
+* `32c732f` — clean Hard direct-route smoke result.
+* `07622e7` — editor-world blocked/penetrating/recovered route regression test.
 
-The integration branch is clean and builds, and a direct-route drone moves in short `slomo 1` runs. The requested **verified obstacle bypass and recovery baseline is not yet established**. Before any Tactical Cover benchmark or merge, create controlled obstacle/initial-penetration cases (preferably a separate test level or automation fixture), verify the no-route and recovery branches, diagnose the `slomo 10` floor collision, and fix the pre-existing Agent lifecycle automation crash. Do not equate the clean HEAD map with the dirty historical map.
+The integration branch is clean and builds. Direct-route movement and reset work in short `slomo 1` episodes, and a controlled collision fixture verifies no-route and recovery decisions. **Physical obstacle bypass in a gameplay episode is not yet established.** Before any Tactical Cover benchmark or merge, create a valid obstacle configuration for 3–5 gameplay episodes, diagnose the `slomo 10` floor collision, and fix the pre-existing Agent lifecycle automation crash. Do not equate the clean HEAD map with the dirty historical map.
