@@ -78,7 +78,7 @@ void ADSimSimulationManager::BeginPlay()
 	if (!ScenarioDifficulty.IsEmpty())
 	{
 		FString PairList;
-		if (!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyPairs="), PairList) || PairList.IsEmpty())
+		if (!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyPairs="), PairList, false) || PairList.IsEmpty())
 			UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] DSimDifficultyPairs is required when a profile is selected"));
 		TArray<FString> Tokens;
 		PairList.ParseIntoArray(Tokens, TEXT(","), true);
