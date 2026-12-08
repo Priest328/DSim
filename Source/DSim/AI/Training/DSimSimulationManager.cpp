@@ -67,6 +67,9 @@ void ADSimSimulationManager::BeginPlay()
 	FString PolicyUrlOverride;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
+	int32 OnlyPair = INDEX_NONE;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimOnlyPair="), OnlyPair) && !PairConfigs.IsValidIndex(OnlyPair))
+		UE_LOG(LogTemp, Fatal, TEXT("[SimManager] Invalid DSimOnlyPair=%d"), OnlyPair);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeLimit="), EpisodeLimit);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyResponseTimeout="), PolicyTimeoutOverride);
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimObservationVersion="), ObservationVersionOverride) &&
@@ -137,6 +140,8 @@ void ADSimSimulationManager::BeginPlay()
 		{
 			PairConfigs[PairIndex].bEnabled = false;
 		}
+		if (OnlyPair != INDEX_NONE && PairIndex != OnlyPair)
+			PairConfigs[PairIndex].bEnabled = false;
 		if (EpisodeLimit > 0)
 		{
 			PairConfigs[PairIndex].EpisodesCount = FMath::Min(PairConfigs[PairIndex].EpisodesCount, EpisodeLimit);
