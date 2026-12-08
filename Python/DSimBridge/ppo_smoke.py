@@ -64,6 +64,7 @@ def open_run(run_id: int, role: str, args):
                f"-DSimRunId={run_id}", f"-log=DSim_PPO_{run_id:03d}.log",
                f"-ExecCmds=slomo {args.time_scale}", "-DSimObservationVersion=2",
                "-DSimRewardSchemaVersion=2", "-DSimRewardPairs=0",
+               "-DSimPolicyResponseTimeout=300",
                "-DSimDifficulty=Medium", "-DSimDifficultyPairs=0",
                f"-DSimScenarioSeed={args.train_seed if role == 'train' else args.eval_seed}"]
     (out / "manifest.json").write_text(json.dumps({
