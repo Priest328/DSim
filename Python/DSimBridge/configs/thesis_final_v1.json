@@ -1,0 +1,30 @@
+{
+  "config_version": "thesis_final_v1",
+  "status": "preflight_pending",
+  "base_implementation_git_sha": "ca75c93e37d37c5b9c15e71bf855f48332370925",
+  "map": "/Game/Maps/L_TestMap",
+  "map_sha256": "39da20c57af04fb4ce983ec632b3366ba01a3b5865f5edd8b1c34fc6b063a6f7",
+  "ue_version": "5.8",
+  "build_configuration": "DSimEditor Win64 Development",
+  "scenario": "Medium",
+  "time_scale": 1,
+  "episode_timeout_seconds": 30,
+  "reward_schema_version": 2,
+  "ppo_observation_version": 2,
+  "tabular_state_representation": "TwoD",
+  "actions": ["TowardGoal", "TowardCover", "RandomMove"],
+  "algorithms": ["episodic_q", "td_q", "sarsa", "double_q", "ppo"],
+  "tabular_training_seeds": [6100, 16100],
+  "ppo_training_seeds": [6100, 16100],
+  "evaluation_seed_bases": [9900, 19900],
+  "episode_seed_formula": "base + (episode_id - 1) * 7919 + pair_index",
+  "planned_budgets": {
+    "tabular_episodes_per_seed": 300,
+    "ppo_valid_transitions_per_seed": 20000,
+    "evaluation_episodes_per_policy": 50
+  },
+  "ppo_checkpoint_interval_valid_steps": 2048,
+  "output_directory": "Saved/Experiments",
+  "run_id_policy": "reject existing RunId; no automatic resume",
+  "historical_runs_excluded": [12, 170]
+}
