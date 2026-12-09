@@ -5,6 +5,7 @@
 #include "BrainComponent.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/ML/DSimReinforcementLearningComp.h"
+#include "DSim/AI/ML/DSimReinforcementLearningConfig.h"
 #include "DSim/AI/ML/DSimDoubleQLearningAlgorithmComponent.h"
 #include "DSim/AI/ML/DSimDoubleQLearningAlgorithmConfig.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
@@ -111,6 +112,11 @@ void ADSimSimulationManager::BeginPlay()
 	}
 	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
 	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimAllPairsRL")))
+		{
+			PairConfigs[PairIndex].AlgorithmClass = UDSimReinforcementLearningComp::StaticClass();
+			PairConfigs[PairIndex].AlgorithmConfig = NewObject<UDSimReinforcementLearningConfig>(this);
+		}
 		if (PairIndex == 0 && FParse::Param(FCommandLine::Get(), TEXT("DSimPair0DoubleQ")))
 		{
 			PairConfigs[PairIndex].AlgorithmClass = UDSimDoubleQLearningAlgorithmComponent::StaticClass();
@@ -144,7 +150,8 @@ void ADSimSimulationManager::BeginPlay()
 			PairConfigs[PairIndex].bEnabled = false;
 		if (EpisodeLimit > 0)
 		{
-			PairConfigs[PairIndex].EpisodesCount = FMath::Min(PairConfigs[PairIndex].EpisodesCount, EpisodeLimit);
+			PairConfigs[PairIndex].EpisodesCount = FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit"))
+				? EpisodeLimit : FMath::Min(PairConfigs[PairIndex].EpisodesCount, EpisodeLimit);
 		}
 		if (FParse::Param(FCommandLine::Get(), TEXT("DSimSkipTrainingSave")))
 		{
