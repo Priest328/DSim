@@ -26,6 +26,8 @@ def main() -> None:
     parser.add_argument("--double-q", action="store_true")
     parser.add_argument("--only-pair", type=int)
     parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--all-pairs-rl", action="store_true")
+    parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
     expected_pairs = 1 if args.only_pair is not None else args.pair_limit
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
@@ -46,6 +48,10 @@ def main() -> None:
         command.append("-DSimSkipTrainingSave")
     if args.double_q:
         command.append("-DSimPair0DoubleQ")
+    if args.all_pairs_rl:
+        command.append("-DSimAllPairsRL")
+    if args.exact_episode_limit:
+        command.append("-DSimExactEpisodeLimit")
     if args.only_pair is not None:
         command.append(f"-DSimOnlyPair={args.only_pair}")
     if args.reward_version == 2:
@@ -66,9 +72,12 @@ def main() -> None:
         "nav_audit": args.nav_audit, "pair_limit": args.pair_limit,
         "save_training": args.save_training, "pair0_double_q": args.double_q,
         "only_pair": args.only_pair,
+        "all_pairs_rl": args.all_pairs_rl,
+        "exact_episode_limit": args.exact_episode_limit,
         "reward_schema_version": args.reward_version,
         "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
+    started = time.monotonic()
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + args.timeout
@@ -93,6 +102,15 @@ def main() -> None:
             process.kill()
             process.wait()
     log = ROOT / "Saved" / "Logs" / f"DSim_Cpp_{args.run_id:03d}.log"
+    wall_seconds = time.monotonic() - started
+    all_rows = []
+    for path in out.rglob("episode_summary.csv"):
+        with path.open(encoding="utf-8") as file:
+            all_rows.extend(csv.DictReader(file))
+    actions = sum(sum(int(row[key]) for key in ("TowardGoalCount", "TowardCoverCount", "RandomMoveCount")) for row in all_rows)
+    (out / "run_metrics.json").write_text(json.dumps({"wall_seconds": wall_seconds,
+        "episodes": len(all_rows), "executed_actions": actions,
+        "actions_per_second": actions / wall_seconds, "episodes_per_second": len(all_rows) / wall_seconds}, indent=2), encoding="utf-8")
     text = log.read_text(encoding="utf-8", errors="replace")
     if args.difficulty:
         actual = [line for line in text.splitlines() if "[ScenarioDifficulty] run=" in line]

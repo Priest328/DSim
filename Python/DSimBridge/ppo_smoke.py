@@ -60,7 +60,7 @@ def open_run(run_id: int, role: str, args):
     out.mkdir(parents=True)
     command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
                "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
-               "-DSimGymControlled", "-DSimPairLimit=1", "-DSimEpisodeLimit=500",
+               "-DSimGymControlled", "-DSimPairLimit=1", "-DSimEpisodeLimit=500", "-DSimExactEpisodeLimit",
                f"-DSimRunId={run_id}", f"-log=DSim_PPO_{run_id:03d}.log",
                f"-ExecCmds=slomo {args.time_scale}", "-DSimObservationVersion=2",
                "-DSimRewardSchemaVersion=2", "-DSimRewardPairs=0",
