@@ -42,8 +42,8 @@ void ADSimSimulationManager::BeginPlay()
 	int32 RewardVersionOverride = 0;
 	FString RewardPairList, CoverPairList;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimRewardSchemaVersion="), RewardVersionOverride);
-	FParse::Value(FCommandLine::Get(), TEXT("DSimRewardPairs="), RewardPairList);
-	FParse::Value(FCommandLine::Get(), TEXT("DSimStableCoverPairs="), CoverPairList);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimRewardPairs="), RewardPairList, false);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimStableCoverPairs="), CoverPairList, false);
 	if (RewardVersionOverride != 0 && RewardVersionOverride != 1 && RewardVersionOverride != 2)
 		UE_LOG(LogTemp, Fatal, TEXT("[Reward] Unsupported schema version %d"), RewardVersionOverride);
 	if (RewardVersionOverride != 0 && RewardPairList.IsEmpty())
