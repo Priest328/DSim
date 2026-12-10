@@ -78,6 +78,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Training Algorithm")
 	virtual FString GetAlgorithmName() const;
+	void SetEvaluationOnly(bool bEnabled) { bEvaluationOnly = bEnabled; }
+	bool IsEvaluationOnly() const { return bEvaluationOnly; }
 
 	UFUNCTION(BlueprintPure, Category = "Training Algorithm")
 	int32 GetCurrentEpisodeId() const { return CurrentEpisodeId; }
@@ -120,4 +122,5 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Training Algorithm")
 	TObjectPtr<UDSimBotTrainingAlgorithmConfig> AlgorithmConfig = nullptr;
+	bool bEvaluationOnly = false;
 };

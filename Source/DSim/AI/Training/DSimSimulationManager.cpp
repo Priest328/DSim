@@ -68,9 +68,16 @@ void ADSimSimulationManager::BeginPlay()
 	FString PolicyUrlOverride;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
+	const bool bEvaluationOnly = FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly"));
+	FString EvaluationTable;
+	if (bEvaluationOnly && (!FParse::Value(FCommandLine::Get(), TEXT("DSimEvaluationTable="), EvaluationTable) ||
+		!FPaths::FileExists(EvaluationTable) || FParse::Param(FCommandLine::Get(), TEXT("DSimFreshTraining"))))
+		UE_LOG(LogTemp, Fatal, TEXT("[Evaluation] Existing DSimEvaluationTable is required; fresh training must be disabled"));
 	int32 OnlyPair = INDEX_NONE;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimOnlyPair="), OnlyPair) && !PairConfigs.IsValidIndex(OnlyPair))
 		UE_LOG(LogTemp, Fatal, TEXT("[SimManager] Invalid DSimOnlyPair=%d"), OnlyPair);
+	if (bEvaluationOnly && OnlyPair == INDEX_NONE)
+		UE_LOG(LogTemp, Fatal, TEXT("[Evaluation] DSimOnlyPair is required"));
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeLimit="), EpisodeLimit);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyResponseTimeout="), PolicyTimeoutOverride);
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimObservationVersion="), ObservationVersionOverride) &&
@@ -161,6 +168,12 @@ void ADSimSimulationManager::BeginPlay()
 		{
 			PairConfigs[PairIndex].InitialTrainingFile.Empty();
 			PairConfigs[PairIndex].bLoadInitialTrainingFileOnExperimentStart = false;
+		}
+		if (bEvaluationOnly && PairIndex == OnlyPair)
+		{
+			PairConfigs[PairIndex].InitialTrainingFile = EvaluationTable;
+			PairConfigs[PairIndex].bLoadInitialTrainingFileOnExperimentStart = true;
+			PairConfigs[PairIndex].bSaveTrainingDataAfterEachEpisode = false;
 		}
 	}
 
@@ -847,6 +860,14 @@ void ADSimSimulationManager::ConfigureAlgorithmForPair(int32 PairIndex)
 	Context.OutputTrainingFile = BuildTrainingDataFileName(Config, 0);
 
 	Runtime.ActiveAlgorithm->InitializeAlgorithm(Context, Config.AlgorithmConfig);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")) &&
+		!Runtime.ActiveAlgorithm->LoadTrainingData(Context.InitialTrainingFile))
+	{
+		UE_LOG(LogTemp, Fatal, TEXT("[Evaluation] Failed to load Q table: %s"), *Context.InitialTrainingFile);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")))
+		UE_LOG(LogTemp, Display, TEXT("[Evaluation] Loaded Q table: %s"), *Context.InitialTrainingFile);
+	Runtime.ActiveAlgorithm->SetEvaluationOnly(FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")));
 }
 
 void ADSimSimulationManager::HandleEpisodeTimeout(int32 PairIndex)

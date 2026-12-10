@@ -120,11 +120,13 @@ void UDSimTDQLearningAlgorithmComponent::EndEpisode(EDSimEpisodeFinishReason Fin
 	}
 
 	const float TerminalReward = GetTerminalRewardForFinishReason(FinishReason);
-	FlushPendingTransitionAsTerminal(TerminalReward);
+	if (!IsEvaluationOnly())
+	{
+		FlushPendingTransitionAsTerminal(TerminalReward);
+		DecayEpsilon();
+	}
 
-	DecayEpsilon();
-
-	if (TDConfig && TDConfig->bAutoSaveAfterEpisode)
+	if (!IsEvaluationOnly() && TDConfig && TDConfig->bAutoSaveAfterEpisode)
 	{
 		SaveTrainingData(TEXT(""));
 	}
@@ -143,15 +145,15 @@ EBotAction UDSimTDQLearningAlgorithmComponent::RequestTrainingAction()
 	}
 
 	const FDSimTDQStateKey CurrentKey = DiscretizeCurrentState();
-	FDSimTDQStateData* CurrentState = FindOrAddState(CurrentKey);
+	FDSimTDQStateData* CurrentState = IsEvaluationOnly() ? FindStateByPackedKey(CurrentKey.PackedKey) : FindOrAddState(CurrentKey);
 
 	if (!CurrentState)
 	{
-		return EBotAction::None;
+		return IsEvaluationOnly() ? EBotAction::TowardGoal : EBotAction::None;
 	}
 
 	// TD update is performed when the next state becomes known.
-	if (bHasLastTransition)
+	if (bHasLastTransition && !IsEvaluationOnly())
 	{
 		ApplyTDUpdate(
 			LastStatePackedKey,
@@ -164,7 +166,10 @@ EBotAction UDSimTDQLearningAlgorithmComponent::RequestTrainingAction()
 		PendingReward = 0.0f;
 	}
 
+	const float SavedEpsilon = Epsilon;
+	if (IsEvaluationOnly()) Epsilon = 0.0f;
 	const EBotAction SelectedAction = SelectActionEpsilonGreedy(*CurrentState);
+	Epsilon = SavedEpsilon;
 
 	LastStatePackedKey = CurrentKey.PackedKey;
 	LastAction = SelectedAction;

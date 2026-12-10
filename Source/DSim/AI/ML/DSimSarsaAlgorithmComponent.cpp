@@ -120,11 +120,13 @@ void UDSimSarsaAlgorithmComponent::EndEpisode(EDSimEpisodeFinishReason FinishRea
 	}
 
 	const float TerminalReward = GetTerminalRewardForFinishReason(FinishReason);
-	FlushPendingTransitionAsTerminal(TerminalReward);
+	if (!IsEvaluationOnly())
+	{
+		FlushPendingTransitionAsTerminal(TerminalReward);
+		DecayEpsilon();
+	}
 
-	DecayEpsilon();
-
-	if (SarsaConfig && SarsaConfig->bAutoSaveAfterEpisode)
+	if (!IsEvaluationOnly() && SarsaConfig && SarsaConfig->bAutoSaveAfterEpisode)
 	{
 		SaveTrainingData(TEXT(""));
 	}
@@ -143,17 +145,20 @@ EBotAction UDSimSarsaAlgorithmComponent::RequestTrainingAction()
 	}
 
 	const FDSimSarsaStateKey CurrentKey = DiscretizeCurrentState();
-	FDSimSarsaStateData* CurrentState = FindOrAddState(CurrentKey);
+	FDSimSarsaStateData* CurrentState = IsEvaluationOnly() ? FindStateByPackedKey(CurrentKey.PackedKey) : FindOrAddState(CurrentKey);
 
 	if (!CurrentState)
 	{
-		return EBotAction::None;
+		return IsEvaluationOnly() ? EBotAction::TowardGoal : EBotAction::None;
 	}
 
 	// SARSA must choose the next action first, because the update uses Q(s', a').
+	const float SavedEpsilon = Epsilon;
+	if (IsEvaluationOnly()) Epsilon = 0.0f;
 	const EBotAction SelectedAction = SelectActionEpsilonGreedy(*CurrentState);
+	Epsilon = SavedEpsilon;
 
-	if (bHasLastTransition)
+	if (bHasLastTransition && !IsEvaluationOnly())
 	{
 		ApplySarsaUpdate(
 			LastStatePackedKey,

@@ -300,8 +300,11 @@ void UDSimReinforcementLearningComp::EndEpisode(EDSimEpisodeFinishReason FinishR
 		CurrentEpisode.Last().Reward += TerminalReward;
 	}
 
-	OnEpisodeEnd();
-	DecayEpsilon();
+	if (!IsEvaluationOnly())
+	{
+		OnEpisodeEnd();
+		DecayEpsilon();
+	}
 
 	bCurrentEpisodeFinalized = true;
 	RecordTrainingReward(TerminalReward);
@@ -598,9 +601,10 @@ EBotAction UDSimReinforcementLearningComp::RequestAction()
 		}
 	}
 
-	FDSimRLStateData2D* State = FindOrAddState(Key);
+	FDSimRLStateData2D* State = IsEvaluationOnly() ? FindStateByPacked(Key.PackedKey) : FindOrAddState(Key);
+	if (!State) return EBotAction::TowardGoal;
 
-	const EBotAction Action = ActionPolicy->SelectAction(State->Actions, CurrentEpsilon);
+	const EBotAction Action = ActionPolicy->SelectAction(State->Actions, IsEvaluationOnly() ? 0.0f : CurrentEpsilon);
 
 	FEpisodeStep Step;
 	Step.PackedKey = Key.PackedKey;

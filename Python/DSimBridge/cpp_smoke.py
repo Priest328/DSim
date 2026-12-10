@@ -27,9 +27,14 @@ def main() -> None:
     parser.add_argument("--only-pair", type=int)
     parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--stable-cover", action="store_true")
+    parser.add_argument("--config-sha256")
+    parser.add_argument("--evaluation-table", type=Path)
     parser.add_argument("--all-pairs-rl", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    if args.evaluation_table and (args.only_pair is None or args.save_training):
+        parser.error("Frozen evaluation requires --only-pair and disables Q saving")
+    table_hash = hashlib.sha256(args.evaluation_table.read_bytes()).hexdigest() if args.evaluation_table else None
     expected_pairs = 1 if args.only_pair is not None else args.pair_limit
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -37,9 +42,13 @@ def main() -> None:
     out.mkdir(parents=True)
     command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
                "-game", "-nullrhi", "-unattended", "-nosplash", f"-DSimPairLimit={args.pair_limit}",
-               f"-DSimEpisodeLimit={args.episodes}", f"-DSimRunId={args.run_id}", "-DSimFreshTraining",
+               f"-DSimEpisodeLimit={args.episodes}", f"-DSimRunId={args.run_id}",
                f"-DSimScenarioSeed={args.scenario_seed}",
                f"-ExecCmds=slomo {args.time_scale}", f"-log=DSim_Cpp_{args.run_id:03d}.log"]
+    if args.evaluation_table:
+        command.extend(("-DSimEvaluationOnly", f"-DSimEvaluationTable={args.evaluation_table.resolve()}"))
+    else:
+        command.append("-DSimFreshTraining")
     if args.difficulty:
         command.extend((f"-DSimDifficulty={args.difficulty}",
                         f"-DSimDifficultyPairs={args.difficulty_pairs}"))
@@ -79,6 +88,9 @@ def main() -> None:
         "exact_episode_limit": args.exact_episode_limit,
         "reward_schema_version": args.reward_version,
         "stable_cover": args.stable_cover,
+        "config_sha256": args.config_sha256,
+        "evaluation_table": str(args.evaluation_table.resolve()) if args.evaluation_table else None,
+        "evaluation_table_sha256_before": table_hash,
         "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
     started = time.monotonic()
@@ -114,7 +126,10 @@ def main() -> None:
     actions = sum(sum(int(row[key]) for key in ("TowardGoalCount", "TowardCoverCount", "RandomMoveCount")) for row in all_rows)
     (out / "run_metrics.json").write_text(json.dumps({"wall_seconds": wall_seconds,
         "episodes": len(all_rows), "executed_actions": actions,
-        "actions_per_second": actions / wall_seconds, "episodes_per_second": len(all_rows) / wall_seconds}, indent=2), encoding="utf-8")
+        "actions_per_second": actions / wall_seconds, "episodes_per_second": len(all_rows) / wall_seconds,
+        "evaluation_table_sha256_after": hashlib.sha256(args.evaluation_table.read_bytes()).hexdigest() if args.evaluation_table else None}, indent=2), encoding="utf-8")
+    if args.evaluation_table and hashlib.sha256(args.evaluation_table.read_bytes()).hexdigest() != table_hash:
+        raise RuntimeError("Evaluation modified the input Q table")
     text = log.read_text(encoding="utf-8", errors="replace")
     if args.difficulty:
         actual = [line for line in text.splitlines() if "[ScenarioDifficulty] run=" in line]

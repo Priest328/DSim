@@ -122,11 +122,13 @@ void UDSimDoubleQLearningAlgorithmComponent::EndEpisode(EDSimEpisodeFinishReason
 	}
 
 	const float TerminalReward = GetTerminalRewardForFinishReason(FinishReason);
-	FlushPendingTransitionAsTerminal(TerminalReward);
+	if (!IsEvaluationOnly())
+	{
+		FlushPendingTransitionAsTerminal(TerminalReward);
+		DecayEpsilon();
+	}
 
-	DecayEpsilon();
-
-	if (DoubleQConfig && DoubleQConfig->bAutoSaveAfterEpisode)
+	if (!IsEvaluationOnly() && DoubleQConfig && DoubleQConfig->bAutoSaveAfterEpisode)
 	{
 		SaveTrainingData(TEXT(""));
 	}
@@ -145,7 +147,7 @@ EBotAction UDSimDoubleQLearningAlgorithmComponent::RequestTrainingAction()
 	}
 
 	const FDSimDoubleQStateKey CurrentKey = DiscretizeCurrentState();
-	EnsureStateInBothTables(CurrentKey);
+	if (!IsEvaluationOnly()) EnsureStateInBothTables(CurrentKey);
 
 	FDSimDoubleQStateData* CurrentStateA = FindStateByPackedKey(
 		QData.QTableA,
@@ -161,11 +163,11 @@ EBotAction UDSimDoubleQLearningAlgorithmComponent::RequestTrainingAction()
 
 	if (!CurrentStateA || !CurrentStateB)
 	{
-		return EBotAction::None;
+		return IsEvaluationOnly() ? EBotAction::TowardGoal : EBotAction::None;
 	}
 
 	// Update the previous transition when the next state is known.
-	if (bHasLastTransition)
+	if (bHasLastTransition && !IsEvaluationOnly())
 	{
 		ApplyDoubleQUpdate(
 			LastStatePackedKey,
@@ -178,7 +180,10 @@ EBotAction UDSimDoubleQLearningAlgorithmComponent::RequestTrainingAction()
 		PendingReward = 0.0f;
 	}
 
+	const float SavedEpsilon = Epsilon;
+	if (IsEvaluationOnly()) Epsilon = 0.0f;
 	const EBotAction SelectedAction = SelectActionEpsilonGreedy(*CurrentStateA, *CurrentStateB);
+	Epsilon = SavedEpsilon;
 
 	LastStatePackedKey = CurrentKey.PackedKey;
 	LastAction = SelectedAction;
