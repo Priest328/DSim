@@ -26,6 +26,7 @@ def main() -> None:
     parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard", "CoverTest"))
     parser.add_argument("--observation-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--stable-cover", action="store_true")
     args = parser.parse_args()
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id:03d}"
     if out.exists():
@@ -45,6 +46,8 @@ def main() -> None:
         command.extend((f"-DSimDifficulty={args.difficulty}", "-DSimDifficultyPairs=0"))
     if args.reward_version != 1:
         command.extend((f"-DSimRewardSchemaVersion={args.reward_version}", "-DSimRewardPairs=0"))
+    if args.stable_cover:
+        command.append("-DSimStableCoverPairs=0")
     if args.time_scale != 1.0:
         command.append(f"-ExecCmds=slomo {args.time_scale}")
     if args.scenario_seed is not None:
@@ -62,6 +65,7 @@ def main() -> None:
                    "scenario_jitter_cm": args.jitter,
                    "difficulty": args.difficulty, "observation_version": args.observation_version,
                    "reward_schema_version": args.reward_version,
+                   "stable_cover": args.stable_cover,
                    "fixed_fps": args.fixed_fps,
                    "episode_seed_formula": "base + (episode_id - 1) * 7919 + pair_index"}, file, indent=2)
     env = DSimGymEnv(timeout=120, observation_version=args.observation_version)

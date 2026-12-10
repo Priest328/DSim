@@ -60,7 +60,9 @@ def open_run(run_id: int, role: str, args):
     out.mkdir(parents=True)
     command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
                "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
-               "-DSimGymControlled", "-DSimPairLimit=1", "-DSimEpisodeLimit=500", "-DSimExactEpisodeLimit",
+               "-DSimGymControlled", "-DSimPairLimit=1",
+               f"-DSimEpisodeLimit={args.steps + 20 if role == 'train' else args.eval_episodes + 20}",
+               "-DSimExactEpisodeLimit", "-DSimStableCoverPairs=0",
                f"-DSimRunId={run_id}", f"-log=DSim_PPO_{run_id:03d}.log",
                f"-ExecCmds=slomo {args.time_scale}", "-DSimObservationVersion=2",
                "-DSimRewardSchemaVersion=2", "-DSimRewardPairs=0",
@@ -76,6 +78,7 @@ def open_run(run_id: int, role: str, args):
         "total_timesteps": args.steps if role == "train" else None,
         "seed": args.train_seed if role == "train" else args.eval_seed,
         "world_time_scale": args.time_scale, "observation_version": 2, "reward_schema_version": 2,
+        "stable_cover_pairs": [0],
         "ue_version": "5.8", "build_target": "DSimEditor Win64 Development"
     }, indent=2), encoding="utf-8")
     env = TraceEnv(DSimGymEnv(timeout=120, observation_version=2), out / "python_trace.jsonl")

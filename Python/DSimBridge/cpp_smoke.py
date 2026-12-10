@@ -26,6 +26,7 @@ def main() -> None:
     parser.add_argument("--double-q", action="store_true")
     parser.add_argument("--only-pair", type=int)
     parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--stable-cover", action="store_true")
     parser.add_argument("--all-pairs-rl", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
@@ -56,6 +57,8 @@ def main() -> None:
         command.append(f"-DSimOnlyPair={args.only_pair}")
     if args.reward_version == 2:
         command.extend(("-DSimRewardSchemaVersion=2", f"-DSimRewardPairs={args.difficulty_pairs}"))
+    if args.stable_cover:
+        command.append(f"-DSimStableCoverPairs={args.difficulty_pairs}")
     tracked = [ROOT / "Content/Maps/L_TestMap.umap",
                ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.cpp",
                ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.h",
@@ -75,6 +78,7 @@ def main() -> None:
         "all_pairs_rl": args.all_pairs_rl,
         "exact_episode_limit": args.exact_episode_limit,
         "reward_schema_version": args.reward_version,
+        "stable_cover": args.stable_cover,
         "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     }, indent=2), encoding="utf-8")
     started = time.monotonic()
