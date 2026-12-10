@@ -1,58 +1,78 @@
-# DSim thesis training release candidate — preflight status
+# DSim thesis training release candidate: final preflight
 
-**Status: NOT READY for final training.** This report records the tested subset and gates that remain. No long PPO or tabular training was started.
+**Status: NOT READY FOR FINAL TRAINING.** This report describes the clean `thesis-training-rc` worktree at `E:\projects\ds\DSim_ue58_recovery`. No final training, merge or push was performed. The original dirty worktree at `E:\projects\ds\DSim` was not changed. The config `Python/DSimBridge/configs/thesis_final_v1.json` remains `preflight_pending`, so the CLI rejects `train`.
 
-## Code and geometry
+## Code and fixed geometry
 
-- Branch: `thesis-training-rc`, based on clean `ue58-drone-baseline` at `b620541`.
-- UE: 5.8, `DSimEditor Win64 Development`, build **PASS**.
-- Map: Git `Content/Maps/L_TestMap.umap`, SHA-256 `39da20c57af04fb4ce983ec632b3366ba01a3b5865f5edd8b1c34fc6b063a6f7`. This differs from the original worktree's uncommitted map; historical runs must not be mixed with these results.
-- Original worktree at `E:\projects\ds\DSim` was not edited or merged. No push.
-- Release baseline time scale: `slomo 1`. `slomo 10` previously produced a Floor collision and is excluded pending diagnosis.
+| Item | Value |
+| --- | --- |
+| Branch | `thesis-training-rc`, based on `ue58-drone-baseline` |
+| UE | 5.8; `DSimEditor Win64 Development` |
+| Map | Git `/Game/Maps/L_TestMap`, SHA-256 `39da20c57af04fb4ce983ec632b3366ba01a3b5865f5edd8b1c34fc6b063a6f7` |
+| Scenario | Medium, explicit pair list, `slomo 1`, Reward Schema v2 |
+| PPO | Observation v2 (13 floats), `ExecutedActionPPO`, `MlpPolicy`, 256-step rollouts |
+| C++ policies | Episodic Q, TD Q, SARSA, Double Q; TwoD discretized state |
+| Seeds | Training 6100 and 16100; evaluation 9900 and 19900; episode seed `base + (episode-1)*7919 + pair_index` |
 
-## Changes and tests
+The Git map differs from the original worktree's uncommitted map. Old Run_012/170 results cannot be treated as this release's data. The current map has three configured pairs, not eight. Pair 0 can opt into Double Q without creating a fourth arena.
 
-The `DSim.Agent.Lifecycle` crash was caused by its test fixture creating an agent component under the transient package. `SubmitActionWithObservation()` requires an actor owner for its start position. The fixture now creates a transient actor owner; production RL transition code is unchanged (`e421eab`). All three UE automation tests passed together in `Saved/Logs/DSim_Automation_RC.log`: `DSim.Agent.Lifecycle`, `DSim.Bridge.StaleReply`, and `DSim.Drone.NavigationGeometry`.
+## Release gates and evidence
 
-The Medium profile's explicit pair list had parsed only pair 0 from `0,1`, because UE's `FParse::Value` stopped at the comma. The separator option is now disabled (`39067b7`). Run 713 is retained as a **failed scope check**. Run 714 passed the two-pair scope check: both pair 0 and pair 1 logged Medium for all three episodes; each wrote a separate summary and telemetry directory. Python unit tests: **9 passed, 8 subtests passed**. Real SB3 `check_env` passed for observation v1/reward v2 (Run 717) and observation v2/reward v2 (Run 718), one further episode each. These runs used seed base 6100 and time scale 1.
-
-| Check | Result | Evidence |
+| Gate | Result | Evidence |
 | --- | --- | --- |
-| UE 5.8 build | PASS | UBT `DSimEditor Win64 Development` after pair parsing change |
-| UE automation | PASS, 3/3 | `Saved/Logs/DSim_Automation_RC.log` |
-| Python unit tests | PASS | 9 tests, 8 subtests |
-| Two parallel pairs, Medium | PASS, 3 episodes each | `Saved/Experiments/Run_714`, `Saved/Logs/DSim_Cpp_714.log` |
-| Real `check_env`, v1/v2 | PASS | `Saved/Experiments/Run_717`, `Run_718` |
-| Eight parallel pairs | FAIL: 3/8 produced summaries | `Saved/Experiments/Run_715`, `Saved/Logs/DSim_Cpp_715.log` |
-| PPO 512–1024 step smoke | NOT RUN | Existing `ppo_smoke.py` is fixed at 2048 steps and `slomo 10`; it needs a bounded `slomo 1` runner |
-| Four tabular algorithms | INCOMPLETE | Clean map exposed RL, TD Q-Learning, SARSA only in Run 715; Double Q-Learning has not been configured or verified on this map |
+| UE 5.8 build | PASS | UBT `DSimEditor Win64 Development` after frozen evaluation changes |
+| UE automation | PASS, 3/3 | `Saved/Logs/DSim_Automation_Final.log`: Agent Lifecycle, Bridge StaleReply, Drone NavigationGeometry |
+| Python unit suite | PASS, 10 tests + 8 subtests | `pytest Python/DSimBridge -q`; includes PPO rollout boundary regression |
+| Real Gymnasium `check_env` | PASS for v1/v2; v2 with stable cover | Run_717, Run_718, Run_737 |
+| PPO 1,024 valid transitions | PASS on previous configuration | Run_735, 1,024 executed steps, 186 completed episodes, no NaN/Inf; see below for stable-cover rerun |
+| PPO checkpoint load, independent evaluation | PASS on previous configuration | Run_735 checkpoint; Run_736 separate evaluation process, 2 episodes |
+| Four C++ training algorithms | PASS, short smoke | Run_719 Double Q, Run_720 Episodic Q, Run_722 SARSA, Run_723 TD Q; 3 episodes each, fresh Q state and readable per-episode JSON |
+| Frozen tabular evaluation | PASS, short smoke | Runs 739-742, 3 episodes each, source Q hashes identical before/after, no new Q JSON |
+| Two parallel pairs | PASS, 3 episodes each | Run_730, independent summary, telemetry and Q JSON; Medium and Reward v2 applied to both |
+| Three or eight parallel pairs | NOT VERIFIED | Clean map has three configured pairs; eight is unsupported |
+| Same effective terminal reward values for all five policies | NOT VERIFIED | Agent applies Reward v2 to all, but tabular terminal values come from instanced algorithm assets |
+| Fully seeded tabular learning RNG | FAIL | Four policies use global `FMath::FRand/RandRange`; scenario seed does not control exploration or Double-Q table selection |
+| Stable cover target on Medium | NOT VERIFIED | Run_737 selected `target=None` during the short live check; source uses shared selector, but no reachable target was observed |
+| Beyond 500 episodes in one PPO process | NOT VERIFIED LIVE | Opt-in exact episode limit now derives from requested step budget; Run_735 crossed episode 100, but not 500 |
+| RunId overwrite rejection | PASS | Runner rejects an existing RunId before spawning UE |
 
-The `Run_715` command requested 8 pairs, but only `Arena_00_RL`, `Arena_01_TD_Q_Learning`, and `Arena_02_SARSA` appeared, each with three episode rows. This establishes at most three configured pairs on the clean map; it is not evidence that 4 or 8 arenas work. Runs 714–718 are short diagnostics, not comparisons of algorithm quality. Run 714 used `-DSimSkipTrainingSave`, so Q-table JSON preservation remains unverified. Run 715 used legacy profile and reward defaults; its rewards are not a controlled comparison with the Medium Gym runs.
+Run_735 used Medium, `slomo 1`, Observation v2 and Reward v2. Its `training_summary.json` records `environment_steps=valid_executed_steps=1024`, `unexecuted_actions_excluded_by_collector=0`, finite observations/rewards/weights and `completed_episodes=186`. Its zero invalid-action count means live exclusion was **not** exercised there. `test_valid_ppo.py` verifies exclusion and terminal reward attribution within a rollout. The new boundary regression requires an explicit error if an unexecuted terminal arrives on the first step of the next rollout; training must not silently corrupt the buffer. This is safe failure, not seamless recovery.
 
-## Remaining release gates
+Run_733 failed at episode 100 with `reset_rejected`: the map cap of 100 had overridden the runner's 500. The opt-in `-DSimExactEpisodeLimit` preserves legacy defaults and now uses the requested PPO steps plus 20 as a conservative cap. The 1,024-step run proves reset beyond episode 100. Reset beyond 500 still needs a controlled live check before claiming it.
 
-1. Verify a clean-map configuration for Double Q-Learning and independent Q-table storage. Keep map changes in a separate reviewed asset or use an explicit runtime configuration. Do not copy the dirty historical map implicitly.
-2. Verify 1, 2 and the maximum supported pair count with unique ArenaId, OutputName, RNG, telemetry, Q JSON, CPU/RAM, wall time and throughput. Do not claim 4/8 until they exist and pass.
-3. Implement a bounded PPO `slomo 1` preflight using `ExecutedActionPPO`, 512–1024 **executed** transitions, fresh weights, checkpoint reload and finite-value checks. Confirm `action_executed=false` never enters the rollout buffer. The existing 2048-step `slomo 10` script is unsuitable for this release gate.
-4. Add a versioned experiment configuration and `preflight`, `train`, `evaluate`, `analyze` commands that reject existing RunIds and preserve model/Q data, telemetry, metrics, logs, manifests and resource measurements. Training must not start automatically from preflight.
-5. Validate common reward, termination, timeout and action rules across all policies, then lock independent training and evaluation seed lists. Compare executed actions as well as episodes. Mark any different state representations in the manifest.
-6. Diagnose the `slomo 10` Floor collision only if a narrow safe fix emerges; otherwise retain `slomo 1`. Physical obstacle bypass in full gameplay episodes remains unverified and must not be claimed.
+## Frozen tabular evaluation
 
-## Proposed final experiment budget (not executed)
+`-DSimEvaluationOnly -DSimEvaluationTable=<existing JSON> -DSimOnlyPair=<pair>` loads the table or fails explicitly. It sets epsilon to zero, skips Q updates and decay, skips all Q saving, and uses TowardGoal on an unseen discretized state. The training algorithm equations were not changed. The four short runs used evaluation seed base 9900, Medium, Reward v2, stable cover and `slomo 1`. They load earlier short-smoke tables trained under different conditions, so their policy outcomes are **not** quality estimates.
 
-- Tabular: four algorithms × two training seeds × about 500 episodes, subject to equal executed-action accounting; retain intermediate Q JSON and episode summaries.
-- PPO: two independent seeds, observation v2 and reward v2 only after the remaining contract checks, 20,000–30,000 valid transitions per run, regular checkpoints, optimizer metrics and learning curves.
-- Evaluation: at least 50 episodes per final policy on a predeclared, separate seed list. Report goal, bot death, drone crash and timeout rates, mean/median reward, episode length, executed actions and wall-clock training time.
-- Resource and storage estimates cannot yet be defended: no full preflight throughput or checkpoint-size measurement exists for the release configuration.
+| Run | Policy | Episodes | Executed actions | Input Q hash unchanged | New Q JSON |
+| --- | --- | ---: | ---: | --- | --- |
+| 739 | TD Q | 3 | 30 | Yes | 0 |
+| 740 | SARSA | 3 | 19 | Yes | 0 |
+| 741 | Double Q | 3 | 15 | Yes | 0 |
+| 742 | Episodic Q | 3 | 14 | Yes | 0 |
+
+All 12 episodes ended in BotKilledByDrone. Each run has a manifest, `run_metrics.json`, CSV, telemetry and UE log. The source Q JSON remains in Runs 719/720/722/723; never edit these raw files. Run_738 was an earlier Episodic evaluation before the explicit Q-load success log was added. It completed three episodes and left its input hash unchanged; Run_742 supersedes that load check.
+
+## Limits relevant to final comparison
+
+- Stable-cover opt-in makes `TowardCover` and Observation v2 use the same selector in code. The live Medium smoke did not find a reachable cover target (`target=None`), so this run does not demonstrate useful cover or matching non-null target identity. Do not claim a tactical-cover effect.
+- Reward v2 shaping is in the shared Agent component for Python and C++ backends. C++ terminal rewards are also read from each algorithm's instanced config. Until effective values are exported and compared, use GoalReachedRate as the primary quality metric and do not compare absolute rewards as identical scales.
+- The map SHA pins instanced algorithm configuration, but the numerical hyperparameters are not yet exported to the experiment manifest. The config records this limitation. Global tabular RNG prevents full training reproducibility even with identical scenario seeds. A per-pair seeded stream is possible but requires code and regression work; legacy behavior should remain the default.
+- A controller `ensure` during map startup and StateTree initial-state errors for disabled drones appear in short-run logs. They did not stop the verified episodes, but should be resolved or scoped before interpreting broader multi-arena results.
+- `slomo 10` changed physics and previously produced Floor collision. Use `slomo 1`. Full gameplay obstacle bypass has not been validated; the geometry automation checks path selection only.
+- There is no verified safe resume. The CLI refuses RunId reuse. Checkpoint availability alone does not establish optimizer and environment resume correctness.
+
+## Throughput and resource implications
+
+Frozen evaluation at `slomo 1` measured 14-30 actions in roughly 19-27 seconds per three-episode run (0.73-1.10 executed actions/s). PPO Run_743 reported 512 executed steps in 544 seconds (about 0.94 steps/s), with one UE process using about 2.5 GB working set and Python about 0.36 GB at a sampled point. Overall CPU load sampled at 54-66%. The UE log was already about 108 MB near 512 steps, while 103 episode telemetry CSVs totalled about 0.27 MB. Extrapolation to 20,480 steps suggests roughly six hours and several GB of UE logs **per PPO seed** at this speed; startup, policy evolution and logging rate may change this. These are planning estimates, not measured long-run costs. A smaller balanced matrix should be considered before freezing the budget; do not silently reduce the planned matrix.
 
 ## Reproduction and preservation
 
-From `E:\projects\ds\DSim_ue58_recovery`, use an unused RunId:
+Build with:
 
 ```powershell
 & 'E:\UE\UE_5.8\Engine\Build\BatchFiles\Build.bat' DSimEditor Win64 Development '-Project=E:\projects\ds\DSim_ue58_recovery\DSim.uproject' -WaitMutex -NoHotReload
-uv run --python 3.12 --no-project Python/DSimBridge/cpp_smoke.py --run-id 719 --pair-limit 2 --difficulty Medium --difficulty-pairs 0,1 --scenario-seed 6100 --episodes 3 --time-scale 1
-uv run --python 3.12 --no-project --with-requirements Python/DSimBridge/requirements.txt Python/DSimBridge/live_integration.py --run-id 720 --episodes 1 --check-env --time-scale 1 --scenario-seed 6100 --difficulty Medium --observation-version 2 --reward-version 2
+uv run --python 3.12 --no-project --with pytest --with-requirements Python/DSimBridge/requirements.txt pytest Python/DSimBridge -q
 ```
 
-Preserve the Git commit, map asset and hash, `Saved/Experiments/Run_*` manifests/CSV/JSON/telemetry/checkpoints/traces, `Saved/Logs`, exact commands and dependency versions for the thesis. Run scripts reject an existing RunId. Checkpoint presence alone does not establish safe resume support.
+Use the proposed command matrix in `THESIS_FINAL_EXPERIMENT_PLAN.md` only after a frozen config is reviewed. Preserve Git SHA, map asset and hash, config hash, all manifests, UE/Python logs, episode summary/telemetry, Q JSON, PPO checkpoints/monitor/traces, run metrics and exact dependency versions for the thesis. The release worktree must be clean before final runs. Do not merge or push this branch automatically.
