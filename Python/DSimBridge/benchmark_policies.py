@@ -26,7 +26,7 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                checkpoint: Path, policy_seed: int, jitter: float, difficulty: str | None = None,
                drone_offset_x: float | None = None, observation_version: int = 1,
                reward_audit: bool = False, reward_version: int = 1,
-               stable_cover: bool = False) -> dict:
+               stable_cover: bool = False, config_sha256: str | None = None) -> dict:
     out = ROOT / "Saved" / "Experiments" / f"Run_{run_id:03d}"
     if out.exists():
         raise RuntimeError(f"Existing run directory: {out}")
@@ -60,6 +60,7 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         "observation_version": observation_version,
         "reward_schema_version": reward_version,
         "stable_cover": stable_cover or difficulty == "CoverTest",
+        "config_sha256": config_sha256,
         "reward_audit": reward_audit,
         "deterministic_policy": name in ("toward_goal", "toward_cover", "cover_heuristic", "cover_then_goal", "trained_ppo"),
         "cover_heuristic_threshold_cm": 1200 if name == "cover_heuristic" else None,

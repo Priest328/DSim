@@ -9,9 +9,14 @@
   "scenario": "Medium",
   "time_scale": 1,
   "episode_timeout_seconds": 30,
+  "episode_limit_policy": "PPO requested valid transitions + 20; tabular exact requested episodes",
   "reward_schema_version": 2,
   "ppo_observation_version": 2,
+  "stable_cover_pairs": [0],
   "tabular_state_representation": "TwoD",
+  "tabular_hyperparameters_source": "Instanced algorithm configuration in the SHA-256-pinned L_TestMap; runtime numerical values require a separate asset audit",
+  "tabular_rng": "Legacy global FMath random for exploration and Double-Q update selection; scenario seed does not fully determine training",
+  "ppo_settings": {"policy": "MlpPolicy", "n_steps": 256, "batch_size": 64, "device": "cpu", "collector": "ExecutedActionPPO"},
   "actions": ["TowardGoal", "TowardCover", "RandomMove"],
   "algorithms": ["episodic_q", "td_q", "sarsa", "double_q", "ppo"],
   "tabular_training_seeds": [6100, 16100],
@@ -20,7 +25,7 @@
   "episode_seed_formula": "base + (episode_id - 1) * 7919 + pair_index",
   "planned_budgets": {
     "tabular_episodes_per_seed": 300,
-    "ppo_valid_transitions_per_seed": 20000,
+    "ppo_valid_transitions_per_seed": 20480,
     "evaluation_episodes_per_policy": 50
   },
   "ppo_checkpoint_interval_valid_steps": 2048,

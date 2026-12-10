@@ -14,6 +14,7 @@ import numpy as np
 import torch
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
+from stable_baselines3.common.callbacks import CheckpointCallback
 
 from gym_env import DSimGymEnv
 from valid_ppo import ExecutedActionPPO
@@ -79,6 +80,8 @@ def open_run(run_id: int, role: str, args):
         "seed": args.train_seed if role == "train" else args.eval_seed,
         "world_time_scale": args.time_scale, "observation_version": 2, "reward_schema_version": 2,
         "stable_cover_pairs": [0],
+        "checkpoint_every_valid_steps": args.checkpoint_every,
+        "config_sha256": args.config_sha256,
         "ue_version": "5.8", "build_target": "DSimEditor Win64 Development"
     }, indent=2), encoding="utf-8")
     env = TraceEnv(DSimGymEnv(timeout=120, observation_version=2), out / "python_trace.jsonl")
@@ -99,27 +102,35 @@ def close_run(env, process):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--train-run", type=int, required=True)
-    parser.add_argument("--eval-run", type=int, required=True)
+    parser.add_argument("--eval-run", type=int)
+    parser.add_argument("--train-only", action="store_true")
     parser.add_argument("--steps", type=int, default=1024)
     parser.add_argument("--n-steps", type=int, default=256)
     parser.add_argument("--time-scale", type=float, default=1.0)
     parser.add_argument("--train-seed", type=int, default=6100)
     parser.add_argument("--eval-seed", type=int, default=9900)
     parser.add_argument("--eval-episodes", type=int, default=2)
+    parser.add_argument("--config-sha256")
+    parser.add_argument("--checkpoint-every", type=int, default=0)
     args = parser.parse_args()
+    if not args.train_only and args.eval_run is None:
+        parser.error("--eval-run is required unless --train-only is set")
     if args.train_run == args.eval_run:
         parser.error("Training and evaluation need different RunIds")
     if args.steps < args.n_steps or args.steps % args.n_steps or args.n_steps < 2:
         parser.error("steps must be a positive multiple of n-steps")
-    if (ROOT / "Saved" / "Experiments" / f"Run_{args.eval_run:03d}").exists():
+    if args.eval_run is not None and (ROOT / "Saved" / "Experiments" / f"Run_{args.eval_run:03d}").exists():
         parser.error("Evaluation RunId already exists")
+    train_started = time.monotonic()
     train_out, train_env, process = open_run(args.train_run, "train", args)
     model_path = train_out / "ppo_model"
     try:
         monitored = Monitor(train_env, str(train_out / "monitor"))
         model = ExecutedActionPPO("MlpPolicy", monitored, n_steps=args.n_steps, batch_size=64,
                     seed=args.train_seed, verbose=1, device="cpu")
-        model.learn(total_timesteps=args.steps)
+        callback = (CheckpointCallback(save_freq=args.checkpoint_every, save_path=str(train_out),
+                                       name_prefix="ppo_intermediate") if args.checkpoint_every > 0 else None)
+        model.learn(total_timesteps=args.steps, callback=callback)
         for name, parameter in model.policy.named_parameters():
             if not torch.isfinite(parameter).all():
                 raise RuntimeError(f"Non-finite PPO parameter: {name}")
@@ -144,10 +155,14 @@ def main():
             for step in steps),
         "policy_parameters_finite": True,
         "checkpoint": str(model_path) + ".zip",
+        "wall_seconds": time.monotonic() - train_started,
+        "executed_actions_per_second": model.num_timesteps / (time.monotonic() - train_started),
     }
     (train_out / "training_summary.json").write_text(json.dumps(training_summary, indent=2), encoding="utf-8")
     if model.num_timesteps != args.steps or not training_summary["observations_and_rewards_finite"]:
         raise RuntimeError("Invalid executed transition count or non-finite rollout")
+    if args.train_only:
+        return
 
     eval_out, eval_env, process = open_run(args.eval_run, "evaluation", args)
     try:
