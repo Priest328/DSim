@@ -7,6 +7,7 @@
 | Item | Value |
 | --- | --- |
 | Branch | `thesis-training-rc`, based on `ue58-drone-baseline` |
+| Verified implementation commits | `325ac72` PPO boundary regression; `43dfd21` stable cover and episode cap; `101d319` frozen tabular evaluation; `349d3c7` runner/config |
 | UE | 5.8; `DSimEditor Win64 Development` |
 | Map | Git `/Game/Maps/L_TestMap`, SHA-256 `39da20c57af04fb4ce983ec632b3366ba01a3b5865f5edd8b1c34fc6b063a6f7` |
 | Scenario | Medium, explicit pair list, `slomo 1`, Reward Schema v2 |
@@ -24,11 +25,11 @@ The Git map differs from the original worktree's uncommitted map. Old Run_012/17
 | UE automation | PASS, 3/3 | `Saved/Logs/DSim_Automation_Final.log`: Agent Lifecycle, Bridge StaleReply, Drone NavigationGeometry |
 | Python unit suite | PASS, 10 tests + 8 subtests | `pytest Python/DSimBridge -q`; includes PPO rollout boundary regression |
 | Real Gymnasium `check_env` | PASS for v1/v2; v2 with stable cover | Run_717, Run_718, Run_737 |
-| PPO 1,024 valid transitions | PASS on previous configuration | Run_735, 1,024 executed steps, 186 completed episodes, no NaN/Inf; see below for stable-cover rerun |
-| PPO checkpoint load, independent evaluation | PASS on previous configuration | Run_735 checkpoint; Run_736 separate evaluation process, 2 episodes |
+| PPO 1,024 valid transitions | PASS with stable cover | Run_744, 1,024 executed steps, 187 completed episodes, no NaN/Inf, 1,104.7 s |
+| PPO checkpoint load, independent evaluation | PASS | Run_744 final and intermediate 512/1024 checkpoints; Run_745 separate evaluation process, 2 episodes, no `learn()` |
 | Four C++ training algorithms | PASS, short smoke | Run_719 Double Q, Run_720 Episodic Q, Run_722 SARSA, Run_723 TD Q; 3 episodes each, fresh Q state and readable per-episode JSON |
 | Frozen tabular evaluation | PASS, short smoke | Runs 739-742, 3 episodes each, source Q hashes identical before/after, no new Q JSON |
-| Two parallel pairs | PASS, 3 episodes each | Run_730, independent summary, telemetry and Q JSON; Medium and Reward v2 applied to both |
+| Two parallel pairs | PASS, 3 episodes each | Run_746 on final code, same Episodic Q backend, 41 total actions, independent summary, telemetry and Q JSON; Medium and Reward v2 on both |
 | Three or eight parallel pairs | NOT VERIFIED | Clean map has three configured pairs; eight is unsupported |
 | Same effective terminal reward values for all five policies | NOT VERIFIED | Agent applies Reward v2 to all, but tabular terminal values come from instanced algorithm assets |
 | Fully seeded tabular learning RNG | FAIL | Four policies use global `FMath::FRand/RandRange`; scenario seed does not control exploration or Double-Q table selection |
@@ -38,7 +39,11 @@ The Git map differs from the original worktree's uncommitted map. Old Run_012/17
 
 Run_735 used Medium, `slomo 1`, Observation v2 and Reward v2. Its `training_summary.json` records `environment_steps=valid_executed_steps=1024`, `unexecuted_actions_excluded_by_collector=0`, finite observations/rewards/weights and `completed_episodes=186`. Its zero invalid-action count means live exclusion was **not** exercised there. `test_valid_ppo.py` verifies exclusion and terminal reward attribution within a rollout. The new boundary regression requires an explicit error if an unexecuted terminal arrives on the first step of the next rollout; training must not silently corrupt the buffer. This is safe failure, not seamless recovery.
 
+Run_744 repeated the 1,024-step smoke with `-DSimStableCoverPairs=0` and a dynamic exact episode cap of 1,044. It completed 1,024/1,024 valid steps, 187 episodes and finite observations, rewards and model parameters in 1,104.7 seconds (0.927 executed actions/s). `ppo_intermediate_512_steps.zip`, `ppo_intermediate_1024_steps.zip` and `ppo_model.zip` exist. No `reset_rejected` occurred. The separate Run_745 loaded the final checkpoint and evaluated without updating it: both seeded episodes ended in BotKilledByDrone, 12/12 selected actions were TowardGoal, mean reward -0.98175. This is a loader/contract check, not a quality estimate. Run_743 was interrupted after a partial raw trace and remains untouched.
+
 Run_733 failed at episode 100 with `reset_rejected`: the map cap of 100 had overridden the runner's 500. The opt-in `-DSimExactEpisodeLimit` preserves legacy defaults and now uses the requested PPO steps plus 20 as a conservative cap. The 1,024-step run proves reset beyond episode 100. Reset beyond 500 still needs a controlled live check before claiming it.
+
+Run_746 used the same Episodic Q backend on two Medium pairs with stable cover and Reward v2. Pair 0 completed 3 episodes, 19 actions and saved 3 Q JSON files; pair 1 completed 3 episodes, 22 actions and saved 3 separate Q JSON files. Aggregate throughput was 41 actions / 23.141 seconds = 1.77 actions/s and 0.259 episodes/s. The run has separate CSV and telemetry folders. This checks isolation and throughput for two pairs, not comparative algorithm quality.
 
 ## Frozen tabular evaluation
 
@@ -64,7 +69,7 @@ All 12 episodes ended in BotKilledByDrone. Each run has a manifest, `run_metrics
 
 ## Throughput and resource implications
 
-Frozen evaluation at `slomo 1` measured 14-30 actions in roughly 19-27 seconds per three-episode run (0.73-1.10 executed actions/s). PPO Run_743 reported 512 executed steps in 544 seconds (about 0.94 steps/s), with one UE process using about 2.5 GB working set and Python about 0.36 GB at a sampled point. Overall CPU load sampled at 54-66%. The UE log was already about 108 MB near 512 steps, while 103 episode telemetry CSVs totalled about 0.27 MB. Extrapolation to 20,480 steps suggests roughly six hours and several GB of UE logs **per PPO seed** at this speed; startup, policy evolution and logging rate may change this. These are planning estimates, not measured long-run costs. A smaller balanced matrix should be considered before freezing the budget; do not silently reduce the planned matrix.
+Frozen evaluation at `slomo 1` measured 14-30 actions in roughly 19-27 seconds per three-episode run (0.73-1.10 executed actions/s). PPO Run_744 measured 1,024 executed steps in 1,104.7 seconds (0.927 steps/s), with one UE process using about 2.65 GB working set and Python about 0.36 GB at a sampled point. Overall CPU load sampled at 53-66%. The UE log was about 108 MB near 512 steps, while 103 episode telemetry CSVs totalled about 0.27 MB. Extrapolation to 20,480 steps suggests roughly 6.1 hours and several GB of UE logs **per PPO seed** at this speed; startup, policy evolution and logging rate may change this. These are planning estimates, not measured long-run costs. A smaller balanced matrix should be considered before freezing the budget; do not silently reduce the planned matrix.
 
 ## Reproduction and preservation
 
