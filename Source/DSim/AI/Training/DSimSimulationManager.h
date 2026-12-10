@@ -120,6 +120,11 @@ struct FDSimExperimentPairRuntime
 
 	UPROPERTY()
 	int32 CompletedEpisodes = 0;
+	int64 TotalExecutedActions = 0;
+	int32 GoalReachedCount = 0;
+	int32 BotKilledCount = 0;
+	int32 DroneCrashedCount = 0;
+	int32 TimeoutCount = 0;
 
 	UPROPERTY()
 	int32 CurrentEpisodeId = 0;
@@ -149,6 +154,9 @@ struct FDSimExperimentPairRuntime
 	bool bBrainPaused = false;
 	FRandomStream ScenarioStream;
 	int32 EpisodeScenarioSeed = 0;
+	double EpisodeWallStartedAt = 0.0;
+	int32 EpisodeErrorCount = 0;
+	bool bEpisodeSaveSucceeded = true;
 
 	FTimerHandle TimeoutTimerHandle;
 	FTimerHandle NextEpisodeTimerHandle;
@@ -227,6 +235,9 @@ private:
 
 private:
 	void AppendEpisodeSummary(int32 PairIndex, EDSimEpisodeFinishReason FinishReason);
+	void SampleProcessPerformance();
+	void WriteRunSummary();
+	void RecordPerformanceError(int32 PairIndex, const FString& Category, const FString& Context);
 	FString BuildEpisodeSummaryFileName(const FDSimExperimentPairConfig& Config) const;
 
 private:
@@ -253,6 +264,17 @@ private:
 
 	bool bStoppingExperiment = false;
 	bool bHasStartedExperiment = false;
+	double RunWallStartedAt = 0.0;
+	double LastPerformanceSampleAt = 0.0;
+	double CpuPercentSum = 0.0;
+	double RamMBSum = 0.0;
+	double PeakCpuPercent = 0.0;
+	double PeakRamMB = 0.0;
+	int32 PerformanceSampleCount = 0;
+	double PerformanceSamplingWallSeconds = 0.0;
+	int32 PerformanceErrorCount = 0;
+	TSet<uint64> WrittenEpisodeKeys;
+	TSet<int32> ValidatedSummaryHeaders;
 	bool bUseScenarioSeed = false;
 	bool bScenarioSeedOverride = false;
 	int32 ScenarioSeedBase = 0;

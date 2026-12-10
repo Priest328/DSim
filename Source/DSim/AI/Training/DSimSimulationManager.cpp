@@ -24,6 +24,13 @@
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "HAL/PlatformMemory.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Dom/JsonObject.h"
+#include "HAL/PlatformProcess.h"
 
 ADSimSimulationManager::ADSimSimulationManager()
 {
@@ -189,6 +196,8 @@ void ADSimSimulationManager::BeginPlay()
 void ADSimSimulationManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (ExperimentState == EDSimExperimentState::Running && FPlatformTime::Seconds() - LastPerformanceSampleAt >= 1.0)
+		SampleProcessPerformance();
 
 	if (bDrawDebugInfo)
 	{
@@ -208,6 +217,23 @@ void ADSimSimulationManager::StartExperiment()
 	bHasStartedExperiment = true;
 
 	ExperimentState = EDSimExperimentState::Running;
+	RunWallStartedAt = FPlatformTime::Seconds();
+	LastPerformanceSampleAt = RunWallStartedAt;
+	WrittenEpisodeKeys.Reset();
+	ValidatedSummaryHeaders.Reset();
+	PerformanceSampleCount = 0;
+	PerformanceSamplingWallSeconds = 0.0;
+	PerformanceErrorCount = 0;
+	CpuPercentSum = RamMBSum = PeakCpuPercent = PeakRamMB = 0.0;
+	TSet<FString> OutputDirectories;
+	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+	{
+		if (!PairConfigs[PairIndex].bEnabled) continue;
+		const FString Directory = BuildPairDirectory(PairConfigs[PairIndex]);
+		if (OutputDirectories.Contains(Directory))
+			RecordPerformanceError(PairIndex, TEXT("OutputPathCollision"), Directory);
+		OutputDirectories.Add(Directory);
+	}
 
 	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
 	{
@@ -247,6 +273,8 @@ void ADSimSimulationManager::StopExperiment()
 	}
 
 	ExperimentState = EDSimExperimentState::Finished;
+	SampleProcessPerformance();
+	WriteRunSummary();
 	bStoppingExperiment = false;
 }
 
@@ -278,6 +306,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	}
 
 	Runtime.CurrentEpisodeId = Runtime.CompletedEpisodes + 1;
+	Runtime.EpisodeScenarioSeed = PairConfigs[PairIndex].RandomSeed;
 	if (bUseScenarioSeed)
 	{
 		const int32 BaseSeed = bScenarioSeedOverride ? ScenarioSeedBase : PairConfigs[PairIndex].RandomSeed;
@@ -288,6 +317,9 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	}
 	Runtime.bEpisodeRunning = true;
 	Runtime.EpisodeStartedAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	Runtime.EpisodeWallStartedAt = FPlatformTime::Seconds();
+	Runtime.EpisodeErrorCount = 0;
+	Runtime.bEpisodeSaveSucceeded = true;
 	Runtime.PausedWorldSeconds = 0.0f;
 	Runtime.bDecisionPaused = false;
 	Runtime.LastEpisodeResult = FDSimEpisodeResult();
@@ -413,8 +445,19 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 		}
 	}
 	if (!bFinishedByAgent && Runtime.ActiveAlgorithm) Runtime.ActiveAlgorithm->EndEpisode(FinishReason);
+	if (FinishReason == EDSimEpisodeFinishReason::ExternalPolicyError)
+		RecordPerformanceError(PairIndex, TEXT("ExternalPolicyError"), TEXT("Episode terminated by external policy"));
 
 	SavePairOutputs(PairIndex, FinishReason);
+	Runtime.TotalExecutedActions += Runtime.LastEpisodeResult.CompletedActions;
+	switch (FinishReason)
+	{
+	case EDSimEpisodeFinishReason::GoalReached: ++Runtime.GoalReachedCount; break;
+	case EDSimEpisodeFinishReason::BotKilledByDrone: ++Runtime.BotKilledCount; break;
+	case EDSimEpisodeFinishReason::DroneCrashed: ++Runtime.DroneCrashedCount; break;
+	case EDSimEpisodeFinishReason::Timeout: ++Runtime.TimeoutCount; break;
+	default: break;
+	}
 	if (FinishReason == EDSimEpisodeFinishReason::ExternalPolicyError)
 	{
 		Runtime.bPairFinished = true;
@@ -922,6 +965,7 @@ void ADSimSimulationManager::SavePairOutputs(int32 PairIndex, EDSimEpisodeFinish
 			const FString TelemetryFile = BuildTelemetryFileName(Config, Runtime.CurrentEpisodeId);
 
 			const bool bTelemetrySaved = Telemetry->SaveTelemetryToCsv(TelemetryFile);
+			if (!bTelemetrySaved) RecordPerformanceError(PairIndex, TEXT("TelemetrySave"), TelemetryFile);
 
 			UE_LOG(LogTemp, Warning,
 			       TEXT("[SimManager] Telemetry save: %s | Path=%s"),
@@ -929,8 +973,20 @@ void ADSimSimulationManager::SavePairOutputs(int32 PairIndex, EDSimEpisodeFinish
 			       *TelemetryFile
 			);
 		}
+		else RecordPerformanceError(PairIndex, TEXT("TelemetryMissing"), GetNameSafe(Config.Drone));
 	}
+	else RecordPerformanceError(PairIndex, TEXT("DroneMissing"), FString::Printf(TEXT("episode=%d"), Runtime.CurrentEpisodeId));
 
+	if (Config.bSaveTrainingDataAfterEachEpisode && IsValid(Runtime.ActiveAlgorithm))
+	{
+		const FString TrainingFile = BuildTrainingDataFileName(Config, Runtime.CurrentEpisodeId);
+		const bool bTrainingSaved = Runtime.ActiveAlgorithm->SaveTrainingData(TrainingFile);
+		if (!bTrainingSaved) RecordPerformanceError(PairIndex, TEXT("QTableSave"), TrainingFile);
+	}
+	else if (Config.bSaveTrainingDataAfterEachEpisode && !Config.PolicyBackendClass)
+	{
+		RecordPerformanceError(PairIndex, TEXT("QTableSave"), TEXT("ActiveAlgorithm is null"));
+	}
 	AppendEpisodeSummary(PairIndex, FinishReason);
 
 	if (!Config.bSaveTrainingDataAfterEachEpisode)
@@ -947,16 +1003,7 @@ void ADSimSimulationManager::SavePairOutputs(int32 PairIndex, EDSimEpisodeFinish
 		return;
 	}
 
-	const FString TrainingFile = BuildTrainingDataFileName(Config, Runtime.CurrentEpisodeId);
-
-	const bool bTrainingSaved = Runtime.ActiveAlgorithm->SaveTrainingData(TrainingFile);
-
-	UE_LOG(LogTemp, Warning,
-	       TEXT("[SimManager] Training data save: %s | Algorithm=%s | Path=%s"),
-	       bTrainingSaved ? TEXT("OK") : TEXT("FAILED"),
-	       *Runtime.ActiveAlgorithm->GetAlgorithmName(),
-	       *TrainingFile
-	);
+	// Q state is saved before the summary so SaveSucceeded reflects the outcome.
 }
 
 int32 ADSimSimulationManager::FindPairIndexByBot(AActor* BotActor) const
@@ -1203,19 +1250,44 @@ void ADSimSimulationManager::AppendEpisodeSummary(
 
 	const FString SummaryFile = BuildEpisodeSummaryFileName(Config);
 	const bool bFileAlreadyExists = FPaths::FileExists(SummaryFile);
+	const uint64 EpisodeKey = (static_cast<uint64>(static_cast<uint32>(PairIndex)) << 32) | static_cast<uint32>(Runtime.CurrentEpisodeId);
+	if (WrittenEpisodeKeys.Contains(EpisodeKey))
+	{
+		RecordPerformanceError(PairIndex, TEXT("DuplicateEpisode"), FString::Printf(TEXT("episode=%d"), Runtime.CurrentEpisodeId));
+		return;
+	}
+	const FString Header = TEXT("RunId,PairIndex,ArenaId,EpisodeId,AlgorithmName,StateMode,FinishReason,TotalReward,EpisodeDuration,TowardGoalCount,TowardCoverCount,RandomMoveCount,OutputTrainingFile,EpisodeWallSeconds,ExecutedActions,ActionsPerSecond,EpisodeSeed,ErrorCount,SaveSucceeded\n");
+	if (bFileAlreadyExists && !ValidatedSummaryHeaders.Contains(PairIndex))
+	{
+		FString Existing;
+		if (!FFileHelper::LoadFileToString(Existing, *SummaryFile) || !Existing.StartsWith(Header))
+		{
+			RecordPerformanceError(PairIndex, TEXT("CsvSchemaMismatch"), SummaryFile);
+			return;
+		}
+	}
+	ValidatedSummaryHeaders.Add(PairIndex);
+	const double WallSeconds = FMath::Max(0.0, FPlatformTime::Seconds() - Runtime.EpisodeWallStartedAt);
+	const int32 ExecutedActions = Runtime.LastEpisodeResult.CompletedActions;
+	const double ActionsPerSecond = WallSeconds > 0.0 ? ExecutedActions / WallSeconds : 0.0;
+	if (!FMath::IsFinite(WallSeconds) || !FMath::IsFinite(ActionsPerSecond) || !FMath::IsFinite(Summary.TotalReward))
+	{
+		RecordPerformanceError(PairIndex, TEXT("NonFiniteMetric"), SummaryFile);
+		return;
+	}
 
 	FString Csv;
 
 	if (!bFileAlreadyExists)
 	{
-		Csv += TEXT("RunId,PairIndex,ArenaId,EpisodeId,AlgorithmName,StateMode,FinishReason,TotalReward,EpisodeDuration,TowardGoalCount,TowardCoverCount,RandomMoveCount,OutputTrainingFile\n");
+		Csv += Header;
 	}
 
 	const FString StateModeString = UEnum::GetValueAsString(Summary.StateRepresentationMode);
 	const FString FinishReasonString = UEnum::GetValueAsString(FinishReason);
 
 	Csv += FString::Printf(
-		TEXT("%d,%d,%d,%d,%s,%s,%s,%.4f,%.4f,%d,%d,%d,%s\n"),
+		TEXT("%d,%d,%d,%d,%s,%s,%s,%.4f,%.4f,%d,%d,%d,%s,%.6f,%d,%.6f,%d,%d,%d\n"),
 		Summary.RunId,
 		Summary.PairIndex,
 		Summary.ArenaId,
@@ -1228,19 +1300,153 @@ void ADSimSimulationManager::AppendEpisodeSummary(
 		Summary.TowardGoalCount,
 		Summary.TowardCoverCount,
 		Summary.RandomMoveCount,
-		*Summary.OutputTrainingFile
+		*Summary.OutputTrainingFile,
+		WallSeconds, ExecutedActions, ActionsPerSecond, Runtime.EpisodeScenarioSeed,
+		Runtime.EpisodeErrorCount, Runtime.bEpisodeSaveSucceeded ? 1 : 0
 	);
 
-	FFileHelper::SaveStringToFile(
+	const bool bSummarySaved = FFileHelper::SaveStringToFile(
 		Csv,
 		*SummaryFile,
 		FFileHelper::EEncodingOptions::AutoDetect,
 		&IFileManager::Get(),
 		bFileAlreadyExists ? FILEWRITE_Append : 0
 	);
+	if (!bSummarySaved)
+	{
+		RecordPerformanceError(PairIndex, TEXT("SummarySave"), SummaryFile);
+		return;
+	}
+	WrittenEpisodeKeys.Add(EpisodeKey);
 
 	UE_LOG(LogTemp, Warning,
 		TEXT("[SimManager] Episode summary saved: %s"),
 		*SummaryFile
 	);
+}
+
+void ADSimSimulationManager::RecordPerformanceError(int32 PairIndex, const FString& Category, const FString& Context)
+{
+	++PerformanceErrorCount;
+	if (PairRuntimes.IsValidIndex(PairIndex))
+	{
+		++PairRuntimes[PairIndex].EpisodeErrorCount;
+		PairRuntimes[PairIndex].bEpisodeSaveSucceeded = false;
+	}
+	UE_LOG(LogTemp, Error, TEXT("[PerformanceIntegrity] run=%d pair=%d category=%s context=%s"),
+		RunId, PairIndex, *Category, *Context);
+}
+
+void ADSimSimulationManager::SampleProcessPerformance()
+{
+	const double Now = FPlatformTime::Seconds();
+	const double SamplingStartedAt = Now;
+	const double Interval = Now - LastPerformanceSampleAt;
+	if (Interval <= 0.0) return;
+	FPlatformTime::UpdateCPUTime(static_cast<float>(Interval));
+	const double CpuPercent = FPlatformTime::GetCPUTime().CPUTimePct;
+	const double RamMB = static_cast<double>(FPlatformMemory::GetStats().UsedPhysical) / 1048576.0;
+	if (!FMath::IsFinite(CpuPercent) || !FMath::IsFinite(RamMB))
+	{
+		RecordPerformanceError(INDEX_NONE, TEXT("NonFiniteProcessSample"), TEXT("CPU or RAM"));
+		return;
+	}
+	int32 ActiveArenas = 0;
+	int32 Episodes = 0;
+	int64 Actions = 0;
+	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+	{
+		if (PairConfigs[PairIndex].bEnabled) ++ActiveArenas;
+		if (!PairRuntimes.IsValidIndex(PairIndex)) continue;
+		Episodes += PairRuntimes[PairIndex].CompletedEpisodes;
+		Actions += PairRuntimes[PairIndex].TotalExecutedActions;
+	}
+	const FString Path = BuildRunDirectory() / TEXT("performance_samples.csv");
+	IFileManager::Get().MakeDirectory(*BuildRunDirectory(), true);
+	const bool bExists = FPaths::FileExists(Path);
+	const FString Header = TEXT("ElapsedWallSeconds,ProcessCpuPercent,ProcessRamMB,ActiveArenaCount,TotalCompletedEpisodes,TotalExecutedActions\n");
+	if (bExists && PerformanceSampleCount == 0)
+	{
+		FString Existing;
+		if (!FFileHelper::LoadFileToString(Existing, *Path) || !Existing.StartsWith(Header))
+		{
+			RecordPerformanceError(INDEX_NONE, TEXT("PerformanceSchemaMismatch"), Path);
+			return;
+		}
+	}
+	FString Csv = bExists ? TEXT("") : Header;
+	Csv += FString::Printf(TEXT("%.6f,%.4f,%.4f,%d,%d,%lld\n"),
+		Now - RunWallStartedAt, CpuPercent, RamMB, ActiveArenas, Episodes, Actions);
+	if (!FFileHelper::SaveStringToFile(Csv, *Path, FFileHelper::EEncodingOptions::AutoDetect,
+		&IFileManager::Get(), bExists ? FILEWRITE_Append : 0))
+		RecordPerformanceError(INDEX_NONE, TEXT("PerformanceSampleSave"), Path);
+	else
+	{
+		++PerformanceSampleCount;
+		CpuPercentSum += CpuPercent;
+		RamMBSum += RamMB;
+		PeakCpuPercent = FMath::Max(PeakCpuPercent, CpuPercent);
+		PeakRamMB = FMath::Max(PeakRamMB, RamMB);
+	}
+	LastPerformanceSampleAt = Now;
+	PerformanceSamplingWallSeconds += FPlatformTime::Seconds() - SamplingStartedAt;
+}
+
+void ADSimSimulationManager::WriteRunSummary()
+{
+	const double WallSeconds = FMath::Max(0.0, FPlatformTime::Seconds() - RunWallStartedAt);
+	int32 ActiveArenas = 0, Episodes = 0, Goals = 0, Kills = 0, Crashes = 0, Timeouts = 0;
+	int64 Actions = 0;
+	bool bComplete = true;
+	TArray<TSharedPtr<FJsonValue>> Algorithms;
+	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+	{
+		if (!PairConfigs[PairIndex].bEnabled) continue;
+		++ActiveArenas;
+		if (!PairRuntimes.IsValidIndex(PairIndex)) { bComplete = false; continue; }
+		const FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
+		Episodes += Runtime.CompletedEpisodes;
+		Actions += Runtime.TotalExecutedActions;
+		Goals += Runtime.GoalReachedCount;
+		Kills += Runtime.BotKilledCount;
+		Crashes += Runtime.DroneCrashedCount;
+		Timeouts += Runtime.TimeoutCount;
+		bComplete &= Runtime.CompletedEpisodes >= PairConfigs[PairIndex].EpisodesCount;
+		Algorithms.Add(MakeShared<FJsonValueString>(Runtime.ActiveAlgorithm
+			? Runtime.ActiveAlgorithm->GetAlgorithmName() : (Runtime.ActivePolicyBackend
+				? Runtime.ActivePolicyBackend->GetBackendName() : TEXT("Unknown"))));
+	}
+	bComplete &= PerformanceErrorCount == 0 && WrittenEpisodeKeys.Num() == Episodes;
+	FString GitSha = TEXT("unknown");
+	FParse::Value(FCommandLine::Get(), TEXT("DSimGitSHA="), GitSha);
+	GitSha.TrimStartAndEndInline();
+	const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+	Json->SetNumberField(TEXT("RunId"), RunId);
+	Json->SetStringField(TEXT("GitSHA"), GitSha);
+	Json->SetNumberField(TEXT("ActiveArenaCount"), ActiveArenas);
+	Json->SetArrayField(TEXT("Algorithms"), Algorithms);
+	Json->SetNumberField(TEXT("TimeScale"), GetWorld() ? GetWorld()->GetWorldSettings()->GetEffectiveTimeDilation() : 1.0);
+	Json->SetNumberField(TEXT("WallSeconds"), WallSeconds);
+	Json->SetNumberField(TEXT("CompletedEpisodes"), Episodes);
+	Json->SetNumberField(TEXT("ExecutedActions"), static_cast<double>(Actions));
+	Json->SetNumberField(TEXT("AggregateExecutedActionsPerSecond"), WallSeconds > 0.0 ? Actions / WallSeconds : 0.0);
+	Json->SetNumberField(TEXT("EpisodesPerSecond"), WallSeconds > 0.0 ? Episodes / WallSeconds : 0.0);
+	Json->SetNumberField(TEXT("AverageCpuPercent"), PerformanceSampleCount > 0 ? CpuPercentSum / PerformanceSampleCount : 0.0);
+	Json->SetNumberField(TEXT("PeakCpuPercent"), PeakCpuPercent);
+	Json->SetNumberField(TEXT("AverageRamMB"), PerformanceSampleCount > 0 ? RamMBSum / PerformanceSampleCount : 0.0);
+	Json->SetNumberField(TEXT("PeakRamMB"), PeakRamMB);
+	Json->SetNumberField(TEXT("SampleCount"), PerformanceSampleCount);
+	Json->SetNumberField(TEXT("PerformanceSamplingWallSeconds"), PerformanceSamplingWallSeconds);
+	Json->SetNumberField(TEXT("ErrorCount"), PerformanceErrorCount);
+	Json->SetNumberField(TEXT("GoalReached"), Goals);
+	Json->SetNumberField(TEXT("BotKilledByDrone"), Kills);
+	Json->SetNumberField(TEXT("DroneCrashed"), Crashes);
+	Json->SetNumberField(TEXT("Timeout"), Timeouts);
+	Json->SetBoolField(TEXT("Complete"), bComplete);
+	FString Output;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Output);
+	FJsonSerializer::Serialize(Json, Writer);
+	const FString Path = BuildRunDirectory() / TEXT("run_summary.json");
+	if (!FFileHelper::SaveStringToFile(Output, *Path))
+		RecordPerformanceError(INDEX_NONE, TEXT("RunSummarySave"), Path);
 }
