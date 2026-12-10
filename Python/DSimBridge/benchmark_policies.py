@@ -16,6 +16,7 @@ import numpy as np
 from stable_baselines3 import PPO
 
 from gym_env import DSimGymEnv
+from performance_report import PythonProcessSampler, aggregate
 
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
@@ -35,6 +36,7 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
                "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
                "-DSimGymControlled", "-DSimPairLimit=1", f"-DSimEpisodeLimit={episodes}",
                f"-DSimRunId={run_id}", f"-DSimScenarioSeed={scenario_seed}",
+               f"-DSimGitSHA={subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}",
                f"-DSimScenarioJitter={jitter}", "-DSimPolicyResponseTimeout=300",
                f"-DSimObservationVersion={observation_version}",
                "-DSimCoverAudit",
@@ -52,6 +54,7 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
         command.append("-DSimStableCoverPairs=0")
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "run_id": run_id, "pair_limit": 1, "world_time_scale": slomo,
         "command": command, "policy": name, "episodes": episodes,
         "scenario_seed_base": scenario_seed, "scenario_jitter_cm": jitter,
         "episode_seed_formula": "base + (episode_id - 1) * 7919",
@@ -76,6 +79,8 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
     elif name == "trained_ppo":
         model = PPO.load(str(checkpoint), device="cpu")
     started = time.monotonic()
+    sampler = PythonProcessSampler(out / "python_performance_samples.csv")
+    sampler.start()
     try:
         with (out / "python_trace.jsonl").open("w", encoding="utf-8", buffering=1) as trace:
             for episode in range(episodes):
@@ -171,6 +176,9 @@ def run_policy(name: str, run_id: int, episodes: int, scenario_seed: int, slomo:
     if not all(math.isfinite(value) for value in (result["MeanReward"], result["EpisodeLength"])):
         raise RuntimeError("Non-finite benchmark result")
     (out / "benchmark_result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    sampler.close()
+    aggregate(out, json.loads((out / "manifest.json").read_text(encoding="utf-8")), wall,
+              complete=True, completion_reason="EvaluationEpisodesReached")
     return result
 
 

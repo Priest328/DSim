@@ -18,6 +18,7 @@ from stable_baselines3.common.callbacks import CheckpointCallback
 
 from gym_env import DSimGymEnv
 from valid_ppo import ExecutedActionPPO
+from performance_report import PythonProcessSampler, aggregate
 
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
@@ -65,6 +66,7 @@ def open_run(run_id: int, role: str, args):
                f"-DSimEpisodeLimit={args.steps + 20 if role == 'train' else args.eval_episodes + 20}",
                "-DSimExactEpisodeLimit", "-DSimStableCoverPairs=0",
                f"-DSimRunId={run_id}", f"-log=DSim_PPO_{run_id:03d}.log",
+               f"-DSimGitSHA={subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}",
                f"-ExecCmds=slomo {args.time_scale}", "-DSimObservationVersion=2",
                "-DSimRewardSchemaVersion=2", "-DSimRewardPairs=0",
                "-DSimPolicyResponseTimeout=300",
@@ -72,6 +74,7 @@ def open_run(run_id: int, role: str, args):
                f"-DSimScenarioSeed={args.train_seed if role == 'train' else args.eval_seed}"]
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "run_id": run_id, "pair_limit": 1,
         "git_status": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip(),
         "map_sha256": hashlib.sha256((ROOT / "Content/Maps/L_TestMap.umap").read_bytes()).hexdigest(),
         "command": command, "role": role, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -123,7 +126,11 @@ def main():
         parser.error("Evaluation RunId already exists")
     train_started = time.monotonic()
     train_out, train_env, process = open_run(args.train_run, "train", args)
+    train_sampler = PythonProcessSampler(train_out / "python_performance_samples.csv")
+    train_sampler.start()
     model_path = train_out / "ppo_model"
+    model = None
+    monitored = train_env
     try:
         monitored = Monitor(train_env, str(train_out / "monitor"))
         model = ExecutedActionPPO("MlpPolicy", monitored, n_steps=args.n_steps, batch_size=64,
@@ -138,6 +145,12 @@ def main():
         print(f"Saved checkpoint: {model_path}.zip", flush=True)
     finally:
         close_run(monitored, process)
+        train_sampler.close()
+        aggregate(train_out, json.loads((train_out / "manifest.json").read_text(encoding="utf-8")),
+                  time.monotonic() - train_started,
+                  complete=bool(model is not None and model.num_timesteps == args.steps and (train_out / "ppo_model.zip").exists()),
+                  completion_reason="ValidTransitionBudgetReached" if model is not None and model.num_timesteps == args.steps else "Interrupted",
+                  executed_actions_override=model.num_timesteps if model is not None else None)
 
     with (train_out / "monitor.monitor.csv").open(encoding="utf-8") as file:
         episodes = list(csv.DictReader(row for row in file if not row.startswith("#")))
@@ -165,6 +178,9 @@ def main():
         return
 
     eval_out, eval_env, process = open_run(args.eval_run, "evaluation", args)
+    eval_started = time.monotonic()
+    eval_sampler = PythonProcessSampler(eval_out / "python_performance_samples.csv")
+    eval_sampler.start()
     try:
         loaded = PPO.load(str(model_path) + ".zip", env=eval_env, device="cpu")
         results = []
@@ -187,6 +203,11 @@ def main():
         print(f"Evaluation complete: {results}", flush=True)
     finally:
         close_run(eval_env, process)
+        eval_sampler.close()
+        aggregate(eval_out, json.loads((eval_out / "manifest.json").read_text(encoding="utf-8")),
+                  time.monotonic() - eval_started,
+                  complete=(eval_out / "evaluation.json").exists(),
+                  completion_reason="EvaluationEpisodesReached" if (eval_out / "evaluation.json").exists() else "Interrupted")
 
 
 if __name__ == "__main__":

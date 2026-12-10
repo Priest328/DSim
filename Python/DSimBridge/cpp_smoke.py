@@ -44,6 +44,7 @@ def main() -> None:
                "-game", "-nullrhi", "-unattended", "-nosplash", f"-DSimPairLimit={args.pair_limit}",
                f"-DSimEpisodeLimit={args.episodes}", f"-DSimRunId={args.run_id}",
                f"-DSimScenarioSeed={args.scenario_seed}",
+               f"-DSimGitSHA={subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}",
                f"-ExecCmds=slomo {args.time_scale}", f"-log=DSim_Cpp_{args.run_id:03d}.log"]
     if args.evaluation_table:
         command.extend(("-DSimEvaluationOnly", f"-DSimEvaluationTable={args.evaluation_table.resolve()}"))
