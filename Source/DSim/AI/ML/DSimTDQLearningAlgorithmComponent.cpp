@@ -408,9 +408,9 @@ EBotAction UDSimTDQLearningAlgorithmComponent::SelectActionEpsilonGreedy(
 		return EBotAction::None;
 	}
 
-	if (FMath::FRand() < Epsilon)
+	if (TrainingFRand() < Epsilon)
 	{
-		const int32 RandomIndex = FMath::RandRange(0, State.Actions.Num() - 1);
+		const int32 RandomIndex = TrainingRandRange(0, State.Actions.Num() - 1);
 		return State.Actions[RandomIndex].BotAction;
 	}
 

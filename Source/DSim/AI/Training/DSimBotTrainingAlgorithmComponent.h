@@ -80,6 +80,10 @@ public:
 	virtual FString GetAlgorithmName() const;
 	void SetEvaluationOnly(bool bEnabled) { bEvaluationOnly = bEnabled; }
 	bool IsEvaluationOnly() const { return bEvaluationOnly; }
+	void SetTrainingRandomSeed(int32 Seed) { TrainingRandomStream.Initialize(Seed); bSeededTrainingRng = true; }
+#if WITH_DEV_AUTOMATION_TESTS
+	float SampleTrainingRandomForAutomation() const { return TrainingFRand(); }
+#endif
 
 	UFUNCTION(BlueprintPure, Category = "Training Algorithm")
 	int32 GetCurrentEpisodeId() const { return CurrentEpisodeId; }
@@ -123,4 +127,8 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Training Algorithm")
 	TObjectPtr<UDSimBotTrainingAlgorithmConfig> AlgorithmConfig = nullptr;
 	bool bEvaluationOnly = false;
+	bool bSeededTrainingRng = false;
+	mutable FRandomStream TrainingRandomStream;
+	float TrainingFRand() const { return bSeededTrainingRng ? TrainingRandomStream.FRand() : FMath::FRand(); }
+	int32 TrainingRandRange(int32 Min, int32 Max) const { return bSeededTrainingRng ? TrainingRandomStream.RandRange(Min, Max) : FMath::RandRange(Min, Max); }
 };

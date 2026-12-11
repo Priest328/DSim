@@ -485,9 +485,9 @@ EBotAction UDSimDoubleQLearningAlgorithmComponent::SelectActionEpsilonGreedy(
 		return EBotAction::None;
 	}
 
-	if (FMath::FRand() < Epsilon)
+	if (TrainingFRand() < Epsilon)
 	{
-		const int32 RandomIndex = FMath::RandRange(0, StateA.Actions.Num() - 1);
+		const int32 RandomIndex = TrainingRandRange(0, StateA.Actions.Num() - 1);
 		return StateA.Actions[RandomIndex].BotAction;
 	}
 
@@ -570,7 +570,7 @@ void UDSimDoubleQLearningAlgorithmComponent::ApplyDoubleQUpdate(
 		return;
 	}
 
-	const bool bUpdateA = FMath::FRand() < UpdateFirstTableProbability;
+	const bool bUpdateA = TrainingFRand() < UpdateFirstTableProbability;
 
 	TArray<FDSimDoubleQStateData>& UpdateTable = bUpdateA ? QData.QTableA : QData.QTableB;
 	TArray<FDSimDoubleQStateData>& EvalTable = bUpdateA ? QData.QTableB : QData.QTableA;

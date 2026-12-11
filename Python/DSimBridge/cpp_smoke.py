@@ -30,6 +30,9 @@ def main() -> None:
     parser.add_argument("--config-sha256")
     parser.add_argument("--evaluation-table", type=Path)
     parser.add_argument("--all-pairs-rl", action="store_true")
+    parser.add_argument("--seeded-training-rng", action="store_true")
+    parser.add_argument("--parallel-seed-interleave", action="store_true")
+    parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
     if args.evaluation_table and (args.only_pair is None or args.save_training):
@@ -61,6 +64,12 @@ def main() -> None:
         command.append("-DSimPair0DoubleQ")
     if args.all_pairs_rl:
         command.append("-DSimAllPairsRL")
+    if args.seeded_training_rng:
+        command.append("-DSimSeedTrainingRng")
+    if args.parallel_seed_interleave:
+        command.append("-DSimParallelSeedInterleave")
+    if args.disable_performance_monitoring:
+        command.append("-DSimDisablePerformanceMonitoring")
     if args.exact_episode_limit:
         command.append("-DSimExactEpisodeLimit")
     if args.only_pair is not None:
@@ -86,6 +95,9 @@ def main() -> None:
         "save_training": args.save_training, "pair0_double_q": args.double_q,
         "only_pair": args.only_pair,
         "all_pairs_rl": args.all_pairs_rl,
+        "seeded_training_rng": args.seeded_training_rng,
+        "parallel_seed_interleave": args.parallel_seed_interleave,
+        "performance_monitoring": not args.disable_performance_monitoring,
         "exact_episode_limit": args.exact_episode_limit,
         "reward_schema_version": args.reward_version,
         "stable_cover": args.stable_cover,

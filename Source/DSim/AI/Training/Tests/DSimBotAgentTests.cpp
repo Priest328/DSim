@@ -1,9 +1,41 @@
 #include "DSim/AI/Training/Tests/DSimTestPolicyBackend.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
+#include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/ML/DSimReinforcementLearningComp.h"
 #include "GameFramework/Actor.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimParallelAgentIsolationTest, "DSim.Agent.ParallelIsolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDSimParallelAgentIsolationTest::RunTest(const FString&)
+{
+	AActor* OwnerA = NewObject<AActor>(GetTransientPackage());
+	AActor* OwnerB = NewObject<AActor>(GetTransientPackage());
+	auto* A = NewObject<UDSimReinforcementLearningComp>(OwnerA);
+	auto* B = NewObject<UDSimReinforcementLearningComp>(OwnerB);
+	TestNotEqual(TEXT("Distinct algorithm objects"), A, B);
+	TestNotEqual(TEXT("Distinct owners"), A->GetOwner(), B->GetOwner());
+	A->SetTrainingRandomSeed(12345);
+	B->SetTrainingRandomSeed(12345);
+	const float FirstA = A->SampleTrainingRandomForAutomation();
+	A->SampleTrainingRandomForAutomation();
+	const float FirstB = B->SampleTrainingRandomForAutomation();
+	TestEqual(TEXT("Interleaving does not alter another stream"), FirstA, FirstB);
+	A->SetTrainingRandomSeed(12345);
+	TestEqual(TEXT("Resetting seed replays sequence"), FirstA, A->SampleTrainingRandomForAutomation());
+	B->SetTrainingRandomSeed(54321);
+	TestNotEqual(TEXT("Different seed changes sequence"), FirstA, B->SampleTrainingRandomForAutomation());
+	A->StartEpisode(1);
+	B->StartEpisode(1);
+	A->RecordSelectedAction(EBotAction::TowardGoal);
+	A->RecordTrainingReward(0.25f);
+	TestEqual(TEXT("Other action count unchanged"), B->GetCurrentEpisodeSummary().TowardGoalCount, 0);
+	TestEqual(TEXT("Other reward unchanged"), B->GetCurrentEpisodeSummary().TotalReward, 0.0f);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimBotAgentLifecycleTest, "DSim.Agent.Lifecycle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

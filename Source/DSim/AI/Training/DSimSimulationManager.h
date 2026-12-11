@@ -277,6 +277,9 @@ private:
 	TSet<int32> ValidatedSummaryHeaders;
 	bool bUseScenarioSeed = false;
 	bool bScenarioSeedOverride = false;
+	bool bParallelSeedInterleave = false;
+	bool bSeedTrainingRng = false;
+	bool bPerformanceMonitoringEnabled = true;
 	int32 ScenarioSeedBase = 0;
 	float ScenarioJitter = 0.0f;
 	FString ScenarioDifficulty;

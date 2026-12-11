@@ -85,6 +85,7 @@ public:
 class FEpsilonGreedyPolicy final : public IRLActionPolicy
 {
 public:
+	FEpsilonGreedyPolicy(FRandomStream* InStream, const bool* InSeeded) : Stream(InStream), Seeded(InSeeded) {}
 	virtual EBotAction SelectAction(const TArray<FDSimBotActionData>& Actions, float InEpsilon) const override
 	{
 		if (Actions.Num() == 0)
@@ -92,9 +93,9 @@ public:
 			return EBotAction::None;
 		}
 
-		if (FMath::FRand() < InEpsilon)
+		if ((*Seeded ? Stream->FRand() : FMath::FRand()) < InEpsilon)
 		{
-			return static_cast<EBotAction>(FMath::RandRange(1, 3));
+			return static_cast<EBotAction>(*Seeded ? Stream->RandRange(1, 3) : FMath::RandRange(1, 3));
 		}
 
 		float MaxQ = -FLT_MAX;
@@ -111,6 +112,9 @@ public:
 
 		return Best;
 	}
+private:
+	FRandomStream* Stream;
+	const bool* Seeded;
 };
 
 class FRLJsonRepository final : public IRLDataRepository
@@ -257,7 +261,7 @@ void UDSimReinforcementLearningComp::InitializeAlgorithm(
 		                   ? TUniquePtr<IRLStateDiscretizer>(new FRLDiscretizer2D())
 		                   : TUniquePtr<IRLStateDiscretizer>(new FRLDiscretizer1D());
 
-	ActionPolicy = TUniquePtr<IRLActionPolicy>(new FEpsilonGreedyPolicy());
+	ActionPolicy = TUniquePtr<IRLActionPolicy>(new FEpsilonGreedyPolicy(&TrainingRandomStream, &bSeededTrainingRng));
 	DataRepository = TUniquePtr<IRLDataRepository>(new FRLJsonRepository());
 
 	if (!InContext.InitialTrainingFile.IsEmpty())
@@ -400,7 +404,7 @@ void UDSimReinforcementLearningComp::InitComponentData()
 		                   ? TUniquePtr<IRLStateDiscretizer>(new FRLDiscretizer2D())
 		                   : TUniquePtr<IRLStateDiscretizer>(new FRLDiscretizer1D());
 
-	ActionPolicy = TUniquePtr<IRLActionPolicy>(new FEpsilonGreedyPolicy());
+	ActionPolicy = TUniquePtr<IRLActionPolicy>(new FEpsilonGreedyPolicy(&TrainingRandomStream, &bSeededTrainingRng));
 	DataRepository = TUniquePtr<IRLDataRepository>(new FRLJsonRepository());
 
 	LoadRLDataFromFile();
@@ -577,7 +581,7 @@ EBotAction UDSimReinforcementLearningComp::RequestAction()
 	}
 	if (!ActionPolicy)
 	{
-		ActionPolicy = TUniquePtr<IRLActionPolicy>(new FEpsilonGreedyPolicy());
+		ActionPolicy = TUniquePtr<IRLActionPolicy>(new FEpsilonGreedyPolicy(&TrainingRandomStream, &bSeededTrainingRng));
 	}
 
 	const FDSimRLStateKey Key = StateDiscretizer->Discretize(

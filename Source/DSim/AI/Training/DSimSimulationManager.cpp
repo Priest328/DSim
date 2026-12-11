@@ -75,6 +75,9 @@ void ADSimSimulationManager::BeginPlay()
 	FString PolicyUrlOverride;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
+	bParallelSeedInterleave = FParse::Param(FCommandLine::Get(), TEXT("DSimParallelSeedInterleave"));
+	bSeedTrainingRng = FParse::Param(FCommandLine::Get(), TEXT("DSimSeedTrainingRng"));
+	bPerformanceMonitoringEnabled = !FParse::Param(FCommandLine::Get(), TEXT("DSimDisablePerformanceMonitoring"));
 	const bool bEvaluationOnly = FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly"));
 	FString EvaluationTable;
 	if (bEvaluationOnly && (!FParse::Value(FCommandLine::Get(), TEXT("DSimEvaluationTable="), EvaluationTable) ||
@@ -196,7 +199,7 @@ void ADSimSimulationManager::BeginPlay()
 void ADSimSimulationManager::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	if (ExperimentState == EDSimExperimentState::Running && FPlatformTime::Seconds() - LastPerformanceSampleAt >= 1.0)
+	if (bPerformanceMonitoringEnabled && ExperimentState == EDSimExperimentState::Running && FPlatformTime::Seconds() - LastPerformanceSampleAt >= 1.0)
 		SampleProcessPerformance();
 
 	if (bDrawDebugInfo)
@@ -273,7 +276,7 @@ void ADSimSimulationManager::StopExperiment()
 	}
 
 	ExperimentState = EDSimExperimentState::Finished;
-	SampleProcessPerformance();
+	if (bPerformanceMonitoringEnabled) SampleProcessPerformance();
 	WriteRunSummary();
 	bStoppingExperiment = false;
 }
@@ -310,7 +313,20 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	if (bUseScenarioSeed)
 	{
 		const int32 BaseSeed = bScenarioSeedOverride ? ScenarioSeedBase : PairConfigs[PairIndex].RandomSeed;
-		Runtime.EpisodeScenarioSeed = BaseSeed + (Runtime.CurrentEpisodeId - 1) * 7919 + PairIndex;
+		int32 SeedOrdinal = PairIndex;
+		int32 SeedStride = 1;
+		if (bParallelSeedInterleave)
+		{
+			SeedOrdinal = 0;
+			SeedStride = 0;
+			for (int32 Index = 0; Index < PairConfigs.Num(); ++Index)
+				if (PairConfigs[Index].bEnabled)
+				{
+					if (Index < PairIndex) ++SeedOrdinal;
+					++SeedStride;
+				}
+		}
+		Runtime.EpisodeScenarioSeed = BaseSeed + ((Runtime.CurrentEpisodeId - 1) * SeedStride + SeedOrdinal) * 7919;
 		Runtime.ScenarioStream.Initialize(Runtime.EpisodeScenarioSeed);
 		UE_LOG(LogTemp, Display, TEXT("[ScenarioSeed] run=%d pair=%d episode=%d seed=%d"),
 			RunId, PairIndex, Runtime.CurrentEpisodeId, Runtime.EpisodeScenarioSeed);
@@ -903,6 +919,11 @@ void ADSimSimulationManager::ConfigureAlgorithmForPair(int32 PairIndex)
 	Context.OutputTrainingFile = BuildTrainingDataFileName(Config, 0);
 
 	Runtime.ActiveAlgorithm->InitializeAlgorithm(Context, Config.AlgorithmConfig);
+	if (bSeedTrainingRng)
+	{
+		const int32 BaseSeed = bScenarioSeedOverride ? ScenarioSeedBase : Config.RandomSeed;
+		Runtime.ActiveAlgorithm->SetTrainingRandomSeed(BaseSeed ^ (0x4D595DF4 + PairIndex * 131));
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")) &&
 		!Runtime.ActiveAlgorithm->LoadTrainingData(Context.InitialTrainingFile))
 	{
