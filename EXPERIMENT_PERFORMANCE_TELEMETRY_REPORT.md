@@ -10,7 +10,7 @@ The manager writes `performance_samples.csv` about once per real second. `Proces
 
 ## Example files
 
-Run_752, pair 1, episode 1 begins with the old CSV columns and then:
+Run_748, pair 1, episode 1 begins with the old CSV columns and then:
 
 ```csv
 EpisodeWallSeconds,ExecutedActions,ActionsPerSecond,EpisodeSeed,ErrorCount,SaveSucceeded
@@ -59,4 +59,4 @@ uv run --python 3.12 --no-project --with-requirements Python/DSimBridge/requirem
 
 For graphs, load `performance_samples.csv` and plot `ElapsedWallSeconds` against `ProcessCpuPercent`, `ProcessRamMB`, `TotalCompletedEpisodes` and `TotalExecutedActions`. For PPO, plot `python_performance_samples.csv` separately; do not sum CPU percentages across processes as an arena metric. Plot per-episode `EpisodeWallSeconds`, `ActionsPerSecond` and outcome from each pair's `episode_summary.csv`. Use `run_summary.json` for throughput comparisons and annotate the pair count and Git/map hashes. For example, `uv run --python 3.12 --no-project --with pandas --with matplotlib -- python -c "import pandas as pd, matplotlib.pyplot as plt; d=pd.read_csv('Saved/Experiments/Run_752/performance_samples.csv'); d.plot(x='ElapsedWallSeconds',y=['ProcessCpuPercent','ProcessRamMB'],subplots=True); plt.show()"`.
 
-Code commits: `f3e0068` (UE per-episode and process telemetry), `91c895a` (Python aggregation and tests). No map asset, RL algorithm mathematics, reward schema or StateTree was changed. No merge or push was performed.
+Code commits: `f3e0068` (UE per-episode and process telemetry), `91c895a` (Python aggregation and tests), `19e6b5a` (this validation report). This report describes the Automatic Performance Telemetry stage; the later opt-in RNG and parallel benchmark changes are documented separately. No map asset, RL algorithm mathematics, reward schema or StateTree was changed in this stage. No merge or push was performed.
