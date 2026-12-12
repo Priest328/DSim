@@ -43,6 +43,27 @@ class PerformanceReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate episode identity"):
             aggregate(self.root, self.manifest, 4, complete=True, completion_reason="Finished")
 
+    def test_mixed_run_and_nonfinite_episode_metric_rejected(self):
+        source = self.root / "Arena_00" / "episode_summary.csv"
+        original = source.read_text(encoding="utf-8")
+        source.write_text(original.replace("9,0,1,", "10,0,1,"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Mixed RunIds"):
+            aggregate(self.root, self.manifest, 4, complete=True, completion_reason="Finished")
+        source.write_text(original.replace("9,0,1,3,", "9,0,1,nan,"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Non-finite episode metric"):
+            aggregate(self.root, self.manifest, 4, complete=True, completion_reason="Finished")
+
+    def test_nonfinite_process_sample_rejected(self):
+        (self.root / "performance_samples.csv").write_text(
+            "ProcessCpuPercent,ProcessRamMB\nnan,100\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Non-finite process sample"):
+            aggregate(self.root, self.manifest, 4, complete=True, completion_reason="Finished")
+
+    def test_action_override_cannot_understate_completed_actions(self):
+        with self.assertRaisesRegex(ValueError, "below completed episode count"):
+            aggregate(self.root, self.manifest, 4, complete=False, completion_reason="Interrupted",
+                      executed_actions_override=11)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -40,6 +40,31 @@ bool FDSimParallelAgentIsolationTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimBotAgentLifecycleTest, "DSim.Agent.Lifecycle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimObservationSchemaTest, "DSim.Agent.ObservationSchemas",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDSimObservationSchemaTest::RunTest(const FString&)
+{
+	AActor* Owner = NewObject<AActor>(GetTransientPackage());
+	auto* Agent = NewObject<UDSimBotAgentComponent>(Owner);
+	Agent->SetObservationVersion(1);
+	const FDSimObservation V1 = Agent->Observe();
+	TestEqual(TEXT("V1 schema"), V1.SchemaVersion, 1);
+	TestEqual(TEXT("V1 feature count"), V1.Values.Num(), 7);
+	TestEqual(TEXT("V1 name count"), V1.FeatureNames.Num(), 7);
+	Agent->SetObservationVersion(2);
+	const FDSimObservation V2 = Agent->Observe();
+	TestEqual(TEXT("V2 schema"), V2.SchemaVersion, 2);
+	TestEqual(TEXT("V2 feature count"), V2.Values.Num(), 13);
+	TestEqual(TEXT("V2 name count"), V2.FeatureNames.Num(), 13);
+	for (float Value : V2.Values) TestTrue(TEXT("Finite reset observation"), FMath::IsFinite(Value));
+	Agent->SetRewardSchemaVersion(1);
+	TestFalse(TEXT("V1 reward selection"), Agent->UsesRewardSchemaV2());
+	Agent->SetRewardSchemaVersion(2);
+	TestTrue(TEXT("V2 reward selection"), Agent->UsesRewardSchemaV2());
+	return true;
+}
+
 bool FDSimBotAgentLifecycleTest::RunTest(const FString&)
 {
 	AActor* Owner = NewObject<AActor>(GetTransientPackage());
