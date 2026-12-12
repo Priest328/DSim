@@ -14,13 +14,13 @@ struct FPPOStateScores {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float TowardGoalScore;
+	float TowardGoalScore = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float TowardCoverScore;
+	float TowardCoverScore = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float RandomMoveScore;
+	float RandomMoveScore = 0.f;
 };
 
 USTRUCT(BlueprintType)
@@ -31,7 +31,7 @@ struct FDebugData {
 	float LastReward = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	EBotAction LastSelectedAction;
+	EBotAction LastSelectedAction = EBotAction::None;
 
 	// PPO Debug
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
