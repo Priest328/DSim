@@ -14,3 +14,14 @@ T12,Single Arena Smoke,Five episodes,5 of 5 complete,5 of 5 and 251 actions,PASS
 T13,Two Arena Smoke,Five episodes per arena,5 plus 5,5 plus 4 before timeout,FAIL,Saved/Experiments/Run_902
 T14,PPO Bridge Inference,Deterministic checkpoint inference,Successful transitions,Deferred pending geometry,SKIP,THESIS_FUNCTIONAL_VALIDATION_REPORT.md
 T15,C++ Coverage,Instrumented target modules,Measured coverage,Instrumentation unavailable,SKIP,THESIS_COVERAGE_SUMMARY.md
+T16,Navigation Geometry,Isolated world on populated map,All collision and recovery assertions pass,Success,PASS,Saved/Logs/ThesisAutomationIsolatedFix2.log
+T17,Debug Initialization,UE build and automation,No LogClass initialization errors,None found,PASS,Saved/Logs/ThesisAutomationFinal20261212.log
+T18,Runtime Visibility,ECC_Visibility line trace through cover,Blocking mesh hit with positions,Blocking cover Mesh hit,PASS,Saved/Logs/ThesisRuntimeCoverGeometry2.log
+T19,Runtime NavMesh,Bot to cover projected full path,Every bot has reachable cover,8 of 8,PASS,Saved/Logs/ThesisRuntimeCoverGeometry2.log
+T20,Single Arena New Smoke,Run 910 five episodes,5 of 5 and run summary,5 of 5 115 actions,PASS,Saved/Experiments/Run_910
+T21,Two Arena New Smoke,Run 911 five per arena,5 plus 5 and run summary,5 plus 5 767 actions,PASS,Saved/Experiments/Run_911
+T22,PPO Inference,Run 912 deterministic checkpoint evaluation,No learn and one completed episode,1 episode 5 executed actions,PASS,Saved/Experiments/Run_912
+T23,Observation Schemas,Automation v1 and v2,7 and 13 finite values,Success,PASS,Saved/Logs/ThesisAutomationFinal20261212.log
+T24,Python Regression,Full updated suite,All pass,16 of 16,PASS,Saved/validation_coverage_new.json
+T25,Cover Reward Once,Real event-level automation,Single award,Not measured,SKIP,THESIS_FUNCTIONAL_VALIDATION_REPORT.md
+T26,Q Value Updates,Four backend automation,Independent updates,Not measured,SKIP,THESIS_FUNCTIONAL_VALIDATION_REPORT.md

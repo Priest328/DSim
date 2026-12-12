@@ -1,11 +1,17 @@
-﻿RequirementId,Requirement,TestIds,Status
-FR-EPISODE,Episode lifecycle and reset,T02,PASS
-FR-PARALLEL,Agent and RNG isolation,T03,PASS
-FR-BRIDGE,Stale reply rejection,T04,PASS
-FR-COVER,Cover asset and action,T09;T10;T11,PARTIAL
-FR-DRONE,Navigation collision and recovery,T05;T06,FAIL
-FR-DATA,Separate episode telemetry and Q JSON,T12;T13,PARTIAL
-FR-PPO,PPO deterministic inference,T14,SKIP
-NFR-BUILD,UE 5.8 compatibility,T01,PASS
-NFR-QUALITY,Python regression and coverage,T07;T15,PARTIAL
-NFR-PARALLEL,Two arenas complete equal budget,T13,FAIL
+﻿"RequirementId","Definition","MappedTestIds","Status"
+"FR-01","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"FR-02","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"FR-03","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"FR-04","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"FR-05","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"FR-06","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"FR-07","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"FR-08","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"FR-09","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"NFR-01","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"NFR-02","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"NFR-03","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"NFR-04","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"NFR-05","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"NFR-06","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+"NFR-07","Authoritative wording unavailable in integrated repository","","UNMAPPED"
