@@ -1,0 +1,16 @@
+﻿TestId,Component,Condition,Expected,Actual,Status,Evidence
+T01,UE Build,DSimEditor Win64 Development,Build succeeds,Build succeeded in 67.08 seconds,PASS,Build.bat output
+T02,Agent Lifecycle,Automation on Entry map,Success,Success,PASS,Saved/Logs/ThesisAutomationEntry.log
+T03,Parallel Isolation,Automation on Entry map,Success,Success,PASS,Saved/Logs/ThesisAutomationEntry.log
+T04,Bridge Stale Reply,Automation on Entry map,Success,Success,PASS,Saved/Logs/ThesisAutomationEntry.log
+T05,Drone Navigation Geometry,Automation on Entry map,Success,Success,PASS,Saved/Logs/ThesisAutomationEntry.log
+T06,Drone Navigation Geometry,Automation on integrated map,Success,Recovery assertions failed,FAIL,Saved/Logs/IntegrationAutomation.log
+T07,Python Regression,Full unittest suite,All pass,13 of 13 pass,PASS,Saved/validation_coverage.json
+T08,Map Actor Inventory,Integrated L_TestMap loads,Cover and arenas present,243 actors including 184 cover actors,PASS,Saved/scene_audit.json
+T09,Cover Component,Mesh and collision properties,Mesh loaded and Visibility Block,184 of 184 components match,PASS,Saved/thesis_geometry_probe.json
+T10,Physical Visibility,Controlled line trace,Blocking hit evidence,Editor commandlet returned None,SKIP,Saved/thesis_visibility_traces.json
+T11,NavMesh Path,Cover reachable from spawn,Valid full path,Not measured,SKIP,MANUAL_EDITOR_VALIDATION.md
+T12,Single Arena Smoke,Five episodes,5 of 5 complete,5 of 5 and 251 actions,PASS,Saved/Experiments/Run_901
+T13,Two Arena Smoke,Five episodes per arena,5 plus 5,5 plus 4 before timeout,FAIL,Saved/Experiments/Run_902
+T14,PPO Bridge Inference,Deterministic checkpoint inference,Successful transitions,Deferred pending geometry,SKIP,THESIS_FUNCTIONAL_VALIDATION_REPORT.md
+T15,C++ Coverage,Instrumented target modules,Measured coverage,Instrumentation unavailable,SKIP,THESIS_COVERAGE_SUMMARY.md
