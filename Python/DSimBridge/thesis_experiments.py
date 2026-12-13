@@ -41,6 +41,12 @@ def main() -> None:
         parser.error("Runner requires Reward v2, Observation v2 and stable cover on pair 0")
     if not config.get("seeded_training_rng") or not config.get("parallel_seed_interleave"):
         parser.error("Final experiments require independent training RNG and interleaved scenario seeds")
+    if config.get("algorithm_pair_indices") != {**PAIR, "ppo": 0} or config.get("tabular_settings") != {
+        "learning_rate": 0.3, "discount_factor": 0.95, "epsilon_start": 0.2,
+        "epsilon_min": 0.05, "epsilon_decay": 0.99, "sections": 100, "lanes": 25,
+        "lane_half_width_cm": 8000, "state_representation": "TwoD"
+    }:
+        parser.error("Tabular settings differ from the audited map configuration")
     if config["episode_timeout_seconds"] != 65 or config["ppo_settings"] != {
         "policy": "MlpPolicy", "n_steps": 256, "batch_size": 64, "device": "cpu", "collector": "ExecutedActionPPO"
     }:
