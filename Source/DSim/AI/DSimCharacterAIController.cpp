@@ -73,7 +73,7 @@ void ADSimCharacterAIController::BeginPlay()
 		GameMode->BotsInTheLevel.Add(this);
 		GameMode->OnStopAllCharacters.AddDynamic(this, &ADSimCharacterAIController::OnDeath);
 		GameMode->OnNeedToDrawDebugSpheres.AddDynamic(
-			this, &ADSimCharacterAIController::ADSimCharacterAIController::DrawLocations);
+			this, &ADSimCharacterAIController::DrawLocations);
 	}
 
 	GetWorldTimerManager().SetTimer(LocationUpdateTimer, [this]()

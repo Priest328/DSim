@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "Saved" / "Experiments"
 DEFAULT_CONFIG = Path(__file__).with_name("configs") / "thesis_final_v1.json"
-PAIR = {"episodic_q": 0, "td_q": 1, "sarsa": 2, "double_q": 3}
+PAIR = {"episodic_q": 0, "td_q": 1, "sarsa": 2, "double_q": 0}
 
 
 def main() -> None:
@@ -104,6 +104,8 @@ def main() -> None:
                        "--timeout", str(max(240, args.episodes * 90))]
             if args.mode == "train":
                 command.append("--exact-episode-limit")
+            if args.algorithm == "double_q":
+                command.append("--double-q")
         subprocess.run(command, cwd=ROOT, check=True)
     elif args.mode == "evaluate":
         if args.algorithm == "ppo":
@@ -123,9 +125,12 @@ def main() -> None:
                        "--only-pair", str(pair), "--difficulty", args.scenario,
                        "--difficulty-pairs", str(pair), "--scenario-seed", str(args.seed),
                        "--episodes", str(args.episodes), "--time-scale", str(args.time_scale),
-                       "--reward-version", "2", "--stable-cover", "--config-sha256", config_hash,
+                       "--reward-version", "2", "--stable-cover", "--seeded-training-rng",
+                       "--parallel-seed-interleave", "--exact-episode-limit", "--config-sha256", config_hash,
                        "--evaluation-table", str(args.q_table.resolve()),
                        "--timeout", str(max(240, args.episodes * 90))]
+            if args.algorithm == "double_q":
+                command.append("--double-q")
             subprocess.run(command, cwd=ROOT, check=True)
     else:
         rows = []

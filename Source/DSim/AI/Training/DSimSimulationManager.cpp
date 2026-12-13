@@ -136,8 +136,14 @@ void ADSimSimulationManager::BeginPlay()
 		}
 		if (PairIndex == 0 && FParse::Param(FCommandLine::Get(), TEXT("DSimPair0DoubleQ")))
 		{
+			UDSimDoubleQLearningAlgorithmConfig* Template = nullptr;
+			for (const FDSimExperimentPairConfig& Candidate : PairConfigs)
+				if (auto* Existing = Cast<UDSimDoubleQLearningAlgorithmConfig>(Candidate.AlgorithmConfig))
+				{ Template = Existing; break; }
 			PairConfigs[PairIndex].AlgorithmClass = UDSimDoubleQLearningAlgorithmComponent::StaticClass();
-			PairConfigs[PairIndex].AlgorithmConfig = NewObject<UDSimDoubleQLearningAlgorithmConfig>(this);
+			PairConfigs[PairIndex].AlgorithmConfig = Template
+				? DuplicateObject<UDSimDoubleQLearningAlgorithmConfig>(Template, this)
+				: NewObject<UDSimDoubleQLearningAlgorithmConfig>(this);
 		}
 		if (FParse::Param(FCommandLine::Get(), TEXT("DSimPythonPolicy")))
 		{
