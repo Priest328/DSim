@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "Saved" / "Experiments"
 DEFAULT_CONFIG = Path(__file__).with_name("configs") / "thesis_final_v1.json"
-PAIR = {"episodic_q": 0, "td_q": 1, "sarsa": 2, "double_q": 0}
+PAIR = {"episodic_q": 0, "td_q": 1, "sarsa": 2, "double_q": 3}
 
 
 def main() -> None:
@@ -39,7 +39,9 @@ def main() -> None:
         parser.error("Unsupported experiment config")
     if config["reward_schema_version"] != 2 or config["ppo_observation_version"] != 2 or config["stable_cover_pairs"] != [0]:
         parser.error("Runner requires Reward v2, Observation v2 and stable cover on pair 0")
-    if config["episode_timeout_seconds"] != 30 or config["ppo_settings"] != {
+    if not config.get("seeded_training_rng") or not config.get("parallel_seed_interleave"):
+        parser.error("Final experiments require independent training RNG and interleaved scenario seeds")
+    if config["episode_timeout_seconds"] != 65 or config["ppo_settings"] != {
         "policy": "MlpPolicy", "n_steps": 256, "batch_size": 64, "device": "cpu", "collector": "ExecutedActionPPO"
     }:
         parser.error("Runner does not implement the requested timeout or PPO settings")
@@ -98,12 +100,10 @@ def main() -> None:
                        "--difficulty-pairs", str(pair), "--scenario-seed", str(args.seed),
                        "--episodes", str(args.episodes), "--time-scale", str(args.time_scale),
                        "--reward-version", "2", "--save-training",
-                       "--stable-cover", "--config-sha256", config_hash,
+                       "--stable-cover", "--seeded-training-rng", "--parallel-seed-interleave", "--config-sha256", config_hash,
                        "--timeout", str(max(240, args.episodes * 90))]
             if args.mode == "train":
                 command.append("--exact-episode-limit")
-            if args.algorithm == "double_q":
-                command.append("--double-q")
         subprocess.run(command, cwd=ROOT, check=True)
     elif args.mode == "evaluate":
         if args.algorithm == "ppo":
@@ -126,8 +126,6 @@ def main() -> None:
                        "--reward-version", "2", "--stable-cover", "--config-sha256", config_hash,
                        "--evaluation-table", str(args.q_table.resolve()),
                        "--timeout", str(max(240, args.episodes * 90))]
-            if args.algorithm == "double_q":
-                command.append("--double-q")
             subprocess.run(command, cwd=ROOT, check=True)
     else:
         rows = []

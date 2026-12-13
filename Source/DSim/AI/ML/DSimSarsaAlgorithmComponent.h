@@ -111,6 +111,9 @@ class DSIM_API UDSimSarsaAlgorithmComponent : public UDSimBotTrainingAlgorithmCo
 {
 	GENERATED_BODY()
 
+
+friend class FDSimQUpdateTest;
+
 public:
 	UDSimSarsaAlgorithmComponent();
 

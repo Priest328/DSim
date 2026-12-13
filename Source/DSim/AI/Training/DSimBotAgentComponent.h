@@ -17,6 +17,7 @@ UCLASS(ClassGroup=(DSim), meta=(BlueprintSpawnableComponent))
 class DSIM_API UDSimBotAgentComponent : public UActorComponent
 {
 	GENERATED_BODY()
+friend class FDSimCoverRewardTest;
 public:
 	UDSimBotAgentComponent();
 	void BeginEpisode(const FDSimStepId& InitialId, UDSimBotTrainingAlgorithmComponent* InAlgorithm);

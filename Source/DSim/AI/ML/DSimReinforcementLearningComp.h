@@ -262,6 +262,9 @@ class DSIM_API UDSimReinforcementLearningComp : public UDSimBotTrainingAlgorithm
 {
 	GENERATED_BODY()
 
+
+friend class FDSimQUpdateTest;
+
 public:
 	UDSimReinforcementLearningComp();
 

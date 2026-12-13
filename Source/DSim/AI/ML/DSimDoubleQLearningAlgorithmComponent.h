@@ -116,6 +116,9 @@ class DSIM_API UDSimDoubleQLearningAlgorithmComponent : public UDSimBotTrainingA
 {
 	GENERATED_BODY()
 
+
+friend class FDSimQUpdateTest;
+
 public:
 	UDSimDoubleQLearningAlgorithmComponent();
 
