@@ -59,6 +59,17 @@ class ThesisRunnerTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.invoke(["preflight", "--algorithm", "sarsa"], existing=True)
 
+    def test_final_matrix_budget_and_run_isolation(self):
+        from thesis_training_batch import matrix
+        runs = matrix()
+        self.assertEqual(len({r['run_id'] for r in runs}), 14)
+        self.assertEqual(sum(r['episodes'] for r in runs), 3600)
+        self.assertEqual(sum(r['steps'] for r in runs), 20480)
+        self.assertFalse({r['run_id'] for r in runs} & set(range(930, 935)))
+        for algorithm in runner.PAIR:
+            self.assertEqual([r['seed'] for r in runs if r['algorithm'] == algorithm],
+                             [6100, 16100, 26100])
+
 
 if __name__ == "__main__":
     unittest.main()

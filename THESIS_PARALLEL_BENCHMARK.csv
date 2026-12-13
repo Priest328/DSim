@@ -1,0 +1,11 @@
+run_id,repeat,pairs,episodes_per_pair,total_episodes,seed_base,algorithm,time_scale,status,wall_seconds,actions_per_second,episodes_per_second,cpu_average,ram_peak
+1200,1,1,20,20,6100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1201,1,2,10,20,6100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1202,2,1,20,20,106100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1203,2,2,10,20,106100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1204,3,1,20,20,206100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1205,3,2,10,20,206100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1206,4,1,20,20,306100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1207,4,2,10,20,306100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1208,5,1,20,20,406100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
+1209,5,2,10,20,406100,episodic_q_all_pairs_override,1,PLANNED_NOT_EXECUTED,,,,,
