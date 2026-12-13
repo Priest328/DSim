@@ -35,13 +35,15 @@ def main() -> None:
     parser.add_argument("--time-scale", type=float)
     args = parser.parse_args()
     config = json.loads(args.config.read_text(encoding="utf-8"))
-    if config["config_version"] != "thesis_final_v1" or config["ue_version"] != "5.8":
+    version2 = config["config_version"] == "thesis_final_v2"
+    pair_map = {key: 0 for key in PAIR} if version2 else PAIR
+    if config["config_version"] not in ("thesis_final_v1", "thesis_final_v2") or config["ue_version"] != "5.8":
         parser.error("Unsupported experiment config")
     if config["reward_schema_version"] != 2 or config["ppo_observation_version"] != 2 or config["stable_cover_pairs"] != [0]:
         parser.error("Runner requires Reward v2, Observation v2 and stable cover on pair 0")
     if not config.get("seeded_training_rng") or not config.get("parallel_seed_interleave"):
         parser.error("Final experiments require independent training RNG and interleaved scenario seeds")
-    if config.get("algorithm_pair_indices") != {**PAIR, "ppo": 0} or config.get("tabular_settings") != {
+    if config.get("algorithm_pair_indices") != {**pair_map, "ppo": 0} or config.get("tabular_settings") != {
         "learning_rate": 0.3, "discount_factor": 0.95, "epsilon_start": 0.2,
         "epsilon_min": 0.05, "epsilon_decay": 0.99, "sections": 100, "lanes": 25,
         "lane_half_width_cm": 8000, "state_representation": "TwoD"
@@ -97,7 +99,7 @@ def main() -> None:
                        "--checkpoint-every", str(config["ppo_checkpoint_interval_valid_steps"])]
             command.extend(("--train-only",) if args.mode == "train" else ("--eval-run", str(args.eval_run_id)))
         else:
-            pair = PAIR[args.algorithm]
+            pair = pair_map[args.algorithm]
             if args.pairs != 1:
                 parser.error("Algorithm-specific runs use one pair; use cpp_smoke --all-pairs-rl for throughput")
             command = [sys.executable, str(Path(__file__).with_name("cpp_smoke.py")),
@@ -110,7 +112,9 @@ def main() -> None:
                        "--timeout", str(max(240, args.episodes * 90))]
             if args.mode == "train":
                 command.append("--exact-episode-limit")
-            if args.algorithm == "double_q":
+            if version2:
+                command.extend(("--algorithm-source", str(list(PAIR).index(args.algorithm))))
+            elif args.algorithm == "double_q":
                 command.append("--double-q")
         subprocess.run(command, cwd=ROOT, check=True)
     elif args.mode == "evaluate":
@@ -125,7 +129,7 @@ def main() -> None:
         else:
             if not args.q_table or not args.q_table.is_file():
                 parser.error("Tabular evaluation requires an existing --q-table")
-            pair = PAIR[args.algorithm]
+            pair = pair_map[args.algorithm]
             command = [sys.executable, str(Path(__file__).with_name("cpp_smoke.py")),
                        "--run-id", str(args.run_id), "--pair-limit", str(pair + 1),
                        "--only-pair", str(pair), "--difficulty", args.scenario,
@@ -135,7 +139,9 @@ def main() -> None:
                        "--parallel-seed-interleave", "--exact-episode-limit", "--config-sha256", config_hash,
                        "--evaluation-table", str(args.q_table.resolve()),
                        "--timeout", str(max(240, args.episodes * 90))]
-            if args.algorithm == "double_q":
+            if version2:
+                command.extend(("--algorithm-source", str(list(PAIR).index(args.algorithm))))
+            elif args.algorithm == "double_q":
                 command.append("--double-q")
             subprocess.run(command, cwd=ROOT, check=True)
     else:

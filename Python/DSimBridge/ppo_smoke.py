@@ -15,6 +15,7 @@ import torch
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.callbacks import CheckpointCallback
+from stable_baselines3.common.logger import configure
 
 from gym_env import DSimGymEnv
 from valid_ppo import ExecutedActionPPO
@@ -135,6 +136,7 @@ def main():
         monitored = Monitor(train_env, str(train_out / "monitor"))
         model = ExecutedActionPPO("MlpPolicy", monitored, n_steps=args.n_steps, batch_size=64,
                     seed=args.train_seed, verbose=1, device="cpu")
+        model.set_logger(configure(str(train_out / "optimizer_metrics"), ["stdout", "csv"]))
         callback = (CheckpointCallback(save_freq=args.checkpoint_every, save_path=str(train_out),
                                        name_prefix="ppo_intermediate") if args.checkpoint_every > 0 else None)
         model.learn(total_timesteps=args.steps, callback=callback)

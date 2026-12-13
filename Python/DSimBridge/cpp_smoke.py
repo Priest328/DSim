@@ -24,6 +24,7 @@ def main() -> None:
     parser.add_argument("--time-scale", type=float, default=10.0)
     parser.add_argument("--save-training", action="store_true")
     parser.add_argument("--double-q", action="store_true")
+    parser.add_argument("--algorithm-source", type=int, choices=(0, 1, 2, 3))
     parser.add_argument("--only-pair", type=int)
     parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--stable-cover", action="store_true")
@@ -62,6 +63,8 @@ def main() -> None:
         command.append("-DSimSkipTrainingSave")
     if args.double_q:
         command.append("-DSimPair0DoubleQ")
+    if args.algorithm_source is not None:
+        command.append(f"-DSimPair0AlgorithmSource={args.algorithm_source}")
     if args.all_pairs_rl:
         command.append("-DSimAllPairsRL")
     if args.seeded_training_rng:
@@ -94,6 +97,7 @@ def main() -> None:
         "nav_audit": args.nav_audit, "pair_limit": args.pair_limit,
         "save_training": args.save_training, "pair0_double_q": args.double_q,
         "only_pair": args.only_pair,
+        "algorithm_source": args.algorithm_source,
         "all_pairs_rl": args.all_pairs_rl,
         "seeded_training_rng": args.seeded_training_rng,
         "parallel_seed_interleave": args.parallel_seed_interleave,

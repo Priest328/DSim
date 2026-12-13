@@ -46,6 +46,15 @@ class ThesisRunnerTests(unittest.TestCase):
             self.invoke(["preflight", "--algorithm", "td_q"],
                         lambda c: c.update(episode_timeout_seconds=30))
 
+    def test_v2_all_algorithms_use_pair_zero_with_mapped_config(self):
+        for index, algorithm in enumerate(runner.PAIR):
+            calls = self.invoke(["train", "--algorithm", algorithm], lambda c: c.update(
+                config_version="thesis_final_v2",
+                algorithm_pair_indices={key: 0 for key in (*runner.PAIR, "ppo")}))
+            command = calls[-1].args[0]
+            self.assertEqual(command[command.index("--only-pair") + 1], "0")
+            self.assertEqual(command[command.index("--algorithm-source") + 1], str(index))
+
     def test_existing_run_rejected(self):
         with self.assertRaises(SystemExit):
             self.invoke(["preflight", "--algorithm", "sarsa"], existing=True)

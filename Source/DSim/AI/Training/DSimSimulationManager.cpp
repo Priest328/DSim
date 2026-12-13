@@ -30,6 +30,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Dom/JsonObject.h"
+#include "JsonObjectConverter.h"
 #include "HAL/PlatformProcess.h"
 
 ADSimSimulationManager::ADSimSimulationManager()
@@ -126,6 +127,19 @@ void ADSimSimulationManager::BeginPlay()
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimRunId="), RunIdOverride) && RunIdOverride > 0)
 	{
 		RunId = RunIdOverride;
+	}
+	// Copy only the algorithm and its config; retain pair 0 geometry, actors and timeout.
+	int32 AlgorithmSource = INDEX_NONE;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimPair0AlgorithmSource="), AlgorithmSource))
+	{
+		if (!PairConfigs.IsValidIndex(AlgorithmSource) || !PairConfigs[AlgorithmSource].AlgorithmConfig ||
+			!PairConfigs[AlgorithmSource].AlgorithmClass)
+			UE_LOG(LogTemp, Fatal, TEXT("[AlgorithmOverride] Invalid source pair %d"), AlgorithmSource);
+		PairConfigs[0].AlgorithmClass = PairConfigs[AlgorithmSource].AlgorithmClass;
+		PairConfigs[0].AlgorithmConfig = DuplicateObject(PairConfigs[AlgorithmSource].AlgorithmConfig, this);
+		UE_LOG(LogTemp, Display, TEXT("[AlgorithmOverride] pair=0 source=%d class=%s config=%s timeout=%.3f"),
+			AlgorithmSource, *PairConfigs[0].AlgorithmClass->GetName(),
+			*PairConfigs[0].AlgorithmConfig->GetClass()->GetName(), PairConfigs[0].EpisodeTimeoutSeconds);
 	}
 	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
 	{
@@ -925,6 +939,15 @@ void ADSimSimulationManager::ConfigureAlgorithmForPair(int32 PairIndex)
 	Context.OutputTrainingFile = BuildTrainingDataFileName(Config, 0);
 
 	Runtime.ActiveAlgorithm->InitializeAlgorithm(Context, Config.AlgorithmConfig);
+	if (Config.AlgorithmConfig)
+	{
+		FString EffectiveConfig;
+		FJsonObjectConverter::UStructToJsonObjectString(Config.AlgorithmConfig->GetClass(),
+			Config.AlgorithmConfig, EffectiveConfig, 0, 0, 0, nullptr, false);
+		UE_LOG(LogTemp, Display, TEXT("[EffectiveTrainingConfig] pair=%d algorithm=%s timeout=%.3f initial_table=%s parameters=%s"),
+			PairIndex, *Runtime.ActiveAlgorithm->GetClass()->GetName(), Config.EpisodeTimeoutSeconds,
+			*Context.InitialTrainingFile, *EffectiveConfig);
+	}
 	if (bSeedTrainingRng)
 	{
 		const int32 BaseSeed = bScenarioSeedOverride ? ScenarioSeedBase : Config.RandomSeed;
