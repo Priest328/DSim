@@ -1,17 +1,17 @@
-﻿"RequirementId","Definition","MappedTestIds","Status"
-"FR-01","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"FR-02","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"FR-03","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"FR-04","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"FR-05","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"FR-06","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"FR-07","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"FR-08","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"FR-09","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"NFR-01","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"NFR-02","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"NFR-03","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"NFR-04","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"NFR-05","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"NFR-06","Authoritative wording unavailable in integrated repository","","UNMAPPED"
-"NFR-07","Authoritative wording unavailable in integrated repository","","UNMAPPED"
+RequirementId,Definition,VerificationCriterion,MappedTestIds,CurrentStatus,Assessment
+FR-01,Запуск серії з унікальним RunId та перевіркою конфігурації.,Нова серія створює власний каталог; повторне використання RunId блокується.,Runner.ExistingRunRejected;Run_921;Run_922,PASS,Повторний RunId відхиляється до запуску UE; нові каталоги перевірено.
+FR-02,"Повний цикл епізоду: ініціалізація, виконання, термінальна подія, reset.",Кожний епізод завершується визначеною причиною та не залишає активний стан попереднього.,"T02,T20,T21,T22",PASS,Життєвий цикл та повне завершення епізодів підтверджено.
+FR-03,Підключення табличних RL-алгоритмів і Python-політик через спільний контракт дій.,Для всіх підтримуваних backend визначені дії та коректне завершення.,"T20,T21,T22",PARTIAL,Табличний backend та PPO працюють; усі чотири табличні backends окремо не протестовані.
+FR-04,Версіонування спостережень і винагород; облік лише фактично виконаних дій.,Телеметрія містить версію схеми; невиконаний запит не зараховується як перехід.,"T23,T22",PARTIAL,Схеми Observation v1/v2 та PPO executed actions перевірено; reward values усіх гілок не протестовано.
+FR-05,Одночасне виконання просторово розділених арен та окремих життєвих циклів.,Дві активні пари завершують заданий бюджет без змішування епізодів.,ParallelIsolation;QUpdate.*;Run_922,PASS,Завершено 3+3; оновлення Q першого об’єкта не змінює другий у всіх чотирьох алгоритмах.
+FR-06,Збереження Q-таблиць/моделей та незалежне оцінювання без оновлення політики.,"Завантажена політика не змінюється в evaluation, її хеш до і після збігається.","T20,T21,T22",PARTIAL,"Q-файли створюються, PPO checkpoint завантажується; незмінність хешу політики при evaluation не перевірялась."
+FR-07,Експорт конфігурації та первинних результатів у машинозчитувані файли.,"Є manifest, episode CSV, журнали, відповідні артефакти політик.","T20,T21,T22",PASS,Manifest/CSV/JSON збережено для нових коротких запусків.
+FR-08,"Облік wall-clock часу, виконаних дій і завершень на рівні епізоду та Run.","Метрики агрегуються з однакового часового інтервалу, не сумою паралельних тривалостей.","T20,T21,T22",PASS,Загальні дії/час та епізоди агреговані з Run window; лічильники звірено із CSV.
+FR-09,"Діагностика помилок, контроль цілісності та дострокового завершення.","Відмова запису, дублікати й неповний Run мають однозначний статус у звіті.","T20,T21,T22,T24",PARTIAL,Помилок і дублікатів у поточних Runs немає; штучні file-write failure і early-stop обробку повністю не перевірено.
+NFR-01,Цілісність вибірки,"Унікальні (RunId, PairIndex, EpisodeId); без дублікатів завершень.","T20,T21,T22",PASS,"Ключі (RunId, PairIndex, EpisodeId) перевірені на унікальність."
+NFR-02,Відтворюваність,"Збережено Git SHA, хеш карти, seed і параметри; обмеження RNG описано.",SeededRng;FinalPreflightIntegrity;FrozenConfig,PASS,"Зафіксовано карту, Git SHA, параметри та seeds; незалежні FRandomStream перевірено для чотирьох алгоритмів. Фізика UE не є побітово детермінованою."
+NFR-03,Продуктивність,"Однаковий бюджет: wall-clock, дії/с і епізоди/с для 1 і 2 арен.","T20,T21",PARTIAL,"Метрики доступні, але бюджети різні (5 проти 10 епізодів), тому це не парний performance benchmark."
+NFR-04,Спостережуваність ресурсів,CPU/RAM для UE-процесу; зовнішній Python-процес вимірюється окремо.,"T20,T21,T22",PASS,UE CPU/RAM samples; PythonProcess окремо у PPO.
+NFR-05,Надійність,Помилки реєструються; неповний Run не має статусу успішного.,"T20,T21,T22",PARTIAL,Свіжі Runs завершені без помилок; failure-injection і повний early-stop test відсутні.
+NFR-06,Невтручання вимірювань,Накладні витрати моніторингу оцінено порівнянням on/off.,,NOT_MEASURED,У цьому ZIP немає достовірного парного telemetry on/off з однаковим work budget.
+NFR-07,Тестованість і супровід,UE/Python тести; виміряне покриття коду від 80 % (вимога методички).,UE 11/11;Python 20/20,NOT_MET,"Останнє вимірювання Python: statement 38.04% загалом, 27.54% production; C++ coverage не виміряно. Нові тести не є новим вимірюванням coverage; 80% не підтверджено."

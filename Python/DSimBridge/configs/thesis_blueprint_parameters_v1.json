@@ -1,0 +1,98 @@
+[
+  {
+    "pair": 0,
+    "config_class": "DSimReinforcementLearningConfig",
+    "enabled": "True",
+    "arena_id": "0",
+    "output_name": "RL",
+    "episode_timeout_seconds": "65.0",
+    "random_seed": "25",
+    "state_representation_mode": "<DSimStateRepresentationMode.TWO_D: 1>",
+    "parameters": {
+      "learning_rate": "0.30000001192092896",
+      "discount_factor": "0.949999988079071",
+      "epsilon_start": "0.20000000298023224",
+      "epsilon_min": "0.05000000074505806",
+      "epsilon_decay": "0.9900000095367432",
+      "num_sections": "100",
+      "num_lanes": "25",
+      "lane_half_width": "8000.0",
+      "goal_reached_terminal_reward": "1.0",
+      "bot_killed_terminal_reward": "-1.0",
+      "drone_crashed_terminal_reward": "0.4000000059604645",
+      "timeout_terminal_reward": "-0.20000000298023224"
+    }
+  },
+  {
+    "pair": 1,
+    "config_class": "DSimTDQLearningAlgorithmConfig",
+    "enabled": "True",
+    "arena_id": "1",
+    "output_name": "TD_Q_Learning",
+    "episode_timeout_seconds": "65.0",
+    "random_seed": "25",
+    "state_representation_mode": "<DSimStateRepresentationMode.TWO_D: 1>",
+    "parameters": {
+      "learning_rate": "0.30000001192092896",
+      "discount_factor": "0.949999988079071",
+      "epsilon_start": "0.20000000298023224",
+      "epsilon_min": "0.05000000074505806",
+      "epsilon_decay": "0.9900000095367432",
+      "horizontal_sections": "100",
+      "vertical_lanes": "25",
+      "lane_half_width": "8000.0",
+      "goal_reached_terminal_reward": "1.0",
+      "bot_killed_terminal_reward": "-1.0",
+      "drone_crashed_terminal_reward": "0.4000000059604645",
+      "timeout_terminal_reward": "-0.20000000298023224"
+    }
+  },
+  {
+    "pair": 2,
+    "config_class": "DSimSarsaAlgorithmConfig",
+    "enabled": "True",
+    "arena_id": "2",
+    "output_name": "SARSA",
+    "episode_timeout_seconds": "65.0",
+    "random_seed": "25",
+    "state_representation_mode": "<DSimStateRepresentationMode.TWO_D: 1>",
+    "parameters": {
+      "learning_rate": "0.30000001192092896",
+      "discount_factor": "0.949999988079071",
+      "epsilon_start": "0.20000000298023224",
+      "epsilon_min": "0.05000000074505806",
+      "epsilon_decay": "0.9900000095367432",
+      "horizontal_sections": "100",
+      "vertical_lanes": "25",
+      "lane_half_width": "8000.0",
+      "goal_reached_terminal_reward": "1.0",
+      "bot_killed_terminal_reward": "-1.0",
+      "drone_crashed_terminal_reward": "0.4000000059604645",
+      "timeout_terminal_reward": "-0.20000000298023224"
+    }
+  },
+  {
+    "pair": 3,
+    "config_class": "DSimDoubleQLearningAlgorithmConfig",
+    "enabled": "False",
+    "arena_id": "3",
+    "output_name": "Double Q-Learning",
+    "episode_timeout_seconds": "65.0",
+    "random_seed": "25",
+    "state_representation_mode": "<DSimStateRepresentationMode.TWO_D: 1>",
+    "parameters": {
+      "learning_rate": "0.30000001192092896",
+      "discount_factor": "0.949999988079071",
+      "epsilon_start": "0.20000000298023224",
+      "epsilon_min": "0.05000000074505806",
+      "epsilon_decay": "0.9900000095367432",
+      "horizontal_sections": "100",
+      "vertical_lanes": "25",
+      "lane_half_width": "8000.0",
+      "goal_reached_terminal_reward": "1.0",
+      "bot_killed_terminal_reward": "-1.0",
+      "drone_crashed_terminal_reward": "0.4000000059604645",
+      "timeout_terminal_reward": "-0.20000000298023224"
+    }
+  }
+]
