@@ -282,6 +282,7 @@ private:
 	bool bPerformanceMonitoringEnabled = true;
 	bool bMemoryAudit = false;
 	bool bMemoryLimitStopped = false;
+	bool bMemoryWarningIssued = false;
 	float MemoryHeadroomGB = 0;
 	float ProcessCommitLimitGB = 0;
 	int32 ScenarioSeedBase = 0;

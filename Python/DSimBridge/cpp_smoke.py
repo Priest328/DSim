@@ -3,6 +3,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import subprocess
 import time
 from pathlib import Path
@@ -40,6 +41,10 @@ def main() -> None:
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    if any(not math.isfinite(v) or v < 0 for v in (args.memory_headroom_gb, args.process_commit_limit_gb)):
+        parser.error("Memory limits must be finite and nonnegative")
+    if args.disable_performance_monitoring and (args.memory_headroom_gb or args.process_commit_limit_gb):
+        parser.error("Memory guard requires performance monitoring")
     if args.evaluation_table and (args.only_pair is None or args.save_training):
         parser.error("Frozen evaluation requires --only-pair and disables Q saving")
     table_hash = hashlib.sha256(args.evaluation_table.read_bytes()).hexdigest() if args.evaluation_table else None
@@ -135,12 +140,32 @@ def main() -> None:
                 with path.open(encoding="utf-8") as file:
                     finished += len(list(csv.DictReader(file))) >= args.episodes
             if finished >= expected_pairs:
-                break
+                summary_path = out / 'run_summary.json'
+                if summary_path.exists():
+                    summary = json.loads(summary_path.read_text())
+                    if not summary.get('Complete'):
+                        raise RuntimeError(f"Incomplete run: {summary.get('Status')}")
+                    break
             if process.poll() is not None:
                 raise RuntimeError(f"Unreal exited early: {process.returncode}")
             time.sleep(1)
         else:
             raise TimeoutError(f"C++ smoke produced {finished}/{expected_pairs} pair summaries")
+    except Exception as error:
+        log_path = ROOT / "Saved/Logs" / f"DSim_Cpp_{args.run_id:03d}.log"
+        tail = ""
+        if log_path.exists():
+            with log_path.open('rb') as file:
+                file.seek(max(0, log_path.stat().st_size - 262144))
+                tail = file.read().decode('utf-8', errors='replace')
+        status = 'FAILED_OOM' if 'Ran out of memory' in tail else 'FAILED'
+        summary_path = out / 'run_summary.json'
+        if summary_path.exists():
+            status = json.loads(summary_path.read_text()).get('Status', status)
+        (out / 'failure_status.json').write_text(json.dumps({
+            'status': status, 'complete': False, 'error': repr(error),
+            'wall_seconds': time.monotonic() - started}, indent=2), encoding='utf-8')
+        raise
     finally:
         process.terminate()
         try:
@@ -161,9 +186,9 @@ def main() -> None:
         "evaluation_table_sha256_after": hashlib.sha256(args.evaluation_table.read_bytes()).hexdigest() if args.evaluation_table else None}, indent=2), encoding="utf-8")
     if args.evaluation_table and hashlib.sha256(args.evaluation_table.read_bytes()).hexdigest() != table_hash:
         raise RuntimeError("Evaluation modified the input Q table")
-    text = log.read_text(encoding="utf-8", errors="replace")
     if args.difficulty:
-        actual = [line for line in text.splitlines() if "[ScenarioDifficulty] run=" in line]
+        with log.open(encoding="utf-8", errors="replace") as file:
+            actual = [line.strip() for line in file if "[ScenarioDifficulty] run=" in line]
         targets = {int(value) for value in args.difficulty_pairs.split(",")}
         if {int(line.split("pair=")[1].split()[0]) for line in actual} != targets:
             raise RuntimeError(f"Difficulty applied to unexpected pairs: {actual}")

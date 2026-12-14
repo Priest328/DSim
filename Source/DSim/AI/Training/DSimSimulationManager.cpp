@@ -1497,6 +1497,13 @@ void ADSimSimulationManager::SampleProcessPerformance()
 	}
 	LastPerformanceSampleAt = Now;
 	PerformanceSamplingWallSeconds += FPlatformTime::Seconds() - SamplingStartedAt;
+	if (!bMemoryWarningIssued &&
+		((MemoryHeadroomGB > 0 && Memory.AvailableVirtual / 1073741824.0 < MemoryHeadroomGB * 1.5) ||
+		 (ProcessCommitLimitGB > 0 && Memory.UsedVirtual / 1073741824.0 > ProcessCommitLimitGB * 0.8)))
+	{
+		bMemoryWarningIssued = true;
+		UE_LOG(LogTemp, Warning, TEXT("[MemoryGuard] WARNING privateMB=%.1f headroomMB=%.1f"), Memory.UsedVirtual / 1048576.0, Memory.AvailableVirtual / 1048576.0);
+	}
 	if (!bStoppingExperiment && !bMemoryLimitStopped &&
 		((MemoryHeadroomGB > 0 && Memory.AvailableVirtual / 1073741824.0 < MemoryHeadroomGB) ||
 		 (ProcessCommitLimitGB > 0 && Memory.UsedVirtual / 1073741824.0 > ProcessCommitLimitGB)))
