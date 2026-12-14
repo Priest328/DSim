@@ -34,6 +34,8 @@
 #include "HAL/PlatformProcess.h"
 #include "EngineUtils.h"
 #include "Trace/Trace.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/FeedbackContext.h"
 #include "UObject/UObjectIterator.h"
 #if WITH_EDITOR
 #include "OutputLogModule.h"
@@ -1441,6 +1443,10 @@ void ADSimSimulationManager::SampleProcessPerformance()
 		UE::Trace::FStatistics TraceStats;
 		UE::Trace::GetStatistics(TraceStats);
 		if (PerformanceSampleCount % 10 == 0)
+			UE_LOG(LogTemp, Display, TEXT("[MemoryNames] tableMB=%.3f entriesMB=%.3f names=%d backlog=%d"),
+				FName::GetNameTableMemorySize() / 1048576.0, FName::GetNameEntryMemorySize() / 1048576.0,
+				FName::GetNumAnsiNames() + FName::GetNumWideNames(), GLog->IsBacklogEnabled());
+		if (PerformanceSampleCount % 10 == 0)
 		{
 			TMap<FName, int32> Counts;
 			for (FThreadSafeObjectIterator It; It; ++It) ++Counts.FindOrAdd(It->GetClass()->GetFName());
@@ -1455,12 +1461,12 @@ void ADSimSimulationManager::SampleProcessPerformance()
 		for (const auto& Runtime : PairRuntimes) if (Runtime.bEpisodeRunning) CurrentEpisode = FMath::Max(CurrentEpisode, Runtime.CurrentEpisodeId);
 		const FString AuditPath = BuildRunDirectory() / TEXT("memory_samples.csv");
 		const bool bAppend = FPaths::FileExists(AuditPath);
-		FString Row = bAppend ? TEXT("") : TEXT("ElapsedWallSeconds,EpisodeId,CompletedEpisodes,WorkingSetMB,PrivateCommitMB,SystemCommitUsedMB,SystemCommitLimitMB,SystemPhysicalUsedMB,UObjects,Actors,TraceMemoryMB,TraceCacheMB,ScreenMessages\n");
+		FString Row = bAppend ? TEXT("") : TEXT("ElapsedWallSeconds,EpisodeId,CompletedEpisodes,WorkingSetMB,PrivateCommitMB,SystemCommitUsedMB,SystemCommitLimitMB,SystemPhysicalUsedMB,UObjects,Actors,TraceMemoryMB,TraceCacheMB,WarningHistoryCount\n");
 		Row += FString::Printf(TEXT("%.3f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%d\n"), Now - RunWallStartedAt, CurrentEpisode, Episodes,
 			RamMB, Memory.UsedVirtual / 1048576.0, (Memory.TotalVirtual - Memory.AvailableVirtual) / 1048576.0,
 			Memory.TotalVirtual / 1048576.0, (Memory.TotalPhysical - Memory.AvailablePhysical) / 1048576.0, ObjectCount, ActorCount,
 			TraceStats.MemoryUsed / 1048576.0, TraceStats.CacheAllocated / 1048576.0,
-			-1); // Screen message containers are not publicly exposed by UEngine.
+			GWarn ? GWarn->GetNumWarnings() : -1);
 		if (!FFileHelper::SaveStringToFile(Row, *AuditPath, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), bAppend ? FILEWRITE_Append : 0))
 			RecordPerformanceError(INDEX_NONE, TEXT("MemorySampleSave"), AuditPath);
 	}
