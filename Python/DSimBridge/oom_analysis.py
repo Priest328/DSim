@@ -28,6 +28,18 @@ def analyze(run):
         result['private_first_mb']=float(rows[0]['PrivateCommitMB']);result['private_last_mb']=float(rows[-1]['PrivateCommitMB'])
         result['uobjects_first_last']=[int(rows[0]['UObjects']),int(rows[-1]['UObjects'])]
         result['actors_first_last']=[int(rows[0]['Actors']),int(rows[-1]['Actors'])]
+        result['private_peak_mb']=max(float(r['PrivateCommitMB']) for r in rows)
+        result['system_commit_headroom_min_mb']=min(float(r['SystemCommitLimitMB'])-float(r['SystemCommitUsedMB']) for r in rows)
+        # Descriptive trend only: a short surviving run is not proof of no leak.
+        last_completed=max(int(r[epkey]) for r in rows)
+        tail=[r for r in rows if int(r[epkey]) >= max(0,last_completed-50)]
+        xs=[float(r['ElapsedWallSeconds'])/60 for r in tail]
+        ys=[float(r['PrivateCommitMB']) for r in tail]
+        mean_x=sum(xs)/len(xs);mean_y=sum(ys)/len(ys)
+        denominator=sum((x-mean_x)**2 for x in xs)
+        result['last_up_to_50_episodes_private_mb_per_minute']=sum((x-mean_x)*(y-mean_y) for x,y in zip(xs,ys))/denominator if denominator else None
+        result['last_completed_episode_count']=last_completed
+        result['run_summary']=json.loads((folder/'run_summary.json').read_text()) if (folder/'run_summary.json').exists() else None
     ax.set(xlabel='Completed episodes',ylabel='GiB',title=f'Run {run}: measured memory')
     ax.legend();ax.grid(alpha=.3);fig.tight_layout();fig.savefig(OUT/f'Run_{run}_memory.png');plt.close(fig)
     (OUT/f'Run_{run}_analysis.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
