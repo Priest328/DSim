@@ -1,0 +1,130 @@
+{
+  "config_version": "thesis_recovery_v1",
+  "status": "tabular_resume_verified",
+  "base_implementation_git_sha": "6efda6471ce55872a8fe80d2320a8abb7e13a3aa",
+  "map": "/Game/Maps/L_TestMap",
+  "map_sha256": "7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772",
+  "ue_version": "5.8",
+  "build_configuration": "DSimEditor Win64 Development",
+  "scenario": "Medium",
+  "time_scale": 1,
+  "episode_timeout_seconds": 65.0,
+  "episode_limit_policy": "PPO requested valid transitions + 20; tabular exact requested episodes",
+  "reward_schema_version": 2,
+  "ppo_observation_version": 2,
+  "stable_cover_pairs": [
+    0
+  ],
+  "tabular_state_representation": "TwoD",
+  "tabular_hyperparameters_source": "Python/DSimBridge/configs/thesis_blueprint_parameters_v1.json; four instanced configs in frozen map",
+  "tabular_rng": "Per-algorithm FRandomStream enabled with DSimSeedTrainingRng; legacy defaults unchanged",
+  "ppo_settings": {
+    "policy": "MlpPolicy",
+    "n_steps": 256,
+    "batch_size": 64,
+    "device": "cpu",
+    "collector": "ExecutedActionPPO"
+  },
+  "actions": [
+    "TowardGoal",
+    "TowardCover",
+    "RandomMove"
+  ],
+  "algorithms": [
+    "episodic_q",
+    "td_q",
+    "sarsa",
+    "double_q",
+    "ppo"
+  ],
+  "tabular_training_seeds": [
+    6100,
+    16100,
+    26100
+  ],
+  "ppo_training_seeds": [
+    6100,
+    16100
+  ],
+  "evaluation_seed_bases": [
+    9900,
+    19900
+  ],
+  "episode_seed_formula": "base + ((episode_id - 1) * active_pair_count + active_pair_ordinal) * 7919 (DSimParallelSeedInterleave enabled)",
+  "planned_budgets": {
+    "tabular_episodes_per_seed": 300,
+    "ppo_valid_transitions_per_seed": 10240,
+    "evaluation_episodes_per_policy": 50
+  },
+  "ppo_checkpoint_interval_valid_steps": 2048,
+  "output_directory": "Saved/Experiments",
+  "run_id_policy": "reject existing RunId; no automatic resume",
+  "historical_runs_excluded": [
+    12,
+    170,
+    946,
+    950,
+    951,
+    1000
+  ],
+  "seeded_training_rng": true,
+  "parallel_seed_interleave": true,
+  "training_rng_seed_formula": "base XOR (0x4D595DF4 + pair_index * 131)",
+  "algorithm_pair_indices": {
+    "episodic_q": 0,
+    "td_q": 0,
+    "sarsa": 0,
+    "double_q": 0,
+    "ppo": 0
+  },
+  "tabular_settings": {
+    "learning_rate": 0.3,
+    "discount_factor": 0.95,
+    "epsilon_start": 0.2,
+    "epsilon_min": 0.05,
+    "epsilon_decay": 0.99,
+    "sections": 100,
+    "lanes": 25,
+    "lane_half_width_cm": 8000,
+    "state_representation": "TwoD"
+  },
+  "observation_by_backend": {
+    "tabular": "TwoD discretized state; bridge observation v1 diagnostic",
+    "ppo": 2
+  },
+  "stable_cover_scope": "selected algorithm pair; PPO pair 0",
+  "simulation_time": "65 simulated seconds at slomo 1; wall time separately measured with monotonic clock",
+  "validation_runs": [
+    921,
+    922
+  ],
+  "validated_parallel_arena_count": 2,
+  "freeze_date": "2026-12-13",
+  "training_requires_separate_user_approval": false,
+  "authorization": "User approved sequential pilots then final training; stop on technical pilot failure",
+  "previous_config_sha256": "c7333081a7cce5f0dfcf0bf64293946eb1badc4d9f01f809644a620a552f0267",
+  "budget_revision": "Thesis v11: tabular 3 x 300 per algorithm; PPO 2 x 10240; holdout 50+50 per policy",
+  "algorithm_config_source_pairs": {
+    "episodic_q": 0,
+    "td_q": 1,
+    "sarsa": 2,
+    "double_q": 3
+  },
+  "pilot_budgets": {
+    "tabular_episodes": 5,
+    "ppo_valid_transitions": 512
+  },
+  "checkpoint_runtime_git_sha": "6efda6471ce55872a8fe80d2320a8abb7e13a3aa",
+  "previous_config_path": "Python\\DSimBridge\\configs\\thesis_final_v2.json",
+  "checkpoint_schema_version": 1,
+  "checkpoint_frequency_completed_episodes": 1,
+  "recovery_mode": "New immutable Run segment, monotonic logical episode IDs; replay incomplete episode",
+  "ppo_auto_start": false,
+  "ppo_resume_status": "NOT_VALIDATED",
+  "memory_headroom_gib": 4,
+  "process_private_commit_limit_gib": 10,
+  "cpu_percent_definition": "100 * process kernel+user CPU seconds / monotonic wall seconds / logical cores",
+  "raw_run_directory_policy": "Never overwrite; allocate new RunId from 1300",
+  "checkpoint_identity": "config_sha256:algorithm:training_seed",
+  "batch_entrypoint": "Python/DSimBridge/resumable_training.py"
+}
