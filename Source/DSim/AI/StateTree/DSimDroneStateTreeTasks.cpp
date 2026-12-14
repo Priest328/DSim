@@ -6,6 +6,9 @@
 #include "DSim/Character/Drone/Components/DSimDronePerceptionComponent.h"
 #include "DSim/Character/Drone/Components/DSimDroneTelemetryComponent.h"
 
+// Per-transition tracing is opt-in; normal task execution is not a warning.
+DEFINE_LOG_CATEGORY_STATIC(LogDSimAttackTrace, Log, All);
+
 // ------------------------------------------------------------
 // Base
 // ------------------------------------------------------------
@@ -320,7 +323,7 @@ EStateTreeRunStatus UDSimSTTask_AttackDiveTarget::EnterState(
 )
 {
 	ADSimDronePawn* Pawn = GetDronePawn();
-	UE_LOG(LogTemp, Warning, TEXT("AttackDiveTask ENTER"));
+	UE_LOG(LogDSimAttackTrace, Verbose, TEXT("AttackDiveTask ENTER"));
 
 	if (!IsValid(Pawn))
 	{
@@ -345,7 +348,7 @@ EStateTreeRunStatus UDSimSTTask_AttackDiveTarget::Tick(
 )
 {
 	ADSimDronePawn* Pawn = GetDronePawn();
-	UE_LOG(LogTemp, Warning, TEXT("AttackDiveTask TICK DeltaTime=%.4f"), DeltaTime);
+	UE_LOG(LogDSimAttackTrace, Verbose, TEXT("AttackDiveTask TICK DeltaTime=%.4f"), DeltaTime);
 
 	if (!IsValid(Pawn))
 	{
@@ -385,7 +388,7 @@ void UDSimSTTask_AttackDiveTarget::ExitState(
 	const FStateTreeTransitionResult& Transition
 )
 {
-	UE_LOG(LogTemp, Warning, TEXT("AttackDiveTask EXIT"));
+	UE_LOG(LogDSimAttackTrace, Verbose, TEXT("AttackDiveTask EXIT"));
 	// ADSimDronePawn* Pawn = GetDronePawn();
 	//
 	// if (IsValid(Pawn) && Pawn->IsAttackDiveActive())
