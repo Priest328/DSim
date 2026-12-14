@@ -13,7 +13,8 @@ def analyze(run):
     rows=list(csv.DictReader(path.open(encoding='utf-8-sig')))
     key='WorkingSetMB' if memory.exists() else 'ProcessRamMB'
     epkey='CompletedEpisodes' if memory.exists() else 'TotalCompletedEpisodes'
-    ends={int(r[epkey]):r for r in rows}
+    ends={}
+    for r in rows:ends.setdefault(int(r[epkey]),r) # first sample after completed count changes
     values=[float(r[key]) for r in ends.values()]
     result={'run':run,'samples':len(rows),'first_mb':float(rows[0][key]),'last_mb':float(rows[-1][key]),
       'peak_mb':max(float(r[key]) for r in rows),'episode_boundary_decreases':sum(b<a for a,b in zip(values,values[1:])),
@@ -30,6 +31,20 @@ def analyze(run):
     ax.set(xlabel='Completed episodes',ylabel='GiB',title=f'Run {run}: measured memory')
     ax.legend();ax.grid(alpha=.3);fig.tight_layout();fig.savefig(OUT/f'Run_{run}_memory.png');plt.close(fig)
     (OUT/f'Run_{run}_analysis.json').write_text(json.dumps(result,indent=2),encoding='utf-8')
+    joined=[]
+    for path in folder.rglob('episode_summary.csv'):
+        for ep in csv.DictReader(path.open(encoding='utf-8-sig')):
+            table=Path(ep['OutputTrainingFile'])
+            q=json.loads(table.read_text()) if table.is_file() else {}
+            sample=ends.get(int(ep['EpisodeId']),{})
+            joined.append({'EpisodeId':ep['EpisodeId'],'FinishReason':ep['FinishReason'],
+                'EpisodeWallSeconds':ep['EpisodeWallSeconds'],'FirstPostFinishSampleWallSeconds':sample.get('ElapsedWallSeconds',''),
+                'WorkingSetMB':sample.get(key,''),'PrivateCommitMB':sample.get('PrivateCommitMB',''),
+                'QStateRecords':len(q.get('allStates',q.get('qTable',[]))),
+                'UObjects':sample.get('UObjects',''),'Actors':sample.get('Actors','')})
+    if joined:
+        with (OUT/f'Run_{run}_episode_memory.csv').open('w',newline='',encoding='utf-8') as file:
+            writer=csv.DictWriter(file,fieldnames=list(joined[0]));writer.writeheader();writer.writerows(joined)
     print(json.dumps(result,indent=2))
 if __name__=='__main__':
     import sys

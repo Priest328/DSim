@@ -13,6 +13,7 @@ public class DSim : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
+			"TraceLog",
 			"CoreUObject",
 			"Engine",
 			"InputCore",
