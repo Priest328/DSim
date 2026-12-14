@@ -5,6 +5,8 @@
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/FileManager.h"
 #include "UObject/UnrealType.h"
@@ -24,6 +26,9 @@ bool UDSimBotTrainingAlgorithmComponent::SaveFullCheckpoint(const FString& Path,
 	auto State = MakeShared<FJsonObject>();
 	State->SetNumberField(TEXT("version"), 1);
 	State->SetStringField(TEXT("identity"), Identity);
+	int32 ScenarioSeed = 0;
+	FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioSeed="), ScenarioSeed);
+	State->SetNumberField(TEXT("training_seed_base"), ScenarioSeed);
 	State->SetStringField(TEXT("algorithm_class"), GetClass()->GetPathName());
 	State->SetNumberField(TEXT("last_completed_episode"), CurrentEpisodeId);
 	State->SetNumberField(TEXT("rng_initial_seed"), TrainingInitialSeed);
