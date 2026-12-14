@@ -32,6 +32,12 @@
 #include "Dom/JsonObject.h"
 #include "JsonObjectConverter.h"
 #include "HAL/PlatformProcess.h"
+#include "EngineUtils.h"
+#include "UObject/UObjectIterator.h"
+#if WITH_EDITOR
+#include "OutputLogModule.h"
+#include "Modules/ModuleManager.h"
+#endif
 
 ADSimSimulationManager::ADSimSimulationManager()
 {
@@ -41,6 +47,18 @@ ADSimSimulationManager::ADSimSimulationManager()
 void ADSimSimulationManager::BeginPlay()
 {
 	Super::BeginPlay();
+	bMemoryAudit = FParse::Param(FCommandLine::Get(), TEXT("DSimMemoryAudit"));
+	FParse::Value(FCommandLine::Get(), TEXT("DSimMemoryHeadroomGB="), MemoryHeadroomGB);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimProcessCommitLimitGB="), ProcessCommitLimitGB);
+#if WITH_EDITOR
+	if (bMemoryAudit || FParse::Param(FCommandLine::Get(), TEXT("DSimSuspendOutputLogHistory")))
+	{
+		auto* OutputLog = FModuleManager::GetModulePtr<FOutputLogModule>(TEXT("OutputLog"));
+		const bool bSuspend = FParse::Param(FCommandLine::Get(), TEXT("DSimSuspendOutputLogHistory"));
+		if (OutputLog && bSuspend) OutputLog->SuspendGlobalLog();
+		UE_LOG(LogTemp, Display, TEXT("[MemoryAudit] OutputLogLoaded=%d HistorySuspended=%d"), OutputLog != nullptr, OutputLog && bSuspend);
+	}
+#endif
 
 	// Optional command-line limits for isolated smoke runs; editor settings stay unchanged.
 	int32 PairLimit = 0;
@@ -1395,7 +1413,8 @@ void ADSimSimulationManager::SampleProcessPerformance()
 	if (Interval <= 0.0) return;
 	FPlatformTime::UpdateCPUTime(static_cast<float>(Interval));
 	const double CpuPercent = FPlatformTime::GetCPUTime().CPUTimePct;
-	const double RamMB = static_cast<double>(FPlatformMemory::GetStats().UsedPhysical) / 1048576.0;
+	const FPlatformMemoryStats Memory = FPlatformMemory::GetStats();
+	const double RamMB = static_cast<double>(Memory.UsedPhysical) / 1048576.0;
 	if (!FMath::IsFinite(CpuPercent) || !FMath::IsFinite(RamMB))
 	{
 		RecordPerformanceError(INDEX_NONE, TEXT("NonFiniteProcessSample"), TEXT("CPU or RAM"));
@@ -1413,6 +1432,21 @@ void ADSimSimulationManager::SampleProcessPerformance()
 	}
 	const FString Path = BuildRunDirectory() / TEXT("performance_samples.csv");
 	IFileManager::Get().MakeDirectory(*BuildRunDirectory(), true);
+	if (bMemoryAudit)
+	{
+		int32 ActorCount = 0, ObjectCount = 0, CurrentEpisode = 0;
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It) ++ActorCount;
+		for (FThreadSafeObjectIterator It; It; ++It) ++ObjectCount;
+		for (const auto& Runtime : PairRuntimes) if (Runtime.bEpisodeRunning) CurrentEpisode = FMath::Max(CurrentEpisode, Runtime.CurrentEpisodeId);
+		const FString AuditPath = BuildRunDirectory() / TEXT("memory_samples.csv");
+		const bool bAppend = FPaths::FileExists(AuditPath);
+		FString Row = bAppend ? TEXT("") : TEXT("ElapsedWallSeconds,EpisodeId,CompletedEpisodes,WorkingSetMB,PrivateCommitMB,SystemCommitUsedMB,SystemCommitLimitMB,SystemPhysicalUsedMB,UObjects,Actors\n");
+		Row += FString::Printf(TEXT("%.3f,%d,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d\n"), Now - RunWallStartedAt, CurrentEpisode, Episodes,
+			RamMB, Memory.UsedVirtual / 1048576.0, (Memory.TotalVirtual - Memory.AvailableVirtual) / 1048576.0,
+			Memory.TotalVirtual / 1048576.0, (Memory.TotalPhysical - Memory.AvailablePhysical) / 1048576.0, ObjectCount, ActorCount);
+		if (!FFileHelper::SaveStringToFile(Row, *AuditPath, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), bAppend ? FILEWRITE_Append : 0))
+			RecordPerformanceError(INDEX_NONE, TEXT("MemorySampleSave"), AuditPath);
+	}
 	const bool bExists = FPaths::FileExists(Path);
 	const FString Header = TEXT("ElapsedWallSeconds,ProcessCpuPercent,ProcessRamMB,ActiveArenaCount,TotalCompletedEpisodes,TotalExecutedActions\n");
 	if (bExists && PerformanceSampleCount == 0)
@@ -1440,6 +1474,15 @@ void ADSimSimulationManager::SampleProcessPerformance()
 	}
 	LastPerformanceSampleAt = Now;
 	PerformanceSamplingWallSeconds += FPlatformTime::Seconds() - SamplingStartedAt;
+	if (!bStoppingExperiment && !bMemoryLimitStopped &&
+		((MemoryHeadroomGB > 0 && Memory.AvailableVirtual / 1073741824.0 < MemoryHeadroomGB) ||
+		 (ProcessCommitLimitGB > 0 && Memory.UsedVirtual / 1073741824.0 > ProcessCommitLimitGB)))
+	{
+		bMemoryLimitStopped = true;
+		UE_LOG(LogTemp, Error, TEXT("[MemoryGuard] STOPPED_MEMORY_LIMIT privateMB=%.1f headroomMB=%.1f"), Memory.UsedVirtual / 1048576.0, Memory.AvailableVirtual / 1048576.0);
+		StopExperiment();
+		FPlatformMisc::RequestExit(false);
+	}
 }
 
 void ADSimSimulationManager::WriteRunSummary()
@@ -1492,7 +1535,8 @@ void ADSimSimulationManager::WriteRunSummary()
 	Json->SetNumberField(TEXT("BotKilledByDrone"), Kills);
 	Json->SetNumberField(TEXT("DroneCrashed"), Crashes);
 	Json->SetNumberField(TEXT("Timeout"), Timeouts);
-	Json->SetBoolField(TEXT("Complete"), bComplete);
+	Json->SetBoolField(TEXT("Complete"), bComplete && !bMemoryLimitStopped);
+	Json->SetStringField(TEXT("Status"), bMemoryLimitStopped ? TEXT("STOPPED_MEMORY_LIMIT") : (bComplete ? TEXT("COMPLETED") : TEXT("INCOMPLETE")));
 	FString Output;
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Output);
 	FJsonSerializer::Serialize(Json, Writer);

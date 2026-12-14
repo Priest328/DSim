@@ -8,6 +8,7 @@ public class DSim : ModuleRules
 	public DSim(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		if (Target.bBuildEditor) PrivateDependencyModuleNames.Add("OutputLog");
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{

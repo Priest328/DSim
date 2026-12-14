@@ -280,6 +280,10 @@ private:
 	bool bParallelSeedInterleave = false;
 	bool bSeedTrainingRng = false;
 	bool bPerformanceMonitoringEnabled = true;
+	bool bMemoryAudit = false;
+	bool bMemoryLimitStopped = false;
+	float MemoryHeadroomGB = 0;
+	float ProcessCommitLimitGB = 0;
 	int32 ScenarioSeedBase = 0;
 	float ScenarioJitter = 0.0f;
 	FString ScenarioDifficulty;

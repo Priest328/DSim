@@ -25,6 +25,10 @@ def main() -> None:
     parser.add_argument("--save-training", action="store_true")
     parser.add_argument("--double-q", action="store_true")
     parser.add_argument("--algorithm-source", type=int, choices=(0, 1, 2, 3))
+    parser.add_argument("--memory-audit", action="store_true")
+    parser.add_argument("--suspend-output-log-history", action="store_true")
+    parser.add_argument("--memory-headroom-gb", type=float, default=0)
+    parser.add_argument("--process-commit-limit-gb", type=float, default=0)
     parser.add_argument("--only-pair", type=int)
     parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--stable-cover", action="store_true")
@@ -65,6 +69,12 @@ def main() -> None:
         command.append("-DSimPair0DoubleQ")
     if args.algorithm_source is not None:
         command.append(f"-DSimPair0AlgorithmSource={args.algorithm_source}")
+    if args.memory_audit:
+        command.append("-DSimMemoryAudit")
+    if args.suspend_output_log_history:
+        command.append("-DSimSuspendOutputLogHistory")
+    command.extend((f"-DSimMemoryHeadroomGB={args.memory_headroom_gb}",
+                    f"-DSimProcessCommitLimitGB={args.process_commit_limit_gb}"))
     if args.all_pairs_rl:
         command.append("-DSimAllPairsRL")
     if args.seeded_training_rng:
@@ -98,6 +108,10 @@ def main() -> None:
         "save_training": args.save_training, "pair0_double_q": args.double_q,
         "only_pair": args.only_pair,
         "algorithm_source": args.algorithm_source,
+        "memory_audit": args.memory_audit,
+        "suspend_output_log_history": args.suspend_output_log_history,
+        "memory_headroom_gb": args.memory_headroom_gb,
+        "process_commit_limit_gb": args.process_commit_limit_gb,
         "all_pairs_rl": args.all_pairs_rl,
         "seeded_training_rng": args.seeded_training_rng,
         "parallel_seed_interleave": args.parallel_seed_interleave,
