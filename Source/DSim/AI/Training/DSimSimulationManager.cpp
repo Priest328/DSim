@@ -37,6 +37,19 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/UObjectIterator.h"
+#include <limits>
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+static double DSimProcessCpuSeconds()
+{
+	FILETIME Created, Exited, Kernel, User;
+	if (!::GetProcessTimes(::GetCurrentProcess(), &Created, &Exited, &Kernel, &User)) return -1.0;
+	ULARGE_INTEGER K, U;
+	K.LowPart = Kernel.dwLowDateTime; K.HighPart = Kernel.dwHighDateTime;
+	U.LowPart = User.dwLowDateTime; U.HighPart = User.dwHighDateTime;
+	return (K.QuadPart + U.QuadPart) * 1e-7;
+}
+#endif
 #if WITH_EDITOR
 #include "OutputLogModule.h"
 #include "Modules/ModuleManager.h"
@@ -256,6 +269,18 @@ void ADSimSimulationManager::StartExperiment()
 		return;
 	}
 
+	FParse::Value(FCommandLine::Get(), TEXT("DSimCheckpointIdentity="), FullCheckpointIdentity);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimResumeCheckpoint="), ResumeCheckpointPath);
+	if (!FullCheckpointIdentity.IsEmpty() || !ResumeCheckpointPath.IsEmpty())
+	{
+		int32 Enabled = 0;
+		for (const auto& Pair : PairConfigs) if (Pair.bEnabled) ++Enabled;
+		if (Enabled != 1 || FullCheckpointIdentity.IsEmpty() || !bSeedTrainingRng)
+		{
+			UE_LOG(LogTemp, Fatal, TEXT("[Checkpoint] Requires one pair, identity and seeded training RNG"));
+			return;
+		}
+	}
 	BuildRuntimes();
 	if (!bHasStartedExperiment) SaveInitialSnapshots();
 	bHasStartedExperiment = true;
@@ -263,6 +288,9 @@ void ADSimSimulationManager::StartExperiment()
 	ExperimentState = EDSimExperimentState::Running;
 	RunWallStartedAt = FPlatformTime::Seconds();
 	LastPerformanceSampleAt = RunWallStartedAt;
+#if PLATFORM_WINDOWS
+	LastProcessCpuSeconds = DSimProcessCpuSeconds();
+#endif
 	WrittenEpisodeKeys.Reset();
 	ValidatedSummaryHeaders.Reset();
 	PerformanceSampleCount = 0;
@@ -294,6 +322,19 @@ void ADSimSimulationManager::StartExperiment()
 		{
 			EnsureAlgorithmForPair(PairIndex);
 			ConfigureAlgorithmForPair(PairIndex);
+			if (!ResumeCheckpointPath.IsEmpty() && !PairRuntimes[PairIndex].ActiveAlgorithm->LoadFullCheckpoint(
+				ResumeCheckpointPath, FullCheckpointIdentity, ResumeEpisodeOffset))
+			{
+				UE_LOG(LogTemp, Fatal, TEXT("[Checkpoint] Restore rejected: %s"), *ResumeCheckpointPath);
+				return;
+			}
+			if (!ResumeCheckpointPath.IsEmpty())
+			{
+				if (!PairRuntimes[PairIndex].ActiveAlgorithm->SaveFullCheckpoint(
+					BuildPairDirectory(PairConfigs[PairIndex]) / TEXT("restored_checkpoint.json"), FullCheckpointIdentity))
+					UE_LOG(LogTemp, Fatal, TEXT("[Checkpoint] Cannot save restored-state verification"));
+				UE_LOG(LogTemp, Display, TEXT("[Checkpoint] Restored last_episode=%d; next=%d"), ResumeEpisodeOffset, ResumeEpisodeOffset + 1);
+			}
 		}
 		StartEpisodeForPair(PairIndex);
 	}
@@ -349,7 +390,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		return;
 	}
 
-	Runtime.CurrentEpisodeId = Runtime.CompletedEpisodes + 1;
+	Runtime.CurrentEpisodeId = ResumeEpisodeOffset + Runtime.CompletedEpisodes + 1;
 	Runtime.EpisodeScenarioSeed = PairConfigs[PairIndex].RandomSeed;
 	if (bUseScenarioSeed)
 	{
@@ -1059,6 +1100,17 @@ void ADSimSimulationManager::SavePairOutputs(int32 PairIndex, EDSimEpisodeFinish
 		RecordPerformanceError(PairIndex, TEXT("QTableSave"), TEXT("ActiveAlgorithm is null"));
 	}
 	AppendEpisodeSummary(PairIndex, FinishReason);
+	if (!FullCheckpointIdentity.IsEmpty() && IsValid(Runtime.ActiveAlgorithm) &&
+		FinishReason != EDSimEpisodeFinishReason::StoppedManually && FinishReason != EDSimEpisodeFinishReason::ExternalPolicyError &&
+		Runtime.bEpisodeSaveSucceeded && Runtime.EpisodeErrorCount == 0)
+	{
+		const FString Checkpoint = BuildPairDirectory(Config) / FString::Printf(TEXT("checkpoint_ep_%03d.json"), Runtime.CurrentEpisodeId);
+		if (!Runtime.ActiveAlgorithm->SaveFullCheckpoint(Checkpoint, FullCheckpointIdentity))
+		{
+			RecordPerformanceError(PairIndex, TEXT("CheckpointSave"), Checkpoint);
+			UE_LOG(LogTemp, Fatal, TEXT("[Checkpoint] Save failed; refusing further training"));
+		}
+	}
 
 	if (!Config.bSaveTrainingDataAfterEachEpisode)
 	{
@@ -1414,12 +1466,22 @@ void ADSimSimulationManager::SampleProcessPerformance()
 	const double SamplingStartedAt = Now;
 	const double Interval = Now - LastPerformanceSampleAt;
 	if (Interval <= 0.0) return;
+#if PLATFORM_WINDOWS
+	const double ProcessCpuSeconds = DSimProcessCpuSeconds();
+	const double CpuPercent = LastProcessCpuSeconds >= 0.0 && ProcessCpuSeconds >= LastProcessCpuSeconds
+		? 100.0 * (ProcessCpuSeconds - LastProcessCpuSeconds) / Interval / FPlatformMisc::NumberOfCoresIncludingHyperthreads()
+		: std::numeric_limits<double>::quiet_NaN();
+	LastProcessCpuSeconds = ProcessCpuSeconds;
+#else
 	FPlatformTime::UpdateCPUTime(static_cast<float>(Interval));
 	const double CpuPercent = FPlatformTime::GetCPUTime().CPUTimePct;
+#endif
 	const FPlatformMemoryStats Memory = FPlatformMemory::GetStats();
 	const double RamMB = static_cast<double>(Memory.UsedPhysical) / 1048576.0;
 	if (!FMath::IsFinite(CpuPercent) || !FMath::IsFinite(RamMB))
 	{
+		// A failed CPU sample must not spin and report the same stale sample every frame.
+		LastPerformanceSampleAt = Now;
 		RecordPerformanceError(INDEX_NONE, TEXT("NonFiniteProcessSample"), TEXT("CPU or RAM"));
 		return;
 	}

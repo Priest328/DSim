@@ -34,6 +34,8 @@ def main() -> None:
     parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--stable-cover", action="store_true")
     parser.add_argument("--config-sha256")
+    parser.add_argument("--checkpoint-identity")
+    parser.add_argument("--resume-checkpoint", type=Path)
     parser.add_argument("--evaluation-table", type=Path)
     parser.add_argument("--all-pairs-rl", action="store_true")
     parser.add_argument("--seeded-training-rng", action="store_true")
@@ -41,6 +43,10 @@ def main() -> None:
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    if args.resume_checkpoint and (not args.resume_checkpoint.is_file() or not args.checkpoint_identity):
+        parser.error("Resume requires an existing full checkpoint and identity")
+    if args.checkpoint_identity and (args.only_pair is None or not args.seeded_training_rng or not args.save_training):
+        parser.error("Full checkpoints require one explicit pair, seeded RNG and training saves")
     if any(not math.isfinite(v) or v < 0 for v in (args.memory_headroom_gb, args.process_commit_limit_gb)):
         parser.error("Memory limits must be finite and nonnegative")
     if args.disable_performance_monitoring and (args.memory_headroom_gb or args.process_commit_limit_gb):
@@ -76,6 +82,10 @@ def main() -> None:
         command.append(f"-DSimPair0AlgorithmSource={args.algorithm_source}")
     if args.memory_audit:
         command.append("-DSimMemoryAudit")
+    if args.checkpoint_identity:
+        command.append(f"-DSimCheckpointIdentity={args.checkpoint_identity}")
+    if args.resume_checkpoint:
+        command.append(f"-DSimResumeCheckpoint={args.resume_checkpoint.resolve()}")
     if args.suspend_output_log_history:
         command.append("-DSimSuspendOutputLogHistory")
     command.extend((f"-DSimMemoryHeadroomGB={args.memory_headroom_gb}",
@@ -125,6 +135,9 @@ def main() -> None:
         "reward_schema_version": args.reward_version,
         "stable_cover": args.stable_cover,
         "config_sha256": args.config_sha256,
+        "checkpoint_identity": args.checkpoint_identity,
+        "resume_checkpoint": str(args.resume_checkpoint.resolve()) if args.resume_checkpoint else None,
+        "resume_checkpoint_sha256": hashlib.sha256(args.resume_checkpoint.read_bytes()).hexdigest() if args.resume_checkpoint else None,
         "evaluation_table": str(args.evaluation_table.resolve()) if args.evaluation_table else None,
         "evaluation_table_sha256_before": table_hash,
         "command": command, "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

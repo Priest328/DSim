@@ -265,6 +265,7 @@ private:
 	bool bStoppingExperiment = false;
 	bool bHasStartedExperiment = false;
 	double RunWallStartedAt = 0.0;
+	double LastProcessCpuSeconds = -1.0;
 	double LastPerformanceSampleAt = 0.0;
 	double CpuPercentSum = 0.0;
 	double RamMBSum = 0.0;
@@ -283,6 +284,9 @@ private:
 	bool bMemoryAudit = false;
 	bool bMemoryLimitStopped = false;
 	bool bMemoryWarningIssued = false;
+	FString FullCheckpointIdentity;
+	FString ResumeCheckpointPath;
+	int32 ResumeEpisodeOffset = 0;
 	float MemoryHeadroomGB = 0;
 	float ProcessCommitLimitGB = 0;
 	int32 ScenarioSeedBase = 0;

@@ -7,6 +7,9 @@
 #include "DSim/Character/DSimCharacter.h"
 #include "DSim/Actors/DSimCoverActor.h"
 #include "Engine/World.h"
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "UObject/UnrealType.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 
@@ -21,6 +24,30 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
 {
  AActor* OwnerA=NewObject<AActor>(); AActor* OwnerB=NewObject<AActor>();
  const EBotAction Action=EBotAction::TowardGoal;
+ auto CheckResume = [this, &Kind](UDSimBotTrainingAlgorithmComponent* A, UDSimBotTrainingAlgorithmComponent* B)
+ {
+  A->UDSimBotTrainingAlgorithmComponent::StartEpisode(10);
+  A->SetTrainingRandomSeed(6100);
+  for (int32 I=0; I<17; ++I) A->SampleTrainingRandomForAutomation();
+  const TCHAR* EpsilonName = Kind==TEXT("Episodic") ? TEXT("CurrentEpsilon") : TEXT("Epsilon");
+  auto* EpsilonProperty = FindFProperty<FFloatProperty>(A->GetClass(), EpsilonName);
+  EpsilonProperty->SetPropertyValue_InContainer(A, 0.123f);
+  const FString Folder=FPaths::ProjectSavedDir()/TEXT("CheckpointAutomation")/FGuid::NewGuid().ToString();
+  const FString File=Folder/TEXT("original.json");
+  TestTrue(TEXT("Atomic full checkpoint save"),A->SaveFullCheckpoint(File,TEXT("test-config-model-seed")));
+  int32 Episode=0;
+  TestFalse(TEXT("Wrong configuration rejected"),B->LoadFullCheckpoint(File,TEXT("wrong"),Episode));
+  TestTrue(TEXT("Full checkpoint loads"),B->LoadFullCheckpoint(File,TEXT("test-config-model-seed"),Episode));
+  TestEqual(TEXT("Last committed episode restored"),Episode,10);
+  TestEqual(TEXT("Epsilon restored"),EpsilonProperty->GetPropertyValue_InContainer(B),0.123f);
+  TestTrue(TEXT("Roundtrip checkpoint saves"),B->SaveFullCheckpoint(Folder/TEXT("restored.json"),TEXT("test-config-model-seed")));
+  FString Original,Restored;
+  FFileHelper::LoadFileToString(Original,*File);
+  FFileHelper::LoadFileToString(Restored,*(Folder/TEXT("restored.json")));
+  TestEqual(TEXT("Q, both Double Q tables, replay and metadata roundtrip"),Restored,Original);
+  for (int32 I=0;I<32;++I)
+   TestEqual(TEXT("RNG continuation identical"),B->SampleTrainingRandomForAutomation(),A->SampleTrainingRandomForAutomation());
+ };
  if (Kind==TEXT("Episodic"))
  {
   auto* A=NewObject<UDSimReinforcementLearningComp>(OwnerA);
@@ -32,6 +59,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   A->OnEpisodeEnd();
   TestTrue(TEXT("Return updates Q from zero to 0.3"), FMath::IsNearlyEqual(A->FindStateByPacked(0)->FindAction(Action)->QValue,0.3f));
   TestEqual(TEXT("Other arena Q unchanged"), B->FindStateByPacked(0)->FindAction(Action)->QValue,0.f);
+  CheckResume(A,B);
  }
  else if (Kind==TEXT("TD"))
  {
@@ -41,6 +69,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   A->ApplyTDUpdate(0,Action,1.f,nullptr,true);
   TestTrue(TEXT("Terminal TD update"),FMath::IsNearlyEqual(A->FindStateByPackedKey(0)->FindAction(Action)->QValue,0.3f));
   TestEqual(TEXT("Other arena Q unchanged"),B->FindStateByPackedKey(0)->FindAction(Action)->QValue,0.f);
+  CheckResume(A,B);
  }
  else if (Kind==TEXT("SARSA"))
  {
@@ -50,6 +79,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   A->ApplySarsaUpdate(0,Action,1.f,nullptr,EBotAction::None,true);
   TestTrue(TEXT("Terminal SARSA update"),FMath::IsNearlyEqual(A->FindStateByPackedKey(0)->FindAction(Action)->QValue,0.3f));
   TestEqual(TEXT("Other arena Q unchanged"),B->FindStateByPackedKey(0)->FindAction(Action)->QValue,0.f);
+  CheckResume(A,B);
  }
  else
  {
@@ -64,6 +94,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestTrue(TEXT("Double Q updates table B"),FMath::IsNearlyEqual(A->QData.QTableB[0].FindAction(Action)->QValue,0.3f));
   TestEqual(TEXT("Other arena A unchanged"),B->QData.QTableA[0].FindAction(Action)->QValue,0.f);
   TestEqual(TEXT("Other arena B unchanged"),B->QData.QTableB[0].FindAction(Action)->QValue,0.f);
+  CheckResume(A,B);
  }
  return true;
 }

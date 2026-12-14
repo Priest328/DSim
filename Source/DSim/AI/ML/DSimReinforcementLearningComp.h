@@ -307,6 +307,8 @@ public:
 	FOnDebugDataUpdatedSignature OnDebugDataUpdated;
 
 protected:
+	virtual void ExportCheckpointExtra(TSharedRef<class FJsonObject> State) const override;
+	virtual bool ImportCheckpointExtra(TSharedRef<class FJsonObject> State) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:

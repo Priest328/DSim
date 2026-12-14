@@ -80,7 +80,10 @@ public:
 	virtual FString GetAlgorithmName() const;
 	void SetEvaluationOnly(bool bEnabled) { bEvaluationOnly = bEnabled; }
 	bool IsEvaluationOnly() const { return bEvaluationOnly; }
-	void SetTrainingRandomSeed(int32 Seed) { TrainingRandomStream.Initialize(Seed); bSeededTrainingRng = true; }
+	void SetTrainingRandomSeed(int32 Seed) { TrainingRandomStream.Initialize(Seed); TrainingInitialSeed = Seed; bSeededTrainingRng = true; }
+	// Episode-boundary state only; identity binds code/map/config/training seed.
+	bool SaveFullCheckpoint(const FString& Path, const FString& Identity);
+	bool LoadFullCheckpoint(const FString& Path, const FString& Identity, int32& LastEpisode);
 #if WITH_DEV_AUTOMATION_TESTS
 	float SampleTrainingRandomForAutomation() const { return TrainingFRand(); }
 #endif
@@ -111,6 +114,9 @@ public:
 	);
 
 protected:
+	virtual void ExportCheckpointExtra(TSharedRef<class FJsonObject> State) const {}
+	virtual bool ImportCheckpointExtra(TSharedRef<class FJsonObject> State) { return true; }
+	int32 TrainingInitialSeed = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Training Summary")
 	FDSimEpisodeSummary CurrentEpisodeSummary;
 
