@@ -86,3 +86,19 @@ Content/**
 !Content/Blueprints/
 !Content/Blueprints/**
 *.DotSettings.user
+
+# Local experiment archives and validation outputs (keep files on disk).
+*.zip
+.coverage
+.coverage.*
+htmlcov/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+/IntegrationVariants/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
