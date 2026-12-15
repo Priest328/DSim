@@ -38,11 +38,16 @@ def main() -> None:
     parser.add_argument("--resume-checkpoint", type=Path)
     parser.add_argument("--evaluation-table", type=Path)
     parser.add_argument("--all-pairs-rl", action="store_true")
+    parser.add_argument("--benchmark-arenas", type=int, choices=(1, 2, 4))
     parser.add_argument("--seeded-training-rng", action="store_true")
     parser.add_argument("--parallel-seed-interleave", action="store_true")
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    if args.benchmark_arenas and (not args.all_pairs_rl or args.pair_limit != args.benchmark_arenas or args.only_pair is not None):
+        parser.error("Benchmark arenas require matching pair-limit, all-pairs-rl, and no only-pair")
+    if args.benchmark_arenas and (args.difficulty != 'Medium' or args.time_scale != 1 or args.reward_version != 2 or not args.stable_cover):
+        parser.error("Validated benchmark profile requires Medium, slomo 1, reward v2 and stable-cover")
     if args.resume_checkpoint and (not args.resume_checkpoint.is_file() or not args.checkpoint_identity):
         parser.error("Resume requires an existing full checkpoint and identity")
     if args.checkpoint_identity and (args.only_pair is None or not args.seeded_training_rng or not args.save_training):
@@ -92,6 +97,8 @@ def main() -> None:
                     f"-DSimProcessCommitLimitGB={args.process_commit_limit_gb}"))
     if args.all_pairs_rl:
         command.append("-DSimAllPairsRL")
+    if args.benchmark_arenas:
+        command.append(f"-DSimBenchmarkArenas={args.benchmark_arenas}")
     if args.seeded_training_rng:
         command.append("-DSimSeedTrainingRng")
     if args.parallel_seed_interleave:
@@ -110,6 +117,12 @@ def main() -> None:
                ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.cpp",
                ROOT / "Source/DSim/Character/Drone/Components/DSimDroneFlightNavigationComponent.h",
                ROOT / "Source/DSim/Character/Drone/DSimDronePawn.cpp"]
+    if args.benchmark_arenas:
+        tracked += [ROOT / p for p in (
+            "Source/DSim/AI/Training/DSimSimulationManager.cpp",
+            "Source/DSim/AI/Training/DSimSimulationManager.h",
+            "Source/DSim/AI/Training/DSimBenchmarkArenas.cpp",
+            "Binaries/Win64/UnrealEditor-DSim.dll")]
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "git_status": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip(),
@@ -128,6 +141,7 @@ def main() -> None:
         "memory_headroom_gb": args.memory_headroom_gb,
         "process_commit_limit_gb": args.process_commit_limit_gb,
         "all_pairs_rl": args.all_pairs_rl,
+        "benchmark_arenas": args.benchmark_arenas,
         "seeded_training_rng": args.seeded_training_rng,
         "parallel_seed_interleave": args.parallel_seed_interleave,
         "performance_monitoring": not args.disable_performance_monitoring,
@@ -161,6 +175,11 @@ def main() -> None:
                     break
             if process.poll() is not None:
                 raise RuntimeError(f"Unreal exited early: {process.returncode}")
+            summary_path = out / 'run_summary.json'
+            if summary_path.exists():
+                summary = json.loads(summary_path.read_text())
+                if summary.get('ActiveArenaCount') != expected_pairs:
+                    raise RuntimeError(f"Completed run has {summary.get('ActiveArenaCount')} arenas, expected {expected_pairs}")
             time.sleep(1)
         else:
             raise TimeoutError(f"C++ smoke produced {finished}/{expected_pairs} pair summaries")

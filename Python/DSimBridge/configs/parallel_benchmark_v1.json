@@ -1,0 +1,45 @@
+{
+  "status": "runtime_validated",
+  "first_run_id": 3000,
+  "seed_bases": [
+    6100,
+    16100,
+    26100
+  ],
+  "arena_counts": [
+    1,
+    2,
+    4
+  ],
+  "total_completed_episodes_per_run": 100,
+  "map_sha256": "7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772",
+  "scenario": "Medium",
+  "time_scale": 1,
+  "reward_schema": 2,
+  "state_representation": "TwoD",
+  "episode_timeout_seconds": 65,
+  "algorithm": "Episodic Q via existing DSimAllPairsRL",
+  "policy_mode": "fresh independent training per arena, not fixed-policy inference",
+  "runtime_defaults_to_verify": {
+    "sections": 100,
+    "lanes": 5,
+    "lane_half_width_cm": 1500,
+    "alpha": 0.3,
+    "gamma": 0.95,
+    "epsilon": 0.2,
+    "epsilon_min": 0.05,
+    "epsilon_decay": 0.99
+  },
+  "blockers": [],
+  "runtime_override": "DSimBenchmarkArenas=N",
+  "runtime_validation_runs": [
+    3504,
+    3505,
+    3509
+  ],
+  "scenario_seed_formula": "base + ((episode_id - 1) * active_arena_count + pair_ordinal) * 7919",
+  "training_rng_formula": "base XOR (0x4D595DF4 + PairIndex * 131)",
+  "geometry_note": "46 cover actors per arena; mesh/collision signatures match, measured maximum local translation difference 2.000000252 cm; map unchanged",
+  "spawn_note": "Benchmark-only runtime snapshots copy pair0 bot/drone transforms translated by goal-origin offsets; Medium then applies its existing seeded offsets",
+  "restart_policy": "Skip verified completed 100-episode units. Preserve partial runs and restart that unit from empty Q tables under new RunId. Not exact within-run resume."
+}

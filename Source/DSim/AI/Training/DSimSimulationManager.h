@@ -206,6 +206,8 @@ public:
 	bool IsExperimentRunning() const { return ExperimentState == EDSimExperimentState::Running; }
 
 private:
+	void ValidateBenchmarkArenas();
+	int32 BenchmarkArenaCount = 0;
 	void BuildRuntimes();
 	void SaveInitialSnapshots();
 	void SaveSnapshot(FDSimActorSnapshot& Snapshot, AActor* Actor) const;

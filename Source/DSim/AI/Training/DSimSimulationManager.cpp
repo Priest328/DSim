@@ -63,6 +63,22 @@ ADSimSimulationManager::ADSimSimulationManager()
 void ADSimSimulationManager::BeginPlay()
 {
 	Super::BeginPlay();
+	FParse::Value(FCommandLine::Get(), TEXT("DSimBenchmarkArenas="), BenchmarkArenaCount);
+	if (BenchmarkArenaCount != 0)
+	{
+		if ((BenchmarkArenaCount != 1 && BenchmarkArenaCount != 2 && BenchmarkArenaCount != 4) || PairConfigs.Num() < BenchmarkArenaCount ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimAllPairsRL")))
+			UE_LOG(LogTemp, Fatal, TEXT("[Benchmark] Invalid arena count/configuration"));
+		for (int32 I=0; I<PairConfigs.Num(); ++I)
+		{
+			PairConfigs[I].bEnabled = I < BenchmarkArenaCount;
+			PairConfigs[I].ArenaId = I;
+			PairConfigs[I].OutputName = FString::Printf(TEXT("Benchmark_%02d"), I);
+			PairConfigs[I].DroneMode = PairConfigs[0].DroneMode;
+			PairConfigs[I].EpisodeTimeoutSeconds = 65.f;
+			PairConfigs[I].StateRepresentationMode = EDSimStateRepresentationMode::TwoD;
+		}
+	}
 	bMemoryAudit = FParse::Param(FCommandLine::Get(), TEXT("DSimMemoryAudit"));
 	FParse::Value(FCommandLine::Get(), TEXT("DSimMemoryHeadroomGB="), MemoryHeadroomGB);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimProcessCommitLimitGB="), ProcessCommitLimitGB);
@@ -283,6 +299,7 @@ void ADSimSimulationManager::StartExperiment()
 	}
 	BuildRuntimes();
 	if (!bHasStartedExperiment) SaveInitialSnapshots();
+	if (BenchmarkArenaCount > 0) ValidateBenchmarkArenas();
 	bHasStartedExperiment = true;
 
 	ExperimentState = EDSimExperimentState::Running;
