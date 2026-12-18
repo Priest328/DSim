@@ -249,7 +249,8 @@ def main() -> None:
     if args.scripted_policy:
         command.append(f'-DSimScriptedPolicy={args.scripted_policy}')
     if args.goal_only:
-        if args.pair_limit!=1 and not args.shared_q:parser.error('GoalOnly requires one pair outside shared Q mode')
+        if args.pair_limit != 1 and not (args.shared_q or (args.scripted_policy and args.fixed_actions is not None)):
+            parser.error('Multi-pair GoalOnly requires shared Q or fixed-action scripted control')
         command.append('-DSimGoalOnlyValidation')
     if args.seeded_training_rng:
         command.append("-DSimSeedTrainingRng")
