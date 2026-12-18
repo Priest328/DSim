@@ -1,5 +1,6 @@
 """Independent paired contract for the narrow one-arena GoalOnly hybrid pilot."""
 import argparse
+import csv
 import json
 from pathlib import Path
 
@@ -17,6 +18,17 @@ def same_hybrid_source_and_scenario(left: dict, right: dict) -> bool:
                 for key in hashes))
 
 
+def policy_history(run: Path) -> tuple[list[tuple[int, int]], bool]:
+    with (run / "shared_q_barriers.csv").open(newline="", encoding="utf-8") as source:
+        barriers = [(int(row["PolicyVersion"]), int(row["AppliedTransitions"]))
+                    for row in csv.DictReader(source)]
+    with (run / "shared_q_transitions.csv").open(newline="", encoding="utf-8") as source:
+        transitions = list(csv.DictReader(source))
+    safe_decisions = all(int(row["PolicyVersion"]) == int(row["EpisodeId"]) - 1
+                         for row in transitions)
+    return barriers, safe_decisions
+
+
 def pair_checks(paced: Path, uncapped: Path) -> dict:
     roots = (paced, uncapped)
     summaries = [json.loads((root / "run_summary.json").read_text(encoding="utf-8")) for root in roots]
@@ -24,6 +36,7 @@ def pair_checks(paced: Path, uncapped: Path) -> dict:
     contracts = [validate_run(root) for root in roots]
     actions = summaries[0]["ExecutedActions"]
     trace = validate_pair(paced, uncapped, actions)
+    histories = [policy_history(root) for root in roots]
     checks = {
         "narrow_mode": all(m.get("hybrid_goalonly_pilot") and m.get("goal_only_validation") and
                            m.get("benchmark_arenas") == 1 and m.get("fixed_simulation_fps") == 60 and
@@ -34,6 +47,8 @@ def pair_checks(paced: Path, uncapped: Path) -> dict:
         "same_actions_updates": all(s["ExecutedActions"] == s["GlobalQUpdates"] == actions for s in summaries),
         "same_policy": (summaries[0]["PolicyVersion"] == summaries[1]["PolicyVersion"] and
                         summaries[0]["FinalQHashSHA1"] == summaries[1]["FinalQHashSHA1"]),
+        "policy_history": (histories[0][0] == histories[1][0] and
+                           all(safe for _, safe in histories)),
         "no_lost_reward": all(abs(s["UnattributedRewardTotal"]) <= 1e-5 for s in summaries),
         "fixed_step_contract": trace["transition_contract_pass"],
     }
