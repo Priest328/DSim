@@ -1,5 +1,11 @@
 # Shared Q-learning validation (Phase 6B.1)
 
+## Phase 6B.4 action-boundary decision
+
+The transition-based barrier remains behavior-changing: fixed TowardGoal Runs 7401/7402/7404/7408 (48 actions each; 24/12/6/3 complete barriers) produced different action durations, movement progress and 10/10/12/12 completed episodes. The safe opt-in alternative is episode-boundary synchronization. The manager now schedules the next training episode only after policy publication; Run 7302 had zero repeated boundary stops versus ten in pre-fix Run 7301. Frozen evaluation scheduling was separately restored and Run 7503 completed 3/3 without Q updates. See [hybrid readiness](hybrid_readiness.md) for raw paths, the incomplete Run 7500 diagnostic, and remaining gates.
+
+Two-seed Medium pilots (24 training transitions per Run) and common three-episode frozen evaluations completed for 1/2/4 arenas. Five trained evaluations were 0/3 GoalReached; one was 1/3. The untrained baseline was 0/3. All completed training and evaluation Run contracts passed, but this sample cannot establish quality improvement or a scaling rank. UE 5.8 build: `Saved/Logs/Phase6B4_BuildEvalFix.log` (PASS); final UE Automation: `Saved/Logs/Phase6B4_AutomationFinal.log` (14/14 DSim PASS); Python: `Saved/Logs/Phase6B4_PythonTestsFinal.log` (63/63 PASS). A post-fix DroneCrashed and current-source Timeout runtime case are still missing.
+
 ## Phase 6B.3 update
 
 The short interval study (Runs 7100/7102/7104/7108) passed exact accepted/finalized/committed accounting but showed that barrier spacing changes action duration, movement progress and reward. Current-source active-drone Medium Runs 7201/7202/7204 passed the strict contract at 1/2/4 arenas with no StateTree errors; Run 7201 observed BotKilledByDrone. Runtime coverage of post-fix DroneCrashed and ExternalPolicyError, meaningful Medium frozen-policy learning controls, and hybrid fixed-step equivalence remain open. See [hybrid readiness](hybrid_readiness.md) for measurements and the **NOT READY** decision. This update does not supersede the Phase 6B.2 historical evidence below.

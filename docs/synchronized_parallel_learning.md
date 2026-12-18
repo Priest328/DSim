@@ -1,5 +1,9 @@
 # Synchronized multi-arena Q-Learning (Phase 6B)
 
+**Phase 6B.4 contract:** transition barriers synchronize finalized transitions but can interrupt MoveTo at the next BT decision tick; interval choice therefore changes the environment. For experiments requiring a natural movement boundary, use `--sync-episodes K`. In this mode, the next training episode is not scheduled until the completed-episode barrier publishes the policy; frozen evaluation continues its normal scheduler. `--shared-q-scripted-control` fixes action choice to TowardGoal while retaining real Q updates/barriers for diagnostic isolation. It is not a learning-quality policy. See [measured evidence and limits](hybrid_readiness.md).
+
+Phase 6B.4 Medium two-seed, common-holdout pilots did not establish a quality gain. Their short training/evaluation Runs and unchanged frozen-table hashes are documented in the linked report. The CLI continues to reject shared-Q with fixed-step acceleration. Phase 6C remains blocked.
+
 Phase 6B.3 adds start/next relative goal offsets to new `shared_q_transitions.csv` files, allowing action-effect diagnostics without changing the learner. Eight-action two-arena probes at intervals 1/2/4/8 confirm exact transition accounting but different action durations and trajectories. The interval-eight case only reached a final partial barrier. The fixed-clock/shared-Q combination remains explicitly rejected by the runner. [Current gate and raw evidence](hybrid_readiness.md).
 
 ## Scope and implementation
