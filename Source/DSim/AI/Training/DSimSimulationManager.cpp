@@ -1450,7 +1450,12 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 	const FVector BotLocation = Config.Bot->GetActorLocation();
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")))
 	{
-		if (PairIndex!=0 && !bSharedQLearner) UE_LOG(LogTemp,Fatal,TEXT("GoalOnly validation requires one active pair (0) outside shared-Q mode"));
+		FString ScriptedGoalOnlyPolicy;
+		const bool bScriptedFixedGoalOnly = !FixedActionBudgets.IsEmpty() &&
+			FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedGoalOnlyPolicy) &&
+			ScriptedGoalOnlyPolicy.Equals(TEXT("TowardGoal"), ESearchCase::IgnoreCase);
+		if (PairIndex != 0 && !bSharedQLearner && !bScriptedFixedGoalOnly)
+			UE_LOG(LogTemp, Fatal, TEXT("Multi-pair GoalOnly requires shared Q or fixed-action scripted control"));
 		// A separate control scenario: same geometry/reward, nearby goal, no drone threat.
 		GoalOffset=FVector(BotLocation.X+1500.0, BotLocation.Y, Runtime.GoalSnapshot.InitialTransform.GetLocation().Z)-Runtime.GoalSnapshot.InitialTransform.GetLocation();
 	}
