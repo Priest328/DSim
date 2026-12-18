@@ -1,5 +1,7 @@
 # Synchronized multi-arena Q-Learning (Phase 6B)
 
+Phase 6B.3 adds start/next relative goal offsets to new `shared_q_transitions.csv` files, allowing action-effect diagnostics without changing the learner. Eight-action two-arena probes at intervals 1/2/4/8 confirm exact transition accounting but different action durations and trajectories. The interval-eight case only reached a final partial barrier. The fixed-clock/shared-Q combination remains explicitly rejected by the runner. [Current gate and raw evidence](hybrid_readiness.md).
+
 ## Scope and implementation
 
 This is an opt-in, Game Thread central learner. The ordinary independent tabular backends and the Phase 6A fixed-step clock are unchanged. `-DSimSharedQLearner` selects one authoritative Q table for 1–4 *physically configured* arenas. Each collector has its own seeded action RNG, episode/step identity, simulation-time progress, accepted-action count, buffered transitions, policy snapshot and version. The observation-v2 state key is a documented quantization of relative goal X/Y in 100 cm bins plus cover availability. Actions remain the existing three bot actions. This representation is not the legacy TwoD tabular representation.

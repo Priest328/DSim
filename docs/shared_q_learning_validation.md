@@ -1,5 +1,9 @@
 # Shared Q-learning validation (Phase 6B.1)
 
+## Phase 6B.3 update
+
+The short interval study (Runs 7100/7102/7104/7108) passed exact accepted/finalized/committed accounting but showed that barrier spacing changes action duration, movement progress and reward. Current-source active-drone Medium Runs 7201/7202/7204 passed the strict contract at 1/2/4 arenas with no StateTree errors; Run 7201 observed BotKilledByDrone. Runtime coverage of post-fix DroneCrashed and ExternalPolicyError, meaningful Medium frozen-policy learning controls, and hybrid fixed-step equivalence remain open. See [hybrid readiness](hybrid_readiness.md) for measurements and the **NOT READY** decision. This update does not supersede the Phase 6B.2 historical evidence below.
+
 ## Phase 6B.2 readiness decision
 
 | Gate | Decision | Evidence / limit |
