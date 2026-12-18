@@ -49,6 +49,7 @@ public:
 	const FDSimEpisodeResult& GetLastEpisodeResult() const { return LastEpisodeResult; }
 	bool HasPendingAction() const { return bActionPending; }
 	int32 GetNextStepIndex() const { return CurrentId.StepIndex; }
+	int32 GetPairIndex() const { return CurrentId.Agent.PairIndex; }
 
 private:
 	void PublishTransition(const FDSimAction& Action, EDSimEpisodeFinishReason Reason);

@@ -122,6 +122,7 @@ struct FDSimExperimentPairRuntime
 	UPROPERTY()
 	int32 CompletedEpisodes = 0;
 	int64 TotalExecutedActions = 0;
+	int64 SharedQAcceptedActions = 0;
 	double CompletedSimulationSeconds = 0.0;
 	double SharedQAttributedTerminalReward = 0.0;
 	int64 FixedObservedTransitions = 0;
@@ -197,8 +198,10 @@ public:
 	bool IsPairDecisionPaused(int32 PairIndex) const;
 	bool IsFixedWorkloadQuotaReached(int32 PairIndex) const;
 	bool IsSynchronizedPolicyBlocked(int32 PairIndex) const;
+	bool IsSynchronizedBarrierWaiting(int32 PairIndex) const;
 	bool WouldSynchronizedActionReachBudget(int32 PairIndex, int32 AdditionalCompletedActions) const;
 	bool SelectSynchronizedAction(int32 PairIndex, const FDSimObservation& Observation, EBotAction& OutAction);
+	void LogSynchronizedActionStage(int32 PairIndex, int32 EpisodeId, int32 StepIndex, const TCHAR* Stage);
 	void RecordSynchronizedTransition(const FDSimStepResult& Result, int32 DecisionPolicyVersion, float AttributedUnassignedReward = 0.0f);
 	int32 GetSynchronizedPolicyVersion(int32 PairIndex) const;
 	float GetSynchronizedTerminalReward(EDSimEpisodeFinishReason Reason) const;
@@ -236,6 +239,7 @@ private:
 	FString SharedBarrierRows;
 	FString SharedTransitionRows;
 	FString SharedRewardRows;
+	FString SharedActionLifecycleRows;
 	FString SharedQInitialHash;
 	FString SharedQFinalHash;
 	double SharedQUnattributedRewardTotal = 0.0;

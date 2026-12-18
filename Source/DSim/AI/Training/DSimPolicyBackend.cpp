@@ -58,9 +58,17 @@ void UDSimSynchronizedQPolicyBackend::Initialize(ADSimSimulationManager* InManag
 	CurrentDecisionVersion = PendingDecisionVersion = 0;
 }
 
+void UDSimSynchronizedQPolicyBackend::BeginEpisode(const FDSimStepId& Id)
+{
+	UDSimPolicyBackend::BeginEpisode(Id);
+	CurrentId = Id;
+	bPendingTransition = false;
+}
+
 bool UDSimSynchronizedQPolicyBackend::SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction)
 {
 	if (!IsValid(Manager) || Spec.DiscreteActions.Num() != 3) return false;
+	Manager->LogSynchronizedActionStage(PairIndex, CurrentId.EpisodeId, CurrentId.StepIndex, TEXT("ActionRequested"));
 	// An accepted-action quota is an administrative boundary, not a terminal
 	// event. Keep the final completed action pending until a natural terminal
 	// notification can attach its reward; a rejected new decision must not
@@ -80,6 +88,13 @@ bool UDSimSynchronizedQPolicyBackend::SelectAction(const FDSimObservation& Obser
 	return true;
 }
 
+void UDSimSynchronizedQPolicyBackend::RecordAction(const FDSimAction& Action)
+{
+	if (!IsValid(Manager)) return;
+	Manager->LogSynchronizedActionStage(PairIndex, CurrentId.EpisodeId, CurrentId.StepIndex, TEXT("ActionAccepted"));
+	Manager->LogSynchronizedActionStage(PairIndex, CurrentId.EpisodeId, CurrentId.StepIndex, TEXT("ActionExecuting"));
+}
+
 void UDSimSynchronizedQPolicyBackend::EndEpisode(EDSimEpisodeFinishReason Reason)
 {
 	if (IsValid(Manager)) EpisodeReward += Manager->GetSynchronizedTerminalReward(Reason);
@@ -88,10 +103,12 @@ void UDSimSynchronizedQPolicyBackend::EndEpisode(EDSimEpisodeFinishReason Reason
 void UDSimSynchronizedQPolicyBackend::OnTransition(const FDSimStepResult& Result)
 {
 	if (!IsValid(Manager)) return;
+	Manager->LogSynchronizedActionStage(PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex, TEXT("AwaitingOutcome"));
 	if (bPendingTransition) Manager->RecordSynchronizedTransition(PendingTransition, PendingDecisionVersion);
 	PendingTransition = Result;
 	PendingDecisionVersion = CurrentDecisionVersion;
 	bPendingTransition = true;
+	CurrentId.StepIndex = Result.Id.StepIndex + 1;
 }
 
 void UDSimSynchronizedQPolicyBackend::OnEpisodeCompleted(const FDSimEpisodeResult& Result)
@@ -102,6 +119,7 @@ void UDSimSynchronizedQPolicyBackend::OnEpisodeCompleted(const FDSimEpisodeResul
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[SharedQ] Aborted pending action not learned pair=%d episode=%d step=%d"),
 			PairIndex, PendingTransition.Id.EpisodeId, PendingTransition.Id.StepIndex);
+		Manager->LogSynchronizedActionStage(PairIndex, PendingTransition.Id.EpisodeId, PendingTransition.Id.StepIndex, TEXT("Aborted"));
 		bPendingTransition = false;
 		return;
 	}

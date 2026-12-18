@@ -7,7 +7,10 @@
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
+#include "DSim/AI/Training/DSimSimulationManager.h"
 #include "DSim/Character/DSimCharacter.h"
+#include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -74,6 +77,25 @@ void UBTService_SelectPPOAction::TickNode(
 		FDSimAction Selected;
 		if (!Agent->RequestAction(Selected))
 		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")))
+			{
+				const ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(Bot);
+				const bool bBarrierWaiting = Manager && Manager->IsSynchronizedBarrierWaiting(Agent->GetPairIndex());
+				const bool bFinalActionBudget = Manager && Manager->WouldSynchronizedActionReachBudget(Agent->GetPairIndex(), 1);
+				if (bBarrierWaiting || !bFinalActionBudget)
+				{
+				const FVector VelocityBeforeStop = Bot->GetVelocity();
+				// BT service completion is the learning decision boundary. A
+				// rejected follow-up decision must not leave the old MoveTo running
+				// after its transition has entered a synchronization barrier.
+				AICon->StopMovement();
+					if (UCharacterMovementComponent* Movement = Bot->GetCharacterMovement())
+						Movement->StopMovementImmediately();
+				BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(EBotAction::None));
+				UE_LOG(LogTemp, Display, TEXT("[SharedQBoundary] pair=%d step=%d phase=stop_at_barrier velocity_before=%s velocity_after=%s"),
+					Agent->GetPairIndex(), Agent->GetNextStepIndex(), *VelocityBeforeStop.ToString(), *Bot->GetVelocity().ToString());
+				}
+			}
 			if (Agent->UsesAsynchronousPolicy())
 			{
 				BB->SetValueAsEnum(AIBlackboardKeys::CurrentBotAction, static_cast<uint8>(EBotAction::None));

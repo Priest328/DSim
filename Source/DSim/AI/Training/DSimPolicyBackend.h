@@ -64,8 +64,10 @@ class DSIM_API UDSimSynchronizedQPolicyBackend : public UDSimPolicyBackend
 	GENERATED_BODY()
 public:
 	void Initialize(ADSimSimulationManager* InManager, int32 InPairIndex);
+	virtual void BeginEpisode(const FDSimStepId& Id) override;
 	virtual FString GetBackendName() const override { return TEXT("Synchronized_Q_Learning"); }
 	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) override;
+	virtual void RecordAction(const FDSimAction& Action) override;
 	virtual void EndEpisode(EDSimEpisodeFinishReason Reason) override;
 	virtual void OnTransition(const FDSimStepResult& Result) override;
 	virtual void OnEpisodeCompleted(const FDSimEpisodeResult& Result) override;
@@ -76,4 +78,5 @@ private:
 	FDSimStepResult PendingTransition;
 	int32 CurrentDecisionVersion = 0;
 	int32 PendingDecisionVersion = 0;
+	FDSimStepId CurrentId;
 };

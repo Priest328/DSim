@@ -33,6 +33,10 @@ bool FDSimSynchronizedQTerminalBarrierTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Second terminal reward applied once"),
 		FMath::IsNearlyEqual(Core.GetGlobalQ(11, EBotAction::TowardGoal), 1.0f));
 	TestEqual(TEXT("Two unique accepted transitions, two updates"), Core.GetAppliedTransitions(), int64(2));
+	TestEqual(TEXT("Per-arena committed count zero"), Core.GetCollector(0)->CommittedUpdates, int64(1));
+	TestEqual(TEXT("Per-arena committed count one"), Core.GetCollector(1)->CommittedUpdates, int64(1));
+	TestEqual(TEXT("Stable first committed action id"), Core.GetLastCommittedBatch()[0].PairIndex, 0);
+	TestEqual(TEXT("Stable second committed action id"), Core.GetLastCommittedBatch()[1].PairIndex, 1);
 	TestFalse(TEXT("No duplicate barrier"), Core.CanSynchronize());
 	return true;
 }

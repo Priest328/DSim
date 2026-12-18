@@ -18,7 +18,7 @@ bool FDSimSynchronizedQCore::Configure(const TArray<int32>& PairIndices, int32 I
 		if (Pair < 0 || Unique.Contains(Pair)) return false;
 		Unique.Add(Pair);
 	}
-	Collectors.Reset(); GlobalQ.Reset();
+	Collectors.Reset(); GlobalQ.Reset(); LastCommittedBatch.Reset();
 	bEpisodeBarrier = false;
 	Interval = InInterval; Alpha = InAlpha; Gamma = InGamma; InitialQ = InInitialQ;
 	PolicyVersion = 0; AppliedTransitions = 0; BarrierCount = 0; BarrierSeconds = 0.0;
@@ -211,7 +211,9 @@ bool FDSimSynchronizedQCore::Synchronize(double NowSeconds)
 		}
 		EnsureState(T.State)[ActionSlot(T.Action)] = OldQ + Alpha * (T.Reward + Gamma * NextMax - OldQ);
 		++AppliedTransitions;
+		++Collectors.FindChecked(T.PairIndex).CommittedUpdates;
 	}
+	LastCommittedBatch = Batch;
 	++PolicyVersion; ++BarrierCount;
 	for (auto& Entry : Collectors)
 	{

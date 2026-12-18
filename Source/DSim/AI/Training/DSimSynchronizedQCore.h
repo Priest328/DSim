@@ -25,6 +25,7 @@ struct FDSimSyncQCollector
 	int32 LastStep = 0;
 	bool bLastTerminal = false;
 	int64 ExecutedActions = 0;
+	int64 CommittedUpdates = 0;
 	int32 CompletedEpisodes = 0;
 	int32 EpisodesAtBarrier = 0;
 	double SimulationSeconds = 0.0;
@@ -59,12 +60,14 @@ public:
 	int64 GetBarrierCount() const { return BarrierCount; }
 	double GetBarrierSeconds() const { return BarrierSeconds; }
 	const TMap<int32, TArray<float>>& GetGlobalTable() const { return GlobalQ; }
+	const TArray<FDSimSyncQTransition>& GetLastCommittedBatch() const { return LastCommittedBatch; }
 private:
 	static int32 ActionSlot(EBotAction Action);
 	float ReadQ(const TMap<int32, TArray<float>>& Table, int32 State, EBotAction Action) const;
 	TArray<float>& EnsureState(int32 State);
 	TMap<int32, FDSimSyncQCollector> Collectors;
 	TMap<int32, TArray<float>> GlobalQ;
+	TArray<FDSimSyncQTransition> LastCommittedBatch;
 	int32 Interval = 0;
 	bool bEpisodeBarrier = false;
 	float Alpha = 0.0f;

@@ -50,6 +50,29 @@ def validate_run(run: Path) -> dict:
         raise ValueError("duplicate collected transition")
     if not evaluation and (len(transitions) != actions or summary["GlobalQUpdates"] != actions):
         raise ValueError("accepted transitions were lost or applied twice")
+    accepted_by_pair = summary.get("SynchronizedQAcceptedActionsByPair")
+    committed_by_pair = summary.get("SynchronizedQCommittedUpdatesByPair")
+    if not evaluation and accepted_by_pair is not None:
+        actual_by_pair = [sum(1 for row in transitions if int(row["PairIndex"]) == pair)
+                          for pair in range(len(accepted_by_pair))]
+        if actual_by_pair != accepted_by_pair or actual_by_pair != committed_by_pair:
+            raise ValueError("accepted, finalized and committed counts differ")
+    lifecycle_path = run / "shared_q_action_lifecycle.csv"
+    if not evaluation and lifecycle_path.exists():
+        with lifecycle_path.open(newline="", encoding="utf-8") as handle:
+            lifecycle = list(csv.DictReader(handle))
+        by_action = {}
+        for row in lifecycle:
+            key = (int(row["PairIndex"]), int(row["EpisodeId"]), int(row["StepIndex"]))
+            by_action.setdefault(key, []).append(row["Stage"])
+        for key in ids:
+            stages = by_action.get(key, [])
+            required = ("ActionRequested", "ActionAccepted", "ActionExecuting",
+                        "AwaitingOutcome", "Finalized", "Committed")
+            if any(stages.count(stage) != 1 for stage in required[1:]) or required[0] not in stages:
+                raise ValueError(f"missing or duplicate lifecycle stage for {key}")
+            if any(stages.index(a) >= stages.index(b) for a, b in zip(required, required[1:])):
+                raise ValueError(f"out-of-order lifecycle stage for {key}")
     if not evaluation:
         by_episode = {}
         by_pair_versions = {}
@@ -69,6 +92,11 @@ def validate_run(run: Path) -> dict:
                 key = (int(row["PairIndex"]), int(row["EpisodeId"]))
                 if abs(by_episode.get(key, 0.0) - (float(row["TotalReward"]) - remaining[key])) > 0.001:
                     raise ValueError(f"reward components do not reconcile for pair/episode {key}")
+                if ("FinishReason" in row and
+                        any(reason in row["FinishReason"] for reason in
+                            ("GoalReached", "BotKilledByDrone", "DroneCrashed", "Timeout")) and
+                        abs(remaining[key]) > 0.001 and key in by_episode):
+                    raise ValueError(f"attributable terminal reward was not learned for {key}")
         if any(versions != sorted(versions) for versions in by_pair_versions.values()):
             raise ValueError("policy version moved backward")
     if evaluation and summary["GlobalQUpdates"] != 0:
