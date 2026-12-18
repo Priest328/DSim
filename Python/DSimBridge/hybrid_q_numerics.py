@@ -1,6 +1,7 @@
 """Numerical Q-policy audit; exact checkpoint hashes remain separate evidence."""
 import argparse
 import csv
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -69,7 +70,23 @@ def _rows(path: Path) -> list[dict]:
         return list(csv.DictReader(source))
 
 
-def numerical_pair(paced: Path, uncapped: Path, holdout: Path, tolerance: float = 1e-8) -> dict:
+def frozen_outcomes_match(paced_eval: Path, uncapped_eval: Path, paced_training_hash: str,
+                          uncapped_training_hash: str) -> dict:
+    summaries = [json.loads((root / "run_summary.json").read_text(encoding="utf-8"))
+                 for root in (paced_eval, uncapped_eval)]
+    episodes = []
+    for root in (paced_eval, uncapped_eval):
+        rows = [row for path in root.rglob("episode_summary.csv") for row in _rows(path)]
+        episodes.append(sorted((int(row["EpisodeSeed"]), row["FinishReason"]) for row in rows))
+    valid = (episodes[0] == episodes[1] and bool(episodes[0]) and
+             all(s["Complete"] and s["GlobalQUpdates"] == 0 and
+                 s["InitialQHashSHA1"] == s["FinalQHashSHA1"] == training_hash
+                 for s, training_hash in zip(summaries, (paced_training_hash, uncapped_training_hash))))
+    return {"match": valid, "paced_outcomes": episodes[0], "uncapped_outcomes": episodes[1]}
+
+
+def numerical_pair(paced: Path, uncapped: Path, holdout: Path, tolerance: float = 1e-8,
+                   paced_eval: Path | None = None, uncapped_eval: Path | None = None) -> dict:
     base = pair_checks(paced, uncapped)
     paths = [sorted(root.glob("shared_q_policy_v*.json")) for root in (paced, uncapped)]
     if len(paths[0]) != len(paths[1]):
@@ -87,6 +104,10 @@ def numerical_pair(paced: Path, uncapped: Path, holdout: Path, tolerance: float 
     holdout_rows = _rows(holdout / "shared_q_transitions.csv")
     holdout_states = {int(row[field]) for row in holdout_rows for field in ("State", "NextState")}
     table = compare_tables(left, right, observed | holdout_states, tolerance)
+    if (paced_eval is None) != (uncapped_eval is None):
+        raise ValueError("both frozen evaluation runs are required")
+    frozen = frozen_outcomes_match(paced_eval, uncapped_eval, left_raw["QHashSHA1"], right_raw["QHashSHA1"]) \
+        if paced_eval is not None else None
     first_reward = next(({"update_index": i + 1, "episode": int(a["EpisodeId"]),
                           "step": int(a["StepIndex"]), "state": int(a["State"]),
                           "action": int(a["Action"]), "paced_reward": float(a["Reward"]),
@@ -103,13 +124,17 @@ def numerical_pair(paced: Path, uncapped: Path, holdout: Path, tolerance: float 
             break
     return {"paced_run": str(paced), "uncapped_run": str(uncapped), "holdout_state_run": str(holdout),
             "absolute_q_tolerance": tolerance, "exact_final_hash_equal": left_raw["QHashSHA1"] == right_raw["QHashSHA1"],
+            "final_checkpoint_sha256": [hashlib.sha256(paths[0][-1].read_bytes()).hexdigest(),
+                                        hashlib.sha256(paths[1][-1].read_bytes()).hexdigest()],
             "transition_identity": keys == other_keys, "first_rounded_reward_difference": first_reward,
-            "first_differing_checkpoint": first_checkpoint, "q": table,
+            "first_differing_checkpoint": first_checkpoint, "q": table, "frozen_evaluation": frozen,
             "numerical_policy_equivalence": (base["checks"]["fixed_step_contract"] and
+                                             base["checks"]["same_source_map_seed"] and
                                              base["checks"]["policy_history"] and
                                              base["checks"]["same_actions_updates"] and
                                              base["checks"]["no_lost_reward"] and keys == other_keys and
-                                             table["q_within_tolerance"] and table["policy_agreement"]),
+                                             table["q_within_tolerance"] and table["policy_agreement"] and
+                                             (frozen is None or frozen["match"])),
             "strict_pair": base["pass"]}
 
 
@@ -119,9 +144,12 @@ def main() -> None:
     parser.add_argument("uncapped", type=Path)
     parser.add_argument("--holdout-states-run", required=True, type=Path)
     parser.add_argument("--q-absolute-tolerance", type=float, default=1e-8)
+    parser.add_argument("--paced-evaluation", type=Path)
+    parser.add_argument("--uncapped-evaluation", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    result = numerical_pair(args.paced, args.uncapped, args.holdout_states_run, args.q_absolute_tolerance)
+    result = numerical_pair(args.paced, args.uncapped, args.holdout_states_run, args.q_absolute_tolerance,
+                            args.paced_evaluation, args.uncapped_evaluation)
     encoded = json.dumps(result, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

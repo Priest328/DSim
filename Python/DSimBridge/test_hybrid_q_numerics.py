@@ -1,6 +1,6 @@
 import unittest
 
-from hybrid_q_numerics import compare_tables, greedy_action
+from hybrid_q_numerics import compare_tables, greedy_action, frozen_outcomes_match
 
 
 class HybridQNumericsTests(unittest.TestCase):
@@ -25,3 +25,17 @@ class HybridQNumericsTests(unittest.TestCase):
     def test_missing_state_or_excessive_difference_fails(self):
         self.assertFalse(compare_tables({7: (0, 0, 0)}, {}, {7})["q_within_tolerance"])
         self.assertFalse(compare_tables({7: (0, 0, 0)}, {7: (1e-7, 0, 0)}, {7})["q_within_tolerance"])
+
+    def test_frozen_evaluation_requires_same_outcomes_and_unchanged_hash(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as temp:
+            roots = [Path(temp) / name for name in ("paced", "uncapped")]
+            for root in roots:
+                root.mkdir()
+                (root / "run_summary.json").write_text(json.dumps({"Complete": True, "GlobalQUpdates": 0,
+                    "InitialQHashSHA1": "hash", "FinalQHashSHA1": "hash"}))
+                (root / "episode_summary.csv").write_text("EpisodeSeed,FinishReason\n9900,GoalReached\n")
+            self.assertTrue(frozen_outcomes_match(*roots, "hash", "hash")["match"])
+            self.assertFalse(frozen_outcomes_match(*roots, "other", "hash")["match"])
