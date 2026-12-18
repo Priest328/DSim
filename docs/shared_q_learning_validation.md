@@ -26,6 +26,8 @@ New `shared_q_action_lifecycle.csv` logs `ActionRequested`, `ActionAccepted`, `A
 
 Final code revision after the source/test commits: `c69fd6f4283458f4d380ca22d6ca345ba189ee55`. The last source change centralized the already-used terminal constants and strengthened the independent checkpoint checker; it did not alter their numeric values. The map SHA-256 remains `7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772`. Build log: `Saved/Logs/DSim_Phase6B2_BuildTerminalTests.log`; automation: `Saved/Logs/DSim_Phase6B2_AutomationFinal.log` (15/15); Python: `Saved/Logs/DSim_Phase6B2_PythonTestsFinal.log` (62/62). Historical failed and successful Runs were not rewritten.
 
+After the documentation commit, a clean-worktree final-source Run 7040 (`dfbc5b1d3c175223586e9ba0e4681662ef4367de`) repeated the two-arena barrier-every-transition case: complete, 12 accepted/finalized/committed, policy version 6, zero unattributed reward, zero StateTree errors and strict contract PASS. The manifest has empty `git_status`. It is a correctness probe, not a new quality or throughput result.
+
 | Training seed | Arenas | Train Run | Train goals / timeouts | Active wall s | Frozen eval Run | Eval goals / 3 | Eval actions |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 8100 | 1 | 6900 | 3 / 0 | 10.215 | 7000 | 3 | 13 |
