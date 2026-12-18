@@ -35,6 +35,7 @@ def main() -> None:
     parser.add_argument("--process-commit-limit-gb", type=float, default=0)
     parser.add_argument("--only-pair", type=int)
     parser.add_argument("--reward-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--observation-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--stable-cover", action="store_true")
     parser.add_argument("--config-sha256")
     parser.add_argument("--checkpoint-identity")
@@ -56,6 +57,14 @@ def main() -> None:
     parser.add_argument('--quantize-nav-block-detection', action='store_true', help='Opt-in fixed-clock path-following block sample boundary')
     parser.add_argument('--fixed-timeout-probe', action='store_true', help='Opt-in stationary GoalOnly probe of the 65 s world-timer boundary')
     parser.add_argument('--fixed-training-pilot', action='store_true', help='Opt-in single-pair fixed-clock tabular training/evaluation pilot')
+    parser.add_argument('--shared-q', action='store_true', help='Opt-in central Q learner for physical arenas')
+    parser.add_argument('--sync-transitions', type=int, help='Per-arena accepted-transition interval')
+    parser.add_argument('--sync-episodes', type=int, help='Per-arena completed-episode interval')
+    parser.add_argument('--shared-q-alpha', type=float, default=0.3)
+    parser.add_argument('--shared-q-gamma', type=float, default=0.95)
+    parser.add_argument('--shared-q-epsilon', type=float, default=0.2)
+    parser.add_argument('--shared-q-evaluation-checkpoint', type=Path)
+    parser.add_argument('--shared-q-total-actions', type=int, help='Exact accepted-action budget across shared-Q collectors')
     parser.add_argument('--deterministic-bt-service', action='store_true', help='Opt-in fixed RL decision-service interval')
     parser.add_argument('--quantize-fixed-timers', action='store_true', help='Avoid 1/60 s float ties in fixed-clock world timers')
     parser.add_argument("--seeded-training-rng", action="store_true")
@@ -63,6 +72,24 @@ def main() -> None:
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    if args.shared_q:
+        sync_interval = args.sync_transitions if args.sync_transitions is not None else args.sync_episodes
+        if (args.benchmark_arenas not in (1, 2, 4) or
+                (args.sync_transitions is None) == (args.sync_episodes is None) or
+                (sync_interval or 0) < 1 or args.episodes < 1 or
+                not args.seeded_training_rng or not args.all_pairs_rl or
+                args.reward_version != 2 or args.observation_version != 2 or not args.stable_cover or
+                args.evaluation_table or args.resume_checkpoint or args.scripted_policy or args.fixed_actions is not None or
+                (args.shared_q_total_actions is not None and (args.shared_q_evaluation_checkpoint or args.total_episodes is not None or
+                    args.shared_q_total_actions < args.benchmark_arenas)) or
+                args.fixed_simulation_fps is not None or args.time_scale != 1 or
+                sorted(map(int, args.difficulty_pairs.split(','))) != list(range(args.benchmark_arenas)) or
+                (args.shared_q_evaluation_checkpoint is not None and not args.shared_q_evaluation_checkpoint.is_file())):
+            parser.error('Shared Q requires 1/2/4 validated pairs, one positive interval, v2 reward/observation, seeded RNG, slomo 1 and no fixed clock')
+        if not (0 < args.shared_q_alpha <= 1 and 0 <= args.shared_q_gamma <= 1 and 0 <= args.shared_q_epsilon <= 1):
+            parser.error('Invalid shared Q hyperparameters')
+    elif args.sync_transitions is not None or args.sync_episodes is not None or args.shared_q_evaluation_checkpoint is not None or args.shared_q_total_actions is not None:
+        parser.error('A synchronization interval requires --shared-q')
     if args.max_fps is not None and not 0 <= args.max_fps <= 240:
         parser.error('max-fps must be 0..240')
     if args.fixed_simulation_fps is not None and not 1 <= args.fixed_simulation_fps <= 240:
@@ -138,6 +165,16 @@ def main() -> None:
         command.append('-DSimFixedTimeoutProbe')
     if args.fixed_training_pilot:
         command.append('-DSimFixedTrainingPilot')
+    if args.shared_q:
+        command.extend(('-DSimSharedQLearner',
+                        f'-DSimSyncTransitions={args.sync_transitions}' if args.sync_transitions else f'-DSimSyncEpisodes={args.sync_episodes}',
+                        f'-DSimSharedQAlpha={args.shared_q_alpha}',
+                        f'-DSimSharedQGamma={args.shared_q_gamma}',
+                        f'-DSimSharedQEpsilon={args.shared_q_epsilon}'))
+        if args.shared_q_evaluation_checkpoint:
+            command.append(f'-DSimSharedQEvaluationCheckpoint={args.shared_q_evaluation_checkpoint.resolve()}')
+        if args.shared_q_total_actions is not None:
+            command.append('-DSimSharedQActionBudgets=' + ','.join(map(str, episode_budgets(args.shared_q_total_actions, args.benchmark_arenas))))
     if args.deterministic_bt_service:
         command.append('-DSimDeterministicBTService')
     if args.quantize_fixed_timers:
@@ -181,7 +218,7 @@ def main() -> None:
     if args.scripted_policy:
         command.append(f'-DSimScriptedPolicy={args.scripted_policy}')
     if args.goal_only:
-        if args.pair_limit!=1:parser.error('GoalOnly requires one pair')
+        if args.pair_limit!=1 and not args.shared_q:parser.error('GoalOnly requires one pair outside shared Q mode')
         command.append('-DSimGoalOnlyValidation')
     if args.seeded_training_rng:
         command.append("-DSimSeedTrainingRng")
@@ -195,6 +232,8 @@ def main() -> None:
         command.append(f"-DSimOnlyPair={args.only_pair}")
     if args.reward_version == 2:
         command.extend(("-DSimRewardSchemaVersion=2", f"-DSimRewardPairs={args.difficulty_pairs}"))
+    if args.observation_version == 2:
+        command.append('-DSimObservationVersion=2')
     if args.stable_cover:
         command.append(f"-DSimStableCoverPairs={args.difficulty_pairs}")
     tracked = [ROOT / "Content/Maps/L_TestMap.umap",
@@ -221,7 +260,7 @@ def main() -> None:
         "run_id": args.run_id, "scenario_seed": args.scenario_seed,
         "difficulty": args.difficulty or "legacy", "time_scale": args.time_scale,
         "episodes": args.episodes,
-        "observation_version": 1,
+        "observation_version": args.observation_version,
         "nav_audit": args.nav_audit, "pair_limit": args.pair_limit,
         "save_training": args.save_training, "pair0_double_q": args.double_q,
         "only_pair": args.only_pair,
@@ -246,6 +285,12 @@ def main() -> None:
         "quantize_nav_block_detection": args.quantize_nav_block_detection,
         "fixed_timeout_probe": args.fixed_timeout_probe,
         "fixed_training_pilot": args.fixed_training_pilot,
+        "shared_q": args.shared_q,
+        "synchronization_interval": {"transitions_per_arena": args.sync_transitions, "episodes_per_arena": args.sync_episodes},
+        "shared_q_hyperparameters": {"alpha": args.shared_q_alpha, "gamma": args.shared_q_gamma, "epsilon": args.shared_q_epsilon} if args.shared_q else None,
+        "shared_q_evaluation_checkpoint": str(args.shared_q_evaluation_checkpoint.resolve()) if args.shared_q_evaluation_checkpoint else None,
+        "shared_q_evaluation_checkpoint_sha256": hashlib.sha256(args.shared_q_evaluation_checkpoint.read_bytes()).hexdigest() if args.shared_q_evaluation_checkpoint else None,
+        "shared_q_action_budgets": episode_budgets(args.shared_q_total_actions, args.benchmark_arenas) if args.shared_q_total_actions is not None else None,
         "deterministic_bt_service": args.deterministic_bt_service,
         "quantize_fixed_timers": args.quantize_fixed_timers,
         "insights_trace": args.insights_trace,
@@ -272,11 +317,12 @@ def main() -> None:
     try:
         deadline = time.monotonic() + args.timeout
         while time.monotonic() < deadline:
-            if args.fixed_actions is not None:
+            if args.fixed_actions is not None or args.shared_q_total_actions is not None:
                 summary_path = out / 'run_summary.json'
                 if summary_path.exists():
                     summary = json.loads(summary_path.read_text())
-                    if not summary.get('Complete') or not summary.get('FixedActionBudgetMode') or summary.get('ExecutedActions') != args.fixed_actions:
+                    exact_actions = args.fixed_actions if args.fixed_actions is not None else args.shared_q_total_actions
+                    if not summary.get('Complete') or summary.get('ExecutedActions') != exact_actions or (args.fixed_actions is not None and not summary.get('FixedActionBudgetMode')):
                         raise RuntimeError(f"Fixed action run incomplete or mismatched: {summary}")
                     break
                 if process.poll() is not None:
@@ -337,11 +383,12 @@ def main() -> None:
         with path.open(encoding="utf-8") as file:
             all_rows.extend(csv.DictReader(file))
     actions = sum(sum(int(row[key]) for key in ("TowardGoalCount", "TowardCoverCount", "RandomMoveCount")) for row in all_rows)
-    if args.fixed_actions is not None:
+    if args.fixed_actions is not None or args.shared_q_total_actions is not None:
         summary=json.loads((out/'run_summary.json').read_text())
-        if actions != args.fixed_actions or summary['ExecutedActions'] != args.fixed_actions or not summary['Complete']:
+        exact_actions = args.fixed_actions if args.fixed_actions is not None else args.shared_q_total_actions
+        if actions != exact_actions or summary['ExecutedActions'] != exact_actions or not summary['Complete']:
             raise RuntimeError('Fixed workload action counters do not reconcile')
-        if args.fixed_simulation_fps is not None:
+        if args.fixed_simulation_fps is not None and args.fixed_actions is not None:
             validate_fixed_clock_summary(summary, args.fixed_actions, args.fixed_simulation_fps)
     (out / "run_metrics.json").write_text(json.dumps({"wall_seconds": wall_seconds,
         "episodes": len(all_rows), "executed_actions": actions,

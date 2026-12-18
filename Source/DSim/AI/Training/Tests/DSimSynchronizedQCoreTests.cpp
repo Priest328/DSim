@@ -1,0 +1,103 @@
+#include "Misc/AutomationTest.h"
+#include "DSim/AI/Training/DSimSynchronizedQCore.h"
+#include <limits>
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimSynchronizedQCoreTest, "DSim.Learning.SynchronizedQCore",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDSimSynchronizedQCoreTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FDSimSynchronizedQCore Core;
+	TestFalse(TEXT("Reject duplicate arena ids"), Core.Configure({0, 0}, 2, 0.5f, 0.95f));
+	TestTrue(TEXT("Two collectors configured"), Core.Configure({0, 1}, 2, 0.5f, 0.95f));
+	FDSimSyncQTransition A;
+	A.PairIndex = 0; A.EpisodeId = 1; A.StepIndex = 1; A.State = 7;
+	A.Action = EBotAction::TowardGoal; A.Reward = 1.0f; A.bTerminal = true;
+	TestTrue(TEXT("First accepted"), Core.Record(A, 1.0));
+	TestTrue(TEXT("Simulation progress recorded"), Core.SetSimulationSeconds(0, 0.5));
+	TestFalse(TEXT("Simulation time cannot move backward"), Core.SetSimulationSeconds(0, 0.4));
+	TestFalse(TEXT("Duplicate rejected"), Core.Record(A, 1.1));
+	A.StepIndex = 2;
+	TestFalse(TEXT("Next action after terminal rejected"), Core.Record(A, 1.2));
+	A.EpisodeId = 2; A.StepIndex = 1; A.Reward = 2.0f;
+	TestTrue(TEXT("Reset preserves pending buffer"), Core.Record(A, 2.0));
+	TestTrue(TEXT("Collector zero waits at quota"), Core.IsBlocked(0));
+	TestFalse(TEXT("Other collector can continue"), Core.IsBlocked(1));
+	TestFalse(TEXT("Cannot synchronize early"), Core.CanSynchronize());
+	TestEqual(TEXT("Snapshot remains initial before barrier"), Core.GetPolicyQ(0, 7, EBotAction::TowardGoal), 0.0f);
+	A.PairIndex = 1; A.EpisodeId = 1; A.Reward = 3.0f;
+	TestTrue(TEXT("Second collector first"), Core.Record(A, 3.0));
+	A.EpisodeId = 2; A.Reward = 4.0f;
+	TestTrue(TEXT("Second collector second"), Core.Record(A, 4.0));
+	TestTrue(TEXT("Barrier ready"), Core.CanSynchronize());
+	TestTrue(TEXT("Barrier applied"), Core.Synchronize(5.0));
+	TestEqual(TEXT("Four updates applied once"), Core.GetAppliedTransitions(), int64(4));
+	TestEqual(TEXT("Policy version one"), Core.GetPolicyVersion(), 1);
+	TestEqual(TEXT("Both snapshots version one"), Core.GetCollector(0)->PolicyVersion, Core.GetCollector(1)->PolicyVersion);
+	TestTrue(TEXT("Deterministic ordered Q"), FMath::IsNearlyEqual(Core.GetGlobalQ(7, EBotAction::TowardGoal), 2.9375f));
+	TestTrue(TEXT("Snapshots match global"), FMath::IsNearlyEqual(Core.GetPolicyQ(0, 7, EBotAction::TowardGoal), Core.GetPolicyQ(1, 7, EBotAction::TowardGoal)));
+	TestTrue(TEXT("Wait measured"), Core.GetCollector(0)->TotalWaitSeconds >= 3.0);
+	TestFalse(TEXT("No double apply"), Core.Synchronize(6.0));
+	TestTrue(TEXT("Finished collector accepted"), Core.FinishCollector(1, 7.0));
+	A.PairIndex = 0; A.EpisodeId = 3; A.StepIndex = 1; A.Reward = 1.0f;
+	TestTrue(TEXT("Continuing collector first"), Core.Record(A, 8.0));
+	TestFalse(TEXT("Not ready while unfinished collector below quota"), Core.CanSynchronize());
+	TestTrue(TEXT("Early finish flushes partial buffer"), Core.FinishCollector(0, 9.0));
+	TestTrue(TEXT("Partial final barrier ready"), Core.CanSynchronize());
+	TestTrue(TEXT("Partial final barrier applied"), Core.Synchronize(10.0));
+	TestEqual(TEXT("All five updates applied"), Core.GetAppliedTransitions(), int64(5));
+	FDSimObservation Observation;
+	Observation.SchemaVersion = 2;
+	Observation.Values.Init(0.0f, 13);
+	Observation.Values[0] = 0.15f;
+	Observation.Values[10] = 1.0f;
+	int32 State = 0;
+	TestTrue(TEXT("V2 state accepts finite observations"), FDSimSynchronizedQCore::StateFromObservation(Observation, State));
+	Observation.Values[0] = std::numeric_limits<float>::quiet_NaN();
+	TestFalse(TEXT("NaN observation rejected"), FDSimSynchronizedQCore::StateFromObservation(Observation, State));
+	FDSimSynchronizedQCore EpisodeCore;
+	TestTrue(TEXT("Episode barrier configured"), EpisodeCore.ConfigureEpisodes({0, 1}, 1, 0.5f, 0.95f));
+	FDSimSyncQTransition E;
+	E.PairIndex=0; E.EpisodeId=1; E.StepIndex=1; E.State=7; E.Action=EBotAction::TowardGoal; E.Reward=1; E.bTerminal=true;
+	TestTrue(TEXT("First episode transition"), EpisodeCore.Record(E, 1.0));
+	TestTrue(TEXT("First episode completed"), EpisodeCore.CompleteEpisode(0, 1, 2.0));
+	TestTrue(TEXT("Episode barrier blocks first collector"), EpisodeCore.IsBlocked(0));
+	TestFalse(TEXT("Second collector still active"), EpisodeCore.IsBlocked(1));
+	E.PairIndex=1;
+	TestTrue(TEXT("Second episode transition"), EpisodeCore.Record(E, 3.0));
+	TestTrue(TEXT("Second episode completed"), EpisodeCore.CompleteEpisode(1, 1, 4.0));
+	TestTrue(TEXT("Episode barrier ready"), EpisodeCore.CanSynchronize());
+	TestTrue(TEXT("Episode barrier applied"), EpisodeCore.Synchronize(5.0));
+	TestEqual(TEXT("Two episode transitions applied"), EpisodeCore.GetAppliedTransitions(), int64(2));
+	TestFalse(TEXT("No empty second episode barrier"), EpisodeCore.CanSynchronize());
+	FDSimSynchronizedQCore Reordered;
+	TestTrue(TEXT("Reordered core configured"), Reordered.Configure({0, 1}, 1, 0.5f, 0.95f));
+	E.PairIndex=1; E.Reward=3;
+	TestTrue(TEXT("Reverse callback first"), Reordered.Record(E, 1.0));
+	E.PairIndex=0; E.Reward=1;
+	TestTrue(TEXT("Reverse callback second"), Reordered.Record(E, 2.0));
+	TestTrue(TEXT("Reverse order barrier"), Reordered.Synchronize(3.0));
+	TestTrue(TEXT("Sorted update order independent of callback order"),
+		FMath::IsNearlyEqual(Reordered.GetGlobalQ(7, EBotAction::TowardGoal), 1.75f));
+	TMap<int32, TArray<float>> Snapshot = Reordered.GetGlobalTable();
+	FDSimSynchronizedQCore Restored;
+	TestTrue(TEXT("Checkpoint target configured"), Restored.Configure({0, 1}, 1, 0.5f, 0.95f));
+	TestTrue(TEXT("Table and policy metadata restored"), Restored.InstallTable(Snapshot, Reordered.GetPolicyVersion(), Reordered.GetAppliedTransitions()));
+	TestEqual(TEXT("Restored version"), Restored.GetPolicyVersion(), Reordered.GetPolicyVersion());
+	TestTrue(TEXT("Restored Q"), FMath::IsNearlyEqual(Restored.GetPolicyQ(0, 7, EBotAction::TowardGoal), 1.75f));
+	FRandomStream Arena0(6100 ^ 0x4D595DF4);
+	FRandomStream Arena1(6100 ^ (0x4D595DF4 + 131));
+	FRandomStream Arena0Replay(6100 ^ 0x4D595DF4);
+	const float First0 = Arena0.FRand();
+	const float First1 = Arena1.FRand();
+	TestTrue(TEXT("Policy RNG streams differ"), !FMath::IsNearlyEqual(First0, First1));
+	TestEqual(TEXT("Arena zero first draw reproducible"), First0, Arena0Replay.FRand());
+	Arena1.FRand(); Arena1.FRand();
+	TestEqual(TEXT("Arena one draws do not change arena zero"), Arena0.FRand(), Arena0Replay.FRand());
+	return true;
+}
+
+#endif

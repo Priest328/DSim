@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "DSim/AI/Training/DSimTrainingTypes.h"
 #include "DSim/AI/Training/DSimAgentTypes.h"
+#include "DSim/AI/Training/DSimSynchronizedQCore.h"
 #include "DSim/Character/Drone/DSimDronePawn.h"
 #include "DSimSimulationManager.generated.h"
 
@@ -121,6 +122,8 @@ struct FDSimExperimentPairRuntime
 	UPROPERTY()
 	int32 CompletedEpisodes = 0;
 	int64 TotalExecutedActions = 0;
+	double CompletedSimulationSeconds = 0.0;
+	double SharedQAttributedTerminalReward = 0.0;
 	int64 FixedObservedTransitions = 0;
 	int32 GoalReachedCount = 0;
 	int32 BotKilledCount = 0;
@@ -193,6 +196,11 @@ public:
 	void SetPairBrainPaused(int32 PairIndex, bool bPaused);
 	bool IsPairDecisionPaused(int32 PairIndex) const;
 	bool IsFixedWorkloadQuotaReached(int32 PairIndex) const;
+	bool IsSynchronizedPolicyBlocked(int32 PairIndex) const;
+	bool SelectSynchronizedAction(int32 PairIndex, const FDSimObservation& Observation, EBotAction& OutAction);
+	void RecordSynchronizedTransition(const FDSimStepResult& Result, int32 DecisionPolicyVersion, float AttributedUnassignedReward = 0.0f);
+	int32 GetSynchronizedPolicyVersion(int32 PairIndex) const;
+	float GetSynchronizedTerminalReward(EDSimEpisodeFinishReason Reason) const;
 	float ScenarioRandomForBot(AActor* Bot, float Minimum, float Maximum);
 
 	UFUNCTION(BlueprintCallable, Category = "DSim|Events")
@@ -210,6 +218,26 @@ public:
 private:
 	void ValidateBenchmarkArenas();
 	void HandleFixedWorkloadTransition(const FDSimStepResult& Result);
+	void SynchronizeSharedPolicy();
+	bool WriteSharedQCheckpoint();
+	bool LoadSharedQCheckpoint(const FString& Path);
+	bool bSharedQLearner = false;
+	bool bSharedQEvaluationOnly = false;
+	FString SharedQEvaluationCheckpoint;
+	bool bSharedQEpisodeBarrier = false;
+	int32 SharedQInterval = 0;
+	TArray<int32> SharedQActionBudgets;
+	float SharedQAlpha = 0.3f;
+	float SharedQGamma = 0.95f;
+	float SharedQEpsilon = 0.2f;
+	FDSimSynchronizedQCore SharedQ;
+	TMap<int32, FRandomStream> SharedQStreams;
+	FString SharedBarrierRows;
+	FString SharedTransitionRows;
+	FString SharedRewardRows;
+	FString SharedQInitialHash;
+	FString SharedQFinalHash;
+	double SharedQUnattributedRewardTotal = 0.0;
 	int32 BenchmarkArenaCount = 0;
 	TArray<int32> FixedActionBudgets;
 	int64 FixedWorldSteps = 0;

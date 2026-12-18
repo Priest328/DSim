@@ -272,7 +272,8 @@ bool UDSimBotAgentComponent::RequestAction(FDSimAction& OutAction)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_RequestAction);
 	if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this);
-		Manager && Manager->IsFixedWorkloadQuotaReached(CurrentId.Agent.PairIndex)) return false;
+		Manager && (Manager->IsFixedWorkloadQuotaReached(CurrentId.Agent.PairIndex) ||
+			Manager->IsSynchronizedPolicyBlocked(CurrentId.Agent.PairIndex))) return false;
 	if (!bEpisodeActive || !IsValid(Backend) || bActionPending) return false;
 	const FDSimObservation CurrentObservation = Observe();
 	if (!Backend->SelectAction(CurrentObservation, GetActionSpec(), OutAction)) return false;
@@ -293,7 +294,8 @@ bool UDSimBotAgentComponent::SubmitActionWithObservation(const FDSimAction& Acti
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SubmitActionWithObservation);
 	if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this);
-		Manager && Manager->IsFixedWorkloadQuotaReached(CurrentId.Agent.PairIndex)) return false;
+		Manager && (Manager->IsFixedWorkloadQuotaReached(CurrentId.Agent.PairIndex) ||
+			Manager->IsSynchronizedPolicyBlocked(CurrentId.Agent.PairIndex))) return false;
 	if (!bEpisodeActive || !IsValid(Backend) || bActionPending || Action.Kind != EDSimActionKind::Discrete ||
 		(!GetActionSpec().DiscreteActions.Contains(Action.DiscreteAction) &&
 		!(Backend->AllowsLegacyNone() && Action.DiscreteAction == EBotAction::None))) return false;

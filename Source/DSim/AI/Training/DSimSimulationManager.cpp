@@ -40,6 +40,7 @@
 #include "EngineUtils.h"
 #include "Trace/Trace.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/SecureHash.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/UObjectIterator.h"
 #include <limits>
@@ -243,6 +244,8 @@ void ADSimSimulationManager::BeginPlay()
 		if (CoverPairs.Contains(PairIndex) ||
 			(ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase) && ScenarioDifficultyPairs.Contains(PairIndex)))
 			PairConfigs[PairIndex].bStableCover = true;
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) && PairConfigs[PairIndex].bEnabled)
+			PairConfigs[PairIndex].PolicyBackendClass = UDSimSynchronizedQPolicyBackend::StaticClass();
 		if (PairLimit > 0 && PairIndex >= PairLimit)
 		{
 			PairConfigs[PairIndex].bEnabled = false;
@@ -269,6 +272,33 @@ void ADSimSimulationManager::BeginPlay()
 			PairConfigs[PairIndex].bLoadInitialTrainingFileOnExperimentStart = true;
 			PairConfigs[PairIndex].bSaveTrainingDataAfterEachEpisode = false;
 		}
+	}
+	bSharedQLearner = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner"));
+	if (bSharedQLearner)
+	{
+		bSharedQEvaluationOnly = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEvaluationCheckpoint="), SharedQEvaluationCheckpoint);
+		const bool bTransitions = FParse::Value(FCommandLine::Get(), TEXT("DSimSyncTransitions="), SharedQInterval);
+		bSharedQEpisodeBarrier = !bTransitions && FParse::Value(FCommandLine::Get(), TEXT("DSimSyncEpisodes="), SharedQInterval);
+		if (BenchmarkArenaCount < 1 || BenchmarkArenaCount > 4 || SharedQInterval < 1 ||
+			(bTransitions && FParse::Param(FCommandLine::Get(), TEXT("DSimSyncEpisodes"))) ||
+			(!bTransitions && !bSharedQEpisodeBarrier) || !bSeedTrainingRng ||
+			(!bSharedQEvaluationOnly && !FParse::Param(FCommandLine::Get(), TEXT("DSimFreshTraining"))) ||
+			(bSharedQEvaluationOnly && !FPaths::FileExists(SharedQEvaluationCheckpoint)) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimPythonPolicy")) ||
+			!FixedActionBudgets.IsEmpty())
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Requires 1..4 physical pairs, one positive barrier interval, fresh seeded training and no external policy"));
+		FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQAlpha="), SharedQAlpha);
+		FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQGamma="), SharedQGamma);
+		FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEpsilon="), SharedQEpsilon);
+		if (!FMath::IsFinite(SharedQEpsilon) || SharedQEpsilon < 0.f || SharedQEpsilon > 1.f)
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid epsilon"));
+		for (int32 PairIndex = 0; PairIndex < BenchmarkArenaCount; ++PairIndex)
+			if (!PairConfigs[PairIndex].bEnabled || PairConfigs[PairIndex].ObservationVersion != 2 ||
+				PairConfigs[PairIndex].RewardSchemaVersion != 2 || !PairConfigs[PairIndex].bStableCover)
+				UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Pair %d must use observation v2, reward v2 and stable cover"), PairIndex);
+		UE_LOG(LogTemp, Display, TEXT("[SharedQ] arenas=%d mode=%s interval=%d alpha=%.6f gamma=%.6f epsilon=%.6f"),
+			BenchmarkArenaCount, bSharedQEpisodeBarrier ? TEXT("episodes") : TEXT("transitions"),
+			SharedQInterval, SharedQAlpha, SharedQGamma, SharedQEpsilon);
 	}
 
 	FString BudgetList;
@@ -302,6 +332,21 @@ void ADSimSimulationManager::BeginPlay()
 				UE_LOG(LogTemp, Fatal, TEXT("[Benchmark] Episode budgets must be positive integers"));
 			PairConfigs[I].EpisodesCount=FCString::Atoi(*Budgets[I]);
 			UE_LOG(LogTemp, Display, TEXT("[BenchmarkBudget] pair=%d episodes=%d"), I, PairConfigs[I].EpisodesCount);
+		}
+	}
+	FString SharedActionList;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQActionBudgets="), SharedActionList, false))
+	{
+		TArray<FString> Tokens;
+		SharedActionList.ParseIntoArray(Tokens, TEXT(","), false);
+		if (!bSharedQLearner || bSharedQEvaluationOnly || Tokens.Num() != BenchmarkArenaCount || !BudgetList.IsEmpty())
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid action-budget configuration"));
+		for (int32 PairIndex=0; PairIndex<Tokens.Num(); ++PairIndex)
+		{
+			if (!Tokens[PairIndex].IsNumeric() || FCString::Atoi(*Tokens[PairIndex]) < 1)
+				UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid action budget pair=%d"), PairIndex);
+			SharedQActionBudgets.Add(FCString::Atoi(*Tokens[PairIndex]));
+			PairConfigs[PairIndex].EpisodesCount = 1000000;
 		}
 	}
 	BuildRuntimes();
@@ -449,6 +494,32 @@ void ADSimSimulationManager::StartExperiment()
 	PerformanceSamplingWallSeconds = 0.0;
 	PerformanceErrorCount = 0;
 	CpuPercentSum = RamMBSum = PeakCpuPercent = PeakRamMB = 0.0;
+	if (bSharedQLearner)
+	{
+		TArray<int32> ActivePairs;
+		SharedQStreams.Reset();
+		for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+			if (PairConfigs[PairIndex].bEnabled)
+			{
+				ActivePairs.Add(PairIndex);
+				FRandomStream& Stream = SharedQStreams.Add(PairIndex);
+				Stream.Initialize((bScenarioSeedOverride ? ScenarioSeedBase : PairConfigs[PairIndex].RandomSeed) ^ (0x4D595DF4 + PairIndex * 131));
+			}
+		const bool bConfigured = bSharedQEpisodeBarrier
+			? SharedQ.ConfigureEpisodes(ActivePairs, SharedQInterval, SharedQAlpha, SharedQGamma)
+			: SharedQ.Configure(ActivePairs, SharedQInterval, SharedQAlpha, SharedQGamma);
+		if (!bConfigured) UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid central learner configuration"));
+		SharedQInitialHash = TEXT("DA39A3EE5E6B4B0D3255BFEF95601890AFD80709");
+		if (bSharedQEvaluationOnly && !LoadSharedQCheckpoint(SharedQEvaluationCheckpoint))
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Cannot load frozen Q checkpoint: %s"), *SharedQEvaluationCheckpoint);
+		SharedQFinalHash = SharedQInitialHash;
+		SharedBarrierRows = TEXT("PolicyVersion,AppliedTransitions,BarrierWallSeconds,PairIndex,PairExecutedActions,PairCompletedEpisodes,PairWaitingWallSeconds\n");
+		SharedTransitionRows = TEXT("PairIndex,EpisodeId,StepIndex,PolicyVersion,State,Action,Reward,NextState,Terminal,WorldSeconds\n");
+		SharedRewardRows = TEXT("PairIndex,EpisodeId,AgentUnassignedReward,AttributedToLastTransition,RemainingUnattributedReward\n");
+		SharedQUnattributedRewardTotal = 0.0;
+		if (!bSharedQEvaluationOnly && !WriteSharedQCheckpoint())
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Cannot save initial policy checkpoint"));
+	}
 	TSet<FString> OutputDirectories;
 	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
 	{
@@ -527,6 +598,15 @@ void ADSimSimulationManager::StopExperiment()
 			!FFileHelper::SaveStringToFile(FixedTransitionTraceRows, *(BuildRunDirectory() / TEXT("transition_trace.csv"))) ||
 			!FFileHelper::SaveStringToFile(FixedEventTraceRows, *(BuildRunDirectory() / TEXT("event_trace.csv"))))
 			RecordPerformanceError(INDEX_NONE, TEXT("FixedClockTraceWrite"), BuildRunDirectory());
+	}
+	if (bSharedQLearner)
+	{
+		if (SharedQ.CanSynchronize()) SynchronizeSharedPolicy();
+		IFileManager::Get().MakeDirectory(*BuildRunDirectory(), true);
+		if (!FFileHelper::SaveStringToFile(SharedBarrierRows, *(BuildRunDirectory() / TEXT("shared_q_barriers.csv"))) ||
+			!FFileHelper::SaveStringToFile(SharedTransitionRows, *(BuildRunDirectory() / TEXT("shared_q_transitions.csv"))) ||
+			!FFileHelper::SaveStringToFile(SharedRewardRows, *(BuildRunDirectory() / TEXT("shared_q_rewards.csv"))))
+			RecordPerformanceError(INDEX_NONE, TEXT("SharedQTelemetryWrite"), BuildRunDirectory());
 	}
 	if (bPerformanceMonitoringEnabled) SampleProcessPerformance();
 	WriteRunSummary();
@@ -610,6 +690,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	Runtime.EpisodeWallStartedAt = FPlatformTime::Seconds();
 	Runtime.EpisodeErrorCount = 0;
 	Runtime.bEpisodeSaveSucceeded = true;
+	Runtime.SharedQAttributedTerminalReward = 0.0;
 	Runtime.PausedWorldSeconds = 0.0f;
 	Runtime.bDecisionPaused = false;
 	Runtime.LastEpisodeResult = FDSimEpisodeResult();
@@ -660,6 +741,12 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		{
 			if (!IsValid(Runtime.ActivePolicyBackend) || Runtime.ActivePolicyBackend->GetClass() != Config.PolicyBackendClass)
 				Runtime.ActivePolicyBackend = NewObject<UDSimPolicyBackend>(Agent, Config.PolicyBackendClass);
+			if (bSharedQLearner)
+			{
+				UDSimSynchronizedQPolicyBackend* SharedBackend = Cast<UDSimSynchronizedQPolicyBackend>(Runtime.ActivePolicyBackend);
+				if (!SharedBackend) UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid collector backend pair=%d"), PairIndex);
+				SharedBackend->Initialize(this, PairIndex);
+			}
 			Runtime.ActivePolicyBackend->ConfigureExternal(Config.PolicyServerUrl, Config.PolicyResponseTimeoutSeconds);
 			Runtime.ActivePolicyBackend->SetGymControlled(Config.bGymControlled);
 			Agent->SetPolicyBackend(Runtime.ActivePolicyBackend);
@@ -691,6 +778,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	}
 
 	StartPairLogic(PairIndex);
+	if (bSharedQLearner && SharedQ.IsBlocked(PairIndex)) SetPairBrainPaused(PairIndex, true);
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe")) && IsValid(Config.Bot))
 	{
 		// Isolate the world-timer boundary from goal movement and policy decisions.
@@ -761,11 +849,25 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 		}
 	}
 	if (!bFinishedByAgent && Runtime.ActiveAlgorithm) Runtime.ActiveAlgorithm->EndEpisode(FinishReason);
+	if (bSharedQLearner)
+	{
+		const double Remaining = Runtime.LastEpisodeResult.UnassignedReward - Runtime.SharedQAttributedTerminalReward;
+		SharedRewardRows += FString::Printf(TEXT("%d,%d,%.9f,%.9f,%.9f\n"), PairIndex, Runtime.CurrentEpisodeId,
+			Runtime.LastEpisodeResult.UnassignedReward, Runtime.SharedQAttributedTerminalReward, Remaining);
+		SharedQUnattributedRewardTotal += Remaining;
+	}
 	if (FinishReason == EDSimEpisodeFinishReason::ExternalPolicyError)
 		RecordPerformanceError(PairIndex, TEXT("ExternalPolicyError"), TEXT("Episode terminated by external policy"));
 
 	SavePairOutputs(PairIndex, FinishReason);
 	Runtime.TotalExecutedActions += Runtime.LastEpisodeResult.CompletedActions;
+	if (SharedQActionBudgets.IsValidIndex(PairIndex))
+	{
+		if (Runtime.TotalExecutedActions > SharedQActionBudgets[PairIndex])
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Accepted actions exceed exact budget pair=%d"), PairIndex);
+		if (Runtime.TotalExecutedActions == SharedQActionBudgets[PairIndex])
+			Config.EpisodesCount = Runtime.CompletedEpisodes + 1;
+	}
 	if (!FixedActionBudgets.IsEmpty() && Runtime.TotalExecutedActions != Runtime.FixedObservedTransitions)
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Pair %d transition/action count mismatch: %lld/%lld"),
 			PairIndex, Runtime.FixedObservedTransitions, Runtime.TotalExecutedActions);
@@ -787,6 +889,22 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 	}
 
 	Runtime.CompletedEpisodes++;
+	Runtime.CompletedSimulationSeconds += GetWorld() ? FMath::Max(0.0, static_cast<double>(GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds)) : 0.0;
+	if (bSharedQLearner && !bSharedQEvaluationOnly)
+	{
+		if (!SharedQ.SetSimulationSeconds(PairIndex, Runtime.CompletedSimulationSeconds))
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid simulation-time progress pair=%d"), PairIndex);
+		if (!SharedQ.CompleteEpisode(PairIndex, Runtime.CurrentEpisodeId, FPlatformTime::Seconds()))
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid episode completion pair=%d episode=%d"), PairIndex, Runtime.CurrentEpisodeId);
+		const double RemainingUnattributed = Runtime.LastEpisodeResult.UnassignedReward - Runtime.SharedQAttributedTerminalReward;
+		if (!FMath::IsNearlyZero(RemainingUnattributed))
+			UE_LOG(LogTemp, Warning, TEXT("[SharedQ] Terminal reward outside executed transitions pair=%d episode=%d amount=%.6f"),
+				PairIndex, Runtime.CurrentEpisodeId, RemainingUnattributed);
+		if (Runtime.CompletedEpisodes >= Config.EpisodesCount &&
+			!SharedQ.FinishCollector(PairIndex, FPlatformTime::Seconds()))
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Failed to close collector pair=%d"), PairIndex);
+		if (SharedQ.CanSynchronize()) SynchronizeSharedPolicy();
+	}
 	if (!FixedActionBudgets.IsEmpty() && Runtime.TotalExecutedActions == FixedActionBudgets[PairIndex])
 		Config.EpisodesCount = Runtime.CompletedEpisodes;
 	if (bStoppingExperiment) return;
@@ -835,6 +953,231 @@ bool ADSimSimulationManager::IsFixedWorkloadQuotaReached(int32 PairIndex) const
 {
 	return FixedActionBudgets.IsValidIndex(PairIndex) && PairRuntimes.IsValidIndex(PairIndex) &&
 		PairRuntimes[PairIndex].FixedObservedTransitions >= FixedActionBudgets[PairIndex];
+}
+
+bool ADSimSimulationManager::IsSynchronizedPolicyBlocked(int32 PairIndex) const
+{
+	const FDSimSyncQCollector* Collector = bSharedQLearner ? SharedQ.GetCollector(PairIndex) : nullptr;
+	return bSharedQLearner && (SharedQ.IsBlocked(PairIndex) ||
+		(SharedQActionBudgets.IsValidIndex(PairIndex) && Collector &&
+			Collector->ExecutedActions >= SharedQActionBudgets[PairIndex]));
+}
+
+int32 ADSimSimulationManager::GetSynchronizedPolicyVersion(int32 PairIndex) const
+{
+	const FDSimSyncQCollector* Collector = bSharedQLearner ? SharedQ.GetCollector(PairIndex) : nullptr;
+	return Collector ? Collector->PolicyVersion : INDEX_NONE;
+}
+
+bool ADSimSimulationManager::SelectSynchronizedAction(int32 PairIndex, const FDSimObservation& Observation, EBotAction& OutAction)
+{
+	if (!bSharedQLearner || !SharedQStreams.Contains(PairIndex)) return false;
+	int32 State = 0;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, State))
+	{
+		RecordPerformanceError(PairIndex, TEXT("SharedQObservation"), TEXT("Nonfinite or invalid schema"));
+		return false;
+	}
+	return SharedQ.SelectAction(PairIndex, State, bSharedQEvaluationOnly ? 0.0f : SharedQEpsilon,
+		SharedQStreams.FindChecked(PairIndex), OutAction);
+}
+
+float ADSimSimulationManager::GetSynchronizedTerminalReward(EDSimEpisodeFinishReason Reason) const
+{
+	switch (Reason)
+	{
+	case EDSimEpisodeFinishReason::GoalReached: return 1.0f;
+	case EDSimEpisodeFinishReason::BotKilledByDrone: return -1.0f;
+	case EDSimEpisodeFinishReason::DroneCrashed: return 0.4f;
+	case EDSimEpisodeFinishReason::Timeout: return -0.2f;
+	default: return 0.0f;
+	}
+}
+
+void ADSimSimulationManager::RecordSynchronizedTransition(const FDSimStepResult& Result, int32 DecisionPolicyVersion, float AttributedUnassignedReward)
+{
+	if (!bSharedQLearner) return;
+	if (bSharedQEvaluationOnly) return;
+	const int32 PairIndex = Result.Id.Agent.PairIndex;
+	int32 State = 0, NextState = 0;
+	if (!PairRuntimes.IsValidIndex(PairIndex) || Result.Id.Agent.RunId != RunId ||
+		Result.Id.EpisodeId != PairRuntimes[PairIndex].CurrentEpisodeId || Result.bAborted ||
+		!FMath::IsFinite(AttributedUnassignedReward) ||
+		DecisionPolicyVersion != GetSynchronizedPolicyVersion(PairIndex) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, State) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextState))
+		UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid/stale transition pair=%d episode=%d step=%d"), PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex);
+	FDSimSyncQTransition Transition;
+	Transition.PairIndex = PairIndex;
+	Transition.EpisodeId = Result.Id.EpisodeId;
+	Transition.StepIndex = Result.Id.StepIndex;
+	Transition.State = State;
+	Transition.Action = Result.Action.DiscreteAction;
+	Transition.Reward = Result.Reward;
+	Transition.NextState = NextState;
+	Transition.bTerminal = Result.bTerminated || Result.bTruncated;
+	const FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
+	const double SimSeconds = Runtime.CompletedSimulationSeconds + (GetWorld()
+		? FMath::Max(0.0, static_cast<double>(GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds)) : 0.0);
+	if (!SharedQ.SetSimulationSeconds(PairIndex, SimSeconds))
+		UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Nonmonotonic simulation time pair=%d"), PairIndex);
+	if (!SharedQ.Record(Transition, FPlatformTime::Seconds()))
+		UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Duplicate, invalid, or over-quota transition pair=%d episode=%d step=%d"), PairIndex, Transition.EpisodeId, Transition.StepIndex);
+	if (SharedQActionBudgets.IsValidIndex(PairIndex) && SharedQ.GetCollector(PairIndex)->ExecutedActions > SharedQActionBudgets[PairIndex])
+		UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Extra executed action pair=%d"), PairIndex);
+	PairRuntimes[PairIndex].SharedQAttributedTerminalReward += AttributedUnassignedReward;
+	SharedTransitionRows += FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%.9f,%d,%d,%.9f\n"),
+		PairIndex, Transition.EpisodeId, Transition.StepIndex, DecisionPolicyVersion, Transition.State,
+		static_cast<int32>(Transition.Action), Transition.Reward, Transition.NextState,
+		Transition.bTerminal ? 1 : 0, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
+	if (IsSynchronizedPolicyBlocked(PairIndex) && PairRuntimes[PairIndex].bEpisodeRunning) SetPairBrainPaused(PairIndex, true);
+	if (SharedQ.CanSynchronize() && !Transition.bTerminal) SynchronizeSharedPolicy();
+}
+
+void ADSimSimulationManager::SynchronizeSharedPolicy()
+{
+	if (!bSharedQLearner || !SharedQ.CanSynchronize()) return;
+	const double Started = FPlatformTime::Seconds();
+	if (!SharedQ.Synchronize(Started)) UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Barrier rejected"));
+	if (!WriteSharedQCheckpoint()) UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Atomic checkpoint save failed"));
+	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+	{
+		if (!PairConfigs[PairIndex].bEnabled) continue;
+		const FDSimSyncQCollector* Collector = SharedQ.GetCollector(PairIndex);
+		if (!Collector) UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Missing collector pair=%d"), PairIndex);
+		SharedBarrierRows += FString::Printf(TEXT("%d,%lld,%.9f,%d,%lld,%d,%.9f\n"),
+			SharedQ.GetPolicyVersion(), SharedQ.GetAppliedTransitions(), FPlatformTime::Seconds() - Started,
+			PairIndex, Collector->ExecutedActions, Collector->CompletedEpisodes, Collector->TotalWaitSeconds);
+		if (PairRuntimes.IsValidIndex(PairIndex) && PairRuntimes[PairIndex].bEpisodeRunning && !IsSynchronizedPolicyBlocked(PairIndex))
+			SetPairBrainPaused(PairIndex, false);
+	}
+	UE_LOG(LogTemp, Display, TEXT("[SharedQ] barrier=%lld policy=%d applied=%lld wall=%.6f"),
+		SharedQ.GetBarrierCount(), SharedQ.GetPolicyVersion(), SharedQ.GetAppliedTransitions(), FPlatformTime::Seconds() - Started);
+}
+
+bool ADSimSimulationManager::WriteSharedQCheckpoint()
+{
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetNumberField(TEXT("SchemaVersion"), 1);
+	Root->SetNumberField(TEXT("RunId"), RunId);
+	Root->SetNumberField(TEXT("PolicyVersion"), SharedQ.GetPolicyVersion());
+	Root->SetNumberField(TEXT("AppliedTransitions"), static_cast<double>(SharedQ.GetAppliedTransitions()));
+	Root->SetStringField(TEXT("BarrierMode"), bSharedQEpisodeBarrier ? TEXT("episodes") : TEXT("transitions"));
+	Root->SetNumberField(TEXT("IntervalPerArena"), SharedQInterval);
+	Root->SetNumberField(TEXT("Alpha"), SharedQAlpha);
+	Root->SetNumberField(TEXT("Gamma"), SharedQGamma);
+	Root->SetNumberField(TEXT("Epsilon"), SharedQEpsilon);
+	TArray<int32> States;
+	SharedQ.GetGlobalTable().GetKeys(States);
+	States.Sort();
+	TArray<TSharedPtr<FJsonValue>> QEntries;
+	FString Canonical;
+	for (int32 State : States)
+	{
+		const TArray<float>& Values = SharedQ.GetGlobalTable().FindChecked(State);
+		if (Values.Num() != 3) return false;
+		const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetNumberField(TEXT("State"), State);
+		TArray<TSharedPtr<FJsonValue>> Q;
+		for (float Value : Values)
+		{
+			if (!FMath::IsFinite(Value)) return false;
+			Q.Add(MakeShared<FJsonValueNumber>(Value));
+			Canonical += FString::Printf(TEXT("%.9g,"), Value);
+		}
+		Canonical += FString::Printf(TEXT("%d;"), State);
+		Entry->SetArrayField(TEXT("Q"), Q);
+		QEntries.Add(MakeShared<FJsonValueObject>(Entry));
+	}
+	Root->SetArrayField(TEXT("QEntries"), QEntries);
+	FTCHARToUTF8 Bytes(*Canonical);
+	uint8 Digest[FSHA1::DigestSize];
+	FSHA1::HashBuffer(Bytes.Get(), Bytes.Length(), Digest);
+	const FString TableHash = BytesToHex(Digest, FSHA1::DigestSize);
+	Root->SetStringField(TEXT("QHashSHA1"), TableHash);
+	TArray<TSharedPtr<FJsonValue>> Collectors;
+	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+	{
+		if (!PairConfigs[PairIndex].bEnabled) continue;
+		const FDSimSyncQCollector* Collector = SharedQ.GetCollector(PairIndex);
+		if (!Collector || !Collector->Buffer.IsEmpty()) return false;
+		const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetNumberField(TEXT("PairIndex"), PairIndex);
+		Entry->SetNumberField(TEXT("PolicyVersion"), Collector->PolicyVersion);
+		Entry->SetNumberField(TEXT("ExecutedActions"), static_cast<double>(Collector->ExecutedActions));
+		Entry->SetNumberField(TEXT("CompletedEpisodes"), Collector->CompletedEpisodes);
+		Entry->SetNumberField(TEXT("LastEpisode"), Collector->LastEpisode);
+		Entry->SetNumberField(TEXT("LastStep"), Collector->LastStep);
+		Entry->SetBoolField(TEXT("LastTerminal"), Collector->bLastTerminal);
+		Entry->SetBoolField(TEXT("Finished"), Collector->bFinished);
+		Entry->SetNumberField(TEXT("PolicyRngState"), SharedQStreams.FindChecked(PairIndex).GetCurrentSeed());
+		Entry->SetNumberField(TEXT("EpisodeScenarioSeed"), PairRuntimes[PairIndex].EpisodeScenarioSeed);
+		Entry->SetNumberField(TEXT("SimulationSeconds"), Collector->SimulationSeconds);
+		Entry->SetNumberField(TEXT("WaitingWallSeconds"), Collector->TotalWaitSeconds);
+		Collectors.Add(MakeShared<FJsonValueObject>(Entry));
+	}
+	Root->SetArrayField(TEXT("Collectors"), Collectors);
+	FString Json;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+	if (!FJsonSerializer::Serialize(Root, Writer)) return false;
+	const FString Path = BuildRunDirectory() / FString::Printf(TEXT("shared_q_policy_v%04d.json"), SharedQ.GetPolicyVersion());
+	const FString Temp = Path + TEXT(".tmp");
+	IFileManager::Get().MakeDirectory(*BuildRunDirectory(), true);
+	if (FPaths::FileExists(Path) || !FFileHelper::SaveStringToFile(Json, *Temp)) return false;
+	if (!IFileManager::Get().Move(*Path, *Temp, false)) return false;
+	SharedQFinalHash = TableHash;
+	return true;
+}
+
+bool ADSimSimulationManager::LoadSharedQCheckpoint(const FString& Path)
+{
+	FString Text;
+	TSharedPtr<FJsonObject> Root;
+	if (!FFileHelper::LoadFileToString(Text, *Path) ||
+		!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()) return false;
+	double Schema = 0, Version = 0, Updates = 0;
+	const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+	if (!Root->TryGetNumberField(TEXT("SchemaVersion"), Schema) || Schema != 1 ||
+		!Root->TryGetNumberField(TEXT("PolicyVersion"), Version) ||
+		!Root->TryGetNumberField(TEXT("AppliedTransitions"), Updates) ||
+		!Root->TryGetArrayField(TEXT("QEntries"), Entries) || !Entries) return false;
+	TMap<int32, TArray<float>> Table;
+	for (const TSharedPtr<FJsonValue>& Item : *Entries)
+	{
+		const TSharedPtr<FJsonObject> Entry = Item->AsObject();
+		if (!Entry.IsValid()) return false;
+		double State = 0;
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (!Entry->TryGetNumberField(TEXT("State"), State) || !Entry->TryGetArrayField(TEXT("Q"), Values) ||
+			!Values || Values->Num() != 3 || State != FMath::FloorToDouble(State)) return false;
+		TArray<float> Q;
+		for (const TSharedPtr<FJsonValue>& Value : *Values)
+		{
+			double Number = 0;
+			if (!Value->TryGetNumber(Number) || !FMath::IsFinite(Number)) return false;
+			Q.Add(static_cast<float>(Number));
+		}
+		if (Table.Contains(static_cast<int32>(State))) return false;
+		Table.Add(static_cast<int32>(State), Q);
+	}
+	TArray<int32> States;
+	Table.GetKeys(States);
+	States.Sort();
+	FString Canonical;
+	for (int32 State : States)
+	{
+		for (float Value : Table.FindChecked(State)) Canonical += FString::Printf(TEXT("%.9g,"), Value);
+		Canonical += FString::Printf(TEXT("%d;"), State);
+	}
+	FTCHARToUTF8 Bytes(*Canonical);
+	uint8 Digest[FSHA1::DigestSize];
+	FSHA1::HashBuffer(Bytes.Get(), Bytes.Length(), Digest);
+	FString RecordedHash;
+	if (!Root->TryGetStringField(TEXT("QHashSHA1"), RecordedHash) ||
+		!RecordedHash.Equals(BytesToHex(Digest, FSHA1::DigestSize), ESearchCase::IgnoreCase)) return false;
+	if (!SharedQ.InstallTable(Table, static_cast<int32>(Version), static_cast<int64>(Updates))) return false;
+	SharedQInitialHash = RecordedHash;
+	return true;
 }
 
 bool ADSimSimulationManager::RequestGymReset(int32 PairIndex, int32 RequestedRunId, int32 RequestedEpisodeId)
@@ -1042,7 +1385,7 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 	const FVector BotLocation = Config.Bot->GetActorLocation();
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")))
 	{
-		if (PairIndex!=0) UE_LOG(LogTemp,Fatal,TEXT("GoalOnly validation requires one active pair (0)"));
+		if (PairIndex!=0 && !bSharedQLearner) UE_LOG(LogTemp,Fatal,TEXT("GoalOnly validation requires one active pair (0) outside shared-Q mode"));
 		// A separate control scenario: same geometry/reward, nearby goal, no drone threat.
 		GoalOffset=FVector(BotLocation.X+1500.0, BotLocation.Y, Runtime.GoalSnapshot.InitialTransform.GetLocation().Z)-Runtime.GoalSnapshot.InitialTransform.GetLocation();
 	}
@@ -1904,6 +2247,48 @@ void ADSimSimulationManager::WriteRunSummary()
 	Json->SetNumberField(TEXT("WallSeconds"), WallSeconds);
 	Json->SetNumberField(TEXT("CompletedEpisodes"), Episodes);
 	Json->SetNumberField(TEXT("ExecutedActions"), static_cast<double>(Actions));
+	if (bSharedQLearner)
+	{
+		Json->SetBoolField(TEXT("SynchronizedQ"), true);
+		Json->SetBoolField(TEXT("SynchronizedQEvaluationOnly"), bSharedQEvaluationOnly);
+		Json->SetStringField(TEXT("SynchronizationMode"), bSharedQEpisodeBarrier ? TEXT("episodes") : TEXT("transitions"));
+		Json->SetNumberField(TEXT("SynchronizationIntervalPerArena"), SharedQInterval);
+		Json->SetNumberField(TEXT("PolicyVersion"), SharedQ.GetPolicyVersion());
+		Json->SetStringField(TEXT("InitialQHashSHA1"), SharedQInitialHash);
+		Json->SetStringField(TEXT("FinalQHashSHA1"), SharedQFinalHash);
+		Json->SetNumberField(TEXT("GlobalQUpdates"), bSharedQEvaluationOnly ? 0.0 : static_cast<double>(SharedQ.GetAppliedTransitions()));
+		if (bSharedQEvaluationOnly) Json->SetNumberField(TEXT("LoadedPolicyUpdates"), static_cast<double>(SharedQ.GetAppliedTransitions()));
+		Json->SetNumberField(TEXT("BarrierCount"), static_cast<double>(SharedQ.GetBarrierCount()));
+		Json->SetNumberField(TEXT("BarrierWallSeconds"), SharedQ.GetBarrierSeconds());
+		Json->SetNumberField(TEXT("UnattributedRewardTotal"), SharedQUnattributedRewardTotal);
+		if (!SharedQActionBudgets.IsEmpty())
+		{
+			TArray<TSharedPtr<FJsonValue>> Budgets;
+			for (int32 Budget : SharedQActionBudgets) Budgets.Add(MakeShared<FJsonValueNumber>(Budget));
+			Json->SetArrayField(TEXT("SynchronizedQActionBudgets"), Budgets);
+		}
+		if (!bSharedQEvaluationOnly) bComplete &= SharedQ.GetAppliedTransitions() == Actions;
+		TArray<TSharedPtr<FJsonValue>> Counts;
+		TArray<TSharedPtr<FJsonValue>> SimulationProgress;
+		double SumSimulationSeconds = 0.0;
+		for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+			if (PairConfigs[PairIndex].bEnabled)
+			{
+				const FDSimSyncQCollector* Collector = SharedQ.GetCollector(PairIndex);
+				Counts.Add(MakeShared<FJsonValueNumber>(Collector
+					? static_cast<double>(bSharedQEvaluationOnly ? PairRuntimes[PairIndex].TotalExecutedActions : Collector->ExecutedActions) : -1.0));
+				const double PairSimSeconds = PairRuntimes[PairIndex].CompletedSimulationSeconds;
+				SimulationProgress.Add(MakeShared<FJsonValueNumber>(PairSimSeconds));
+				SumSimulationSeconds += PairSimSeconds;
+				bComplete &= Collector && (bSharedQEvaluationOnly ||
+					(Collector->ExecutedActions == PairRuntimes[PairIndex].TotalExecutedActions && Collector->Buffer.IsEmpty()));
+				if (SharedQActionBudgets.IsValidIndex(PairIndex))
+					bComplete &= PairRuntimes[PairIndex].TotalExecutedActions == SharedQActionBudgets[PairIndex];
+			}
+		Json->SetArrayField(TEXT("SynchronizedQTransitionsByPair"), Counts);
+		Json->SetArrayField(TEXT("SynchronizedQSimulationSecondsByPair"), SimulationProgress);
+		Json->SetNumberField(TEXT("SynchronizedQSumArenaSimulationSeconds"), SumSimulationSeconds);
+	}
 	if (RequestedFixedSimulationFPS > 0)
 	{
 		Json->SetNumberField(TEXT("FixedWorldSteps"), static_cast<double>(FixedWorldSteps));

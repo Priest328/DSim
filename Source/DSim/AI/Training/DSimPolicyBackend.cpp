@@ -1,5 +1,6 @@
 #include "DSim/AI/Training/DSimPolicyBackend.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimSimulationManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -47,4 +48,58 @@ float UDSimCppPolicyBackend::GetEpisodeReward() const
 void UDSimCppPolicyBackend::EndEpisode(EDSimEpisodeFinishReason Reason)
 {
 	if (IsValid(Algorithm)) Algorithm->EndEpisode(Reason);
+}
+
+void UDSimSynchronizedQPolicyBackend::Initialize(ADSimSimulationManager* InManager, int32 InPairIndex)
+{
+	Manager = InManager;
+	PairIndex = InPairIndex;
+	bPendingTransition = false;
+	CurrentDecisionVersion = PendingDecisionVersion = 0;
+}
+
+bool UDSimSynchronizedQPolicyBackend::SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction)
+{
+	if (!IsValid(Manager) || Spec.DiscreteActions.Num() != 3) return false;
+	// Like legacy TD Q-learning, hold the last completed action until its next
+	// decision or episode end so a later terminal reward belongs to that action.
+	if (bPendingTransition)
+	{
+		Manager->RecordSynchronizedTransition(PendingTransition, PendingDecisionVersion);
+		bPendingTransition = false;
+	}
+	if (Manager->IsSynchronizedPolicyBlocked(PairIndex)) return false;
+	OutAction.Kind = EDSimActionKind::Discrete;
+	if (!Manager->SelectSynchronizedAction(PairIndex, Observation, OutAction.DiscreteAction)) return false;
+	CurrentDecisionVersion = Manager->GetSynchronizedPolicyVersion(PairIndex);
+	return true;
+}
+
+void UDSimSynchronizedQPolicyBackend::EndEpisode(EDSimEpisodeFinishReason Reason)
+{
+	if (IsValid(Manager)) EpisodeReward += Manager->GetSynchronizedTerminalReward(Reason);
+}
+
+void UDSimSynchronizedQPolicyBackend::OnTransition(const FDSimStepResult& Result)
+{
+	if (!IsValid(Manager)) return;
+	if (bPendingTransition) Manager->RecordSynchronizedTransition(PendingTransition, PendingDecisionVersion);
+	PendingTransition = Result;
+	PendingDecisionVersion = CurrentDecisionVersion;
+	bPendingTransition = true;
+}
+
+void UDSimSynchronizedQPolicyBackend::OnEpisodeCompleted(const FDSimEpisodeResult& Result)
+{
+	if (!IsValid(Manager) || !bPendingTransition) return;
+	PendingTransition.Reward += Result.UnassignedReward;
+	PendingTransition.bTerminated = Result.FinishReason == EDSimEpisodeFinishReason::GoalReached ||
+		Result.FinishReason == EDSimEpisodeFinishReason::BotKilledByDrone ||
+		Result.FinishReason == EDSimEpisodeFinishReason::DroneCrashed;
+	PendingTransition.bTruncated = Result.FinishReason == EDSimEpisodeFinishReason::Timeout;
+	PendingTransition.bAborted = Result.FinishReason == EDSimEpisodeFinishReason::StoppedManually ||
+		Result.FinishReason == EDSimEpisodeFinishReason::ExternalPolicyError;
+	PendingTransition.FinishReason = Result.FinishReason;
+	Manager->RecordSynchronizedTransition(PendingTransition, PendingDecisionVersion, Result.UnassignedReward);
+	bPendingTransition = false;
 }

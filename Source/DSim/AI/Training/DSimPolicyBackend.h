@@ -6,6 +6,7 @@
 #include "DSimPolicyBackend.generated.h"
 
 class UDSimBotTrainingAlgorithmComponent;
+class ADSimSimulationManager;
 DECLARE_MULTICAST_DELEGATE_OneParam(FDSimPolicyFailure, const FString&);
 
 /** Policy interface. The agent owns the episode boundary and transition delivery. */
@@ -54,4 +55,25 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDSimBotTrainingAlgorithmComponent> Algorithm;
 	FString ScriptedPolicy;
 	int32 ScriptedStep=0;
+};
+
+/** Opt-in collector: all Q updates are owned by the manager's central learner. */
+UCLASS()
+class DSIM_API UDSimSynchronizedQPolicyBackend : public UDSimPolicyBackend
+{
+	GENERATED_BODY()
+public:
+	void Initialize(ADSimSimulationManager* InManager, int32 InPairIndex);
+	virtual FString GetBackendName() const override { return TEXT("Synchronized_Q_Learning"); }
+	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) override;
+	virtual void EndEpisode(EDSimEpisodeFinishReason Reason) override;
+	virtual void OnTransition(const FDSimStepResult& Result) override;
+	virtual void OnEpisodeCompleted(const FDSimEpisodeResult& Result) override;
+private:
+	UPROPERTY(Transient) TObjectPtr<ADSimSimulationManager> Manager;
+	int32 PairIndex = INDEX_NONE;
+	bool bPendingTransition = false;
+	FDSimStepResult PendingTransition;
+	int32 CurrentDecisionVersion = 0;
+	int32 PendingDecisionVersion = 0;
 };
