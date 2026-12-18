@@ -1,5 +1,9 @@
 # Phase 6B.3: shared-Q and hybrid readiness
 
+## Phase 6C.0 update
+
+The narrowly gated one-arena GoalOnly fixed-60-Hz shared-Q episode-barrier pilot now runs in paced and uncapped modes. On five clean-source paired seeds, 5/5 matched the Phase 6A trajectory/transition tolerances, exact accepted/finalized/committed counts, outcomes and policy-version histories. Only 2/5 final Q hashes matched exactly; small reward differences (at most 8e-9) propagated to Q differences (at most 1.56e-9). Five separate current-source Medium attempts did not reproduce `DroneCrashed`. **Phase 6C.1 multi-arena hybrid training remains NOT READY.** Full configurations, statistics, raw paths and reproduction commands: [Phase 6C.0 pilot](hybrid_compatibility_pilot.md). The earlier Phase 6B.3/6B.4 decisions below remain historical context.
+
 ## Phase 6B.4 update: synchronization semantics
 
 At a transition barrier, `BTService_SelectPPOAction` calls `CompleteTransition()` at its decision-service tick, then attempts the next action. When that request is rejected, it cancels MoveTo and zeroes CharacterMovement velocity. The current action therefore lasts from acceptance to that BT decision tick, unless a natural terminal event ends it earlier. Policy synchronization does not create a transition, but waiting at a mid-episode barrier changes movement. This mode remains explicitly **behavior-changing**.
