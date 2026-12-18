@@ -4,10 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from shared_q_contract import checkpoint_table_hash, validate_run
+from shared_q_contract import checkpoint_table_hash, validate_run, validate_scripted_actions
 
 
 class SharedQContractTests(unittest.TestCase):
+    def test_scripted_control_action_mapping(self):
+        validate_scripted_actions([{"Action": "1"}, {"Action": "1"}])
+        with self.assertRaisesRegex(ValueError, "another action"):
+            validate_scripted_actions([{"Action": "1"}, {"Action": "2"}])
     def test_hash_and_duplicate_state(self):
         self.assertEqual(checkpoint_table_hash({"QEntries": []}),
                          "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709")

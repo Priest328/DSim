@@ -16,6 +16,11 @@ def checkpoint_table_hash(data: dict) -> str:
     return hashlib.sha1(canonical.encode()).hexdigest().upper()
 
 
+def validate_scripted_actions(transitions: list[dict]) -> None:
+    if any(int(row["Action"]) != 1 for row in transitions):
+        raise ValueError("scripted TowardGoal control selected another action")
+
+
 def validate_run(run: Path) -> dict:
     summary = json.loads((run / "run_summary.json").read_text(encoding="utf-8"))
     manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
@@ -48,6 +53,8 @@ def validate_run(run: Path) -> dict:
     ids = [(int(row["PairIndex"]), int(row["EpisodeId"]), int(row["StepIndex"])) for row in transitions]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate collected transition")
+    if manifest.get("shared_q_scripted_control"):
+        validate_scripted_actions(transitions)
     if not evaluation and (len(transitions) != actions or summary["GlobalQUpdates"] != actions):
         raise ValueError("accepted transitions were lost or applied twice")
     accepted_by_pair = summary.get("SynchronizedQAcceptedActionsByPair")
