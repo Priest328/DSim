@@ -121,6 +121,7 @@ struct FDSimExperimentPairRuntime
 	UPROPERTY()
 	int32 CompletedEpisodes = 0;
 	int64 TotalExecutedActions = 0;
+	int64 FixedObservedTransitions = 0;
 	int32 GoalReachedCount = 0;
 	int32 BotKilledCount = 0;
 	int32 DroneCrashedCount = 0;
@@ -191,6 +192,7 @@ public:
 	void SetPairDecisionPaused(int32 PairIndex, bool bPaused);
 	void SetPairBrainPaused(int32 PairIndex, bool bPaused);
 	bool IsPairDecisionPaused(int32 PairIndex) const;
+	bool IsFixedWorkloadQuotaReached(int32 PairIndex) const;
 	float ScenarioRandomForBot(AActor* Bot, float Minimum, float Maximum);
 
 	UFUNCTION(BlueprintCallable, Category = "DSim|Events")
@@ -207,7 +209,24 @@ public:
 
 private:
 	void ValidateBenchmarkArenas();
+	void HandleFixedWorkloadTransition(const FDSimStepResult& Result);
 	int32 BenchmarkArenaCount = 0;
+	TArray<int32> FixedActionBudgets;
+	int64 FixedWorldSteps = 0;
+	double FixedSimulatedSeconds = 0.0;
+	double FixedMinStepSeconds = 0.0;
+	double FixedMaxStepSeconds = 0.0;
+	int32 FixedStepMismatchCount = 0;
+	int32 RequestedFixedSimulationFPS = 0;
+	bool bFixedClockPaced = false;
+	bool bQuantizeFixedTimers = false;
+	bool bTraceFixedSteps = false;
+	FString FixedStepTraceRows;
+	FString FixedTransitionTraceRows;
+	FString FixedEventTraceRows;
+	UFUNCTION()
+	void HandleTraceActorHit(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit);
+	int32 FixedBoundaryResets = 0;
 	void BuildRuntimes();
 	void SaveInitialSnapshots();
 	void SaveSnapshot(FDSimActorSnapshot& Snapshot, AActor* Actor) const;

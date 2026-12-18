@@ -783,7 +783,8 @@ void ADSimDronePawn::StartAutopilotLogic()
 		AutopilotStartDelayTimer,
 		this,
 		&ADSimDronePawn::FinishAutopilotStartDelay,
-		AutopilotStartDelay,
+		FParse::Param(FCommandLine::Get(), TEXT("DSimQuantizeFixedTimers"))
+			? FMath::Max(0.0f, AutopilotStartDelay - 0.0001f) : AutopilotStartDelay,
 		false
 	);
 }

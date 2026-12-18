@@ -3,6 +3,7 @@
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/ML/DSimReinforcementLearningComp.h"
 #include "GameFramework/Actor.h"
+#include "Misc/CommandLine.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -57,6 +58,9 @@ bool FDSimObservationSchemaTest::RunTest(const FString&)
 	TestEqual(TEXT("V2 schema"), V2.SchemaVersion, 2);
 	TestEqual(TEXT("V2 feature count"), V2.Values.Num(), 13);
 	TestEqual(TEXT("V2 name count"), V2.FeatureNames.Num(), 13);
+	TestEqual(TEXT("Unavailable cover represented explicitly"), V2.Values[10], 0.f);
+	TestNull(TEXT("No stale cover target on empty owner"), Agent->GetCoverTarget());
+	TestEqual(TEXT("Legacy action space remains compatible"), Agent->GetActionSpec().DiscreteActions.Num(), 3);
 	for (float Value : V2.Values) TestTrue(TEXT("Finite reset observation"), FMath::IsFinite(Value));
 	Agent->SetRewardSchemaVersion(1);
 	TestFalse(TEXT("V1 reward selection"), Agent->UsesRewardSchemaV2());
@@ -122,6 +126,30 @@ bool FDSimBotAgentLifecycleTest::RunTest(const FString&)
 	TestFalse(TEXT("No synthetic None transition"), Agent->DequeueTransition(Unexpected));
 	TestEqual(TEXT("No action accepted"), Final.AcceptedActions, 0);
 	TestTrue(TEXT("Unassigned and terminal rewards retained"), FMath::IsNearlyEqual(Final.UnassignedReward, 1.25f));
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimScriptedPolicyTest, "DSim.Policy.ScriptedIsolation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDSimScriptedPolicyTest::RunTest(const FString&)
+{
+	const FString Original=FCommandLine::Get();
+	AActor* Owner=NewObject<AActor>();
+	auto* Algorithm=NewObject<UDSimReinforcementLearningComp>(Owner);
+	auto* A=NewObject<UDSimCppPolicyBackend>();
+	auto* B=NewObject<UDSimCppPolicyBackend>();
+	FCommandLine::Set(*(Original+TEXT(" -DSimScriptedPolicy=Cycle")));
+	A->Initialize(Algorithm); B->Initialize(Algorithm);
+	FCommandLine::Set(*Original);
+	FDSimAction Action; FDSimObservation Obs; FDSimActionSpec Spec;
+	for (int32 I=0;I<6;++I)
+	{
+		TestTrue(TEXT("Scripted action available"),A->SelectAction(Obs,Spec,Action));
+		TestEqual(TEXT("Cycle maps to UE actions 1..3"),int32(Action.DiscreteAction),1+I%3);
+	}
+	B->SelectAction(Obs,Spec,Action);
+	TestEqual(TEXT("Other backend's counter untouched"),int32(Action.DiscreteAction),1);
+	A->BeginEpisode(FDSimStepId()); A->SelectAction(Obs,Spec,Action);
+	TestEqual(TEXT("Episode reset restarts script"),int32(Action.DiscreteAction),1);
 	return true;
 }
 #endif

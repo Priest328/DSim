@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "status": "diagnostic_physics_equivalence_unverified",
+  "first_run_id": 6260,
+  "arena_counts": [1],
+  "fps_caps": [30, 0],
+  "warmup_runs_per_case": 1,
+  "measured_repetitions": 5,
+  "fixed_executed_actions_per_run": 16,
+  "warmup_executed_actions": 4,
+  "time_scale": 1,
+  "scenario": "Medium",
+  "policy": "TowardGoal",
+  "reward_schema": 2,
+  "stable_cover": true,
+  "seed_base": 6100,
+  "map_sha256": "7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772"
+}

@@ -1,3 +1,4 @@
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimPolicyBackend.h"
@@ -11,6 +12,8 @@
 #include "DSim/AI/Training/DSimSimulationManager.h"
 #include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 UDSimBotAgentComponent::UDSimBotAgentComponent()
 {
@@ -174,6 +177,7 @@ ADSimCoverActor* UDSimBotAgentComponent::GetCoverTarget() const
 
 FDSimObservation UDSimBotAgentComponent::Observe() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_Observe);
 	const double StartedAt = FPlatformTime::Seconds();
 	FDSimObservation Result;
 	Result.FeatureNames = {TEXT("goal_dx"), TEXT("goal_dy"), TEXT("drone_dx"), TEXT("drone_dy"), TEXT("velocity_x"), TEXT("velocity_y"), TEXT("drone_valid")};
@@ -266,6 +270,9 @@ FDSimActionSpec UDSimBotAgentComponent::GetActionSpec() const
 
 bool UDSimBotAgentComponent::RequestAction(FDSimAction& OutAction)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_RequestAction);
+	if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this);
+		Manager && Manager->IsFixedWorkloadQuotaReached(CurrentId.Agent.PairIndex)) return false;
 	if (!bEpisodeActive || !IsValid(Backend) || bActionPending) return false;
 	const FDSimObservation CurrentObservation = Observe();
 	if (!Backend->SelectAction(CurrentObservation, GetActionSpec(), OutAction)) return false;
@@ -284,6 +291,9 @@ bool UDSimBotAgentComponent::SubmitAction(const FDSimAction& Action)
 
 bool UDSimBotAgentComponent::SubmitActionWithObservation(const FDSimAction& Action, const FDSimObservation& StartObservation)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SubmitActionWithObservation);
+	if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this);
+		Manager && Manager->IsFixedWorkloadQuotaReached(CurrentId.Agent.PairIndex)) return false;
 	if (!bEpisodeActive || !IsValid(Backend) || bActionPending || Action.Kind != EDSimActionKind::Discrete ||
 		(!GetActionSpec().DiscreteActions.Contains(Action.DiscreteAction) &&
 		!(Backend->AllowsLegacyNone() && Action.DiscreteAction == EBotAction::None))) return false;
@@ -323,6 +333,7 @@ void UDSimBotAgentComponent::AddReward(float Reward)
 
 void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimEpisodeFinishReason Reason)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_PublishTransition);
 	FDSimStepResult Result;
 	Result.Id = CurrentId;
 	Result.StartObservation = bActionPending ? PendingObservation : Observe();
@@ -336,6 +347,7 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 		Result.bCoverReached = !bCoverReached;
 		bCoverReached = true;
 	}
+	float ProgressReward=0.f, CoverReward=0.f;
 	if (RewardSchemaVersion == 2 && bActionPending && GetOwner())
 	{
 		const ADSimCharacter* Bot = Cast<ADSimCharacter>(GetOwner());
@@ -345,13 +357,15 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 		{
 			const FVector Goal = Blackboard->GetValueAsVector(AIBlackboardKeys::GoalLocation);
 			const float Progress = FVector::Dist2D(ActionStartPosition, Goal) - FVector::Dist2D(Bot->GetActorLocation(), Goal);
-			Backend->AddReward(FMath::Clamp(Progress / 1000.0f * 0.02f, -0.02f, 0.02f));
+			ProgressReward=FMath::Clamp(Progress / 1000.0f * 0.02f, -0.02f, 0.02f);
+			Backend->AddReward(ProgressReward);
 		}
 		if (Result.bCoverReached)
 		{
 			if (!bCoverRewardIssued)
 			{
 				Backend->AddReward(0.1f);
+				CoverReward=0.1f;
 				bCoverRewardIssued = true;
 				UE_LOG(LogTemp, Display, TEXT("[CoverReward] pair=%d episode=%d step=%d target=%s amount=0.1"),
 					CurrentId.Agent.PairIndex, CurrentId.EpisodeId, CurrentId.StepIndex, *GetNameSafe(CoverTarget.Get()));
@@ -360,6 +374,11 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 	}
 	const float TotalReward = Backend->GetEpisodeReward();
 	Result.Reward = TotalReward - LastPublishedReward;
+	if (FParse::Param(FCommandLine::Get(),TEXT("DSimRewardAudit")))
+		UE_LOG(LogTemp,Display,TEXT("[RewardComponents] run=%d pair=%d episode=%d step=%d action=%d progress=%.6f cover=%.6f other=%.6f total=%.6f cover_available=%d reason=%d"),
+			CurrentId.Agent.RunId,CurrentId.Agent.PairIndex,CurrentId.EpisodeId,CurrentId.StepIndex,int32(Action.DiscreteAction),
+			ProgressReward,CoverReward,Result.Reward-ProgressReward-CoverReward,Result.Reward,
+			Result.StartObservation.Values.Num()==13 ? int32(Result.StartObservation.Values[10]) : -1,int32(Reason));
 	LastPublishedReward = TotalReward;
 	TransitionReward += Result.Reward;
 	if (bActionPending) ++CompletedActions;
@@ -383,6 +402,7 @@ void UDSimBotAgentComponent::PublishTransition(const FDSimAction& Action, EDSimE
 
 bool UDSimBotAgentComponent::CompleteTransition()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_CompleteTransition);
 	if (!bEpisodeActive || !bActionPending) return false;
 	PublishTransition(PendingAction, EDSimEpisodeFinishReason::Unknown);
 	return true;

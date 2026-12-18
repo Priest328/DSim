@@ -8,12 +8,27 @@
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/Character/DSimCharacter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 UBTService_SelectPPOAction::UBTService_SelectPPOAction()
 {
 	bNotifyBecomeRelevant = true;
 	bNotifyTick = true;
 	NodeName = "Select Bot Training Action";
+}
+
+void UBTService_SelectPPOAction::ScheduleNextTick(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDeterministicBTService")))
+	{
+		// Avoid an exact 0.5 s / 30-frame tie: paced and uncapped UE paths
+		// represent 1/60 s with slightly different floats. Both still tick
+		// on the same simulation frame at 60 Hz.
+		SetNextTickTime(NodeMemory, FMath::Max(0.0f, Interval - 0.0001f));
+		return;
+	}
+	Super::ScheduleNextTick(OwnerComp, NodeMemory);
 }
 
 void UBTService_SelectPPOAction::TickNode(
@@ -23,6 +38,13 @@ void UBTService_SelectPPOAction::TickNode(
 )
 {
 	Super::TickNode(OwnerComp, NodeMemory, DeltaSeconds);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimTraceNavigation")))
+	{
+		const UWorld* World = OwnerComp.GetWorld();
+		UE_LOG(LogTemp, Display, TEXT("[NavEvent] phase=bt_service_tick frame=%llu world=%.9f controller=%s interval=%.6f delta=%.9f"),
+			static_cast<uint64>(GFrameCounter), World ? World->GetTimeSeconds() : -1.0,
+			*GetNameSafe(OwnerComp.GetAIOwner()), Interval, DeltaSeconds);
+	}
 
 	ADSimCharacterAIController* AICon = Cast<ADSimCharacterAIController>(OwnerComp.GetAIOwner());
 	if (!IsValid(AICon))

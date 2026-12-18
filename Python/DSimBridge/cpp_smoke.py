@@ -6,7 +6,10 @@ import json
 import math
 import subprocess
 import time
+import zipfile
 from pathlib import Path
+from benchmark_contract import episode_budgets, episode_seeds, validate_time_scale, hardware_metadata
+from simulation_clock_contract import validate_fixed_clock_summary
 
 ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
@@ -38,15 +41,61 @@ def main() -> None:
     parser.add_argument("--resume-checkpoint", type=Path)
     parser.add_argument("--evaluation-table", type=Path)
     parser.add_argument("--all-pairs-rl", action="store_true")
-    parser.add_argument("--benchmark-arenas", type=int, choices=(1, 2, 4))
+    parser.add_argument("--benchmark-arenas", type=int, choices=range(1, 17))
+    parser.add_argument("--total-episodes", type=int)
+    parser.add_argument('--fixed-actions', type=int, help='Exact total executed-action budget across physical arenas')
+    parser.add_argument("--scripted-policy", choices=('TowardGoal', 'Cycle'))
+    parser.add_argument("--diagnostic-time-scale", action='store_true', help='Explicitly permit unvalidated accelerated physics')
+    parser.add_argument('--goal-only',action='store_true')
+    parser.add_argument('--insights-trace', action='store_true', help='Capture UE CPU/frame/bookmark trace for a short diagnostic run')
+    parser.add_argument('--max-fps', type=int, help='Opt-in t.MaxFPS cap; 0 requests uncapped rendering')
+    parser.add_argument('--fixed-simulation-fps', type=int, help='Opt-in UE fixed logical timestep; runs without real-time pacing')
+    parser.add_argument('--fixed-clock-mode', choices=('paced', 'uncapped'), default='uncapped')
+    parser.add_argument('--trace-fixed-steps', action='store_true', help='Opt-in per-world-step actor/AI/transition trace')
+    parser.add_argument('--trace-navigation', action='store_true', help='Opt-in AI MoveTo/path-following event log')
+    parser.add_argument('--quantize-nav-block-detection', action='store_true', help='Opt-in fixed-clock path-following block sample boundary')
+    parser.add_argument('--fixed-timeout-probe', action='store_true', help='Opt-in stationary GoalOnly probe of the 65 s world-timer boundary')
+    parser.add_argument('--fixed-training-pilot', action='store_true', help='Opt-in single-pair fixed-clock tabular training/evaluation pilot')
+    parser.add_argument('--deterministic-bt-service', action='store_true', help='Opt-in fixed RL decision-service interval')
+    parser.add_argument('--quantize-fixed-timers', action='store_true', help='Avoid 1/60 s float ties in fixed-clock world timers')
     parser.add_argument("--seeded-training-rng", action="store_true")
     parser.add_argument("--parallel-seed-interleave", action="store_true")
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    if args.max_fps is not None and not 0 <= args.max_fps <= 240:
+        parser.error('max-fps must be 0..240')
+    if args.fixed_simulation_fps is not None and not 1 <= args.fixed_simulation_fps <= 240:
+        parser.error('fixed-simulation-fps must be 1..240')
+    if args.fixed_simulation_fps is not None and (args.time_scale != 1 or args.max_fps not in (None, 0) or (args.fixed_actions is None and not (args.fixed_timeout_probe or args.fixed_training_pilot))):
+        parser.error('Fixed simulation requires slomo 1, no frame cap, and an action budget or explicit probe')
+    if args.fixed_timeout_probe and (args.fixed_simulation_fps is None or args.fixed_actions is not None or not args.goal_only or args.benchmark_arenas != 1 or args.episodes < 1):
+        parser.error('Timeout probe requires one GoalOnly fixed-clock arena, episode limit, and no action quota')
+    if args.fixed_training_pilot and (args.fixed_simulation_fps is None or args.fixed_actions is not None or args.benchmark_arenas is not None or args.only_pair != 0 or args.pair_limit != 1 or not args.goal_only or not args.seeded_training_rng or not 1 <= args.episodes <= 10):
+        parser.error('Fixed training pilot requires one explicit seeded GoalOnly pair and 1..10 episodes')
+    if args.fixed_clock_mode == 'paced' and args.fixed_simulation_fps is None:
+        parser.error('Paced fixed clock requires --fixed-simulation-fps')
+    if args.trace_fixed_steps and (args.fixed_simulation_fps is None or not (args.benchmark_arenas == 1 or args.fixed_training_pilot)):
+        parser.error('Fixed-step trace requires one arena and a fixed simulation clock')
+    if args.deterministic_bt_service and args.fixed_simulation_fps is None:
+        parser.error('Deterministic BT service requires a fixed simulation clock')
+    if args.quantize_fixed_timers and args.fixed_simulation_fps is None:
+        parser.error('Quantized timers require a fixed simulation clock')
+    if args.quantize_nav_block_detection and args.fixed_simulation_fps is None:
+        parser.error('Quantized navigation block detection requires a fixed simulation clock')
+    try:
+        validate_time_scale(args.time_scale)
+        budgets = episode_budgets(args.total_episodes, args.benchmark_arenas) if args.total_episodes is not None else None
+    except (ValueError,TypeError) as error:
+        parser.error(str(error))
+    if args.scripted_policy and (not args.benchmark_arenas or args.save_training):
+        parser.error('Scripted benchmarks require benchmark arenas and no Q-table saving')
+    if args.fixed_actions is not None and (args.total_episodes is not None or not args.scripted_policy or
+            not args.benchmark_arenas or args.fixed_actions < args.benchmark_arenas):
+        parser.error('Fixed actions require scripted benchmark arenas and no episode budget')
     if args.benchmark_arenas and (not args.all_pairs_rl or args.pair_limit != args.benchmark_arenas or args.only_pair is not None):
         parser.error("Benchmark arenas require matching pair-limit, all-pairs-rl, and no only-pair")
-    if args.benchmark_arenas and (args.difficulty != 'Medium' or args.time_scale != 1 or args.reward_version != 2 or not args.stable_cover):
+    if args.benchmark_arenas and (args.difficulty != 'Medium' or (args.time_scale != 1 and not args.diagnostic_time_scale) or args.reward_version != 2 or not args.stable_cover):
         parser.error("Validated benchmark profile requires Medium, slomo 1, reward v2 and stable-cover")
     if args.resume_checkpoint and (not args.resume_checkpoint.is_file() or not args.checkpoint_identity):
         parser.error("Resume requires an existing full checkpoint and identity")
@@ -70,6 +119,32 @@ def main() -> None:
                f"-DSimScenarioSeed={args.scenario_seed}",
                f"-DSimGitSHA={subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}",
                f"-ExecCmds=slomo {args.time_scale}", f"-log=DSim_Cpp_{args.run_id:03d}.log"]
+    if args.max_fps is not None:
+        command = [c.replace(f'-ExecCmds=slomo {args.time_scale}',
+                             f'-ExecCmds=slomo {args.time_scale},t.MaxFPS {args.max_fps}') for c in command]
+    if args.fixed_simulation_fps is not None:
+        command.append(f'-DSimFixedSimulationFPS={args.fixed_simulation_fps}')
+        if args.fixed_clock_mode == 'paced':
+            command.append(f'-DSimFixedPacedFPS={args.fixed_simulation_fps}')
+        else:
+            command.extend(('-UseFixedTimeStep', f'-FPS={args.fixed_simulation_fps}'))
+    if args.trace_fixed_steps:
+        command.append('-DSimTraceFixedSteps')
+    if args.trace_navigation:
+        command.append('-DSimTraceNavigation')
+    if args.quantize_nav_block_detection:
+        command.append('-DSimQuantizeNavBlockDetection')
+    if args.fixed_timeout_probe:
+        command.append('-DSimFixedTimeoutProbe')
+    if args.fixed_training_pilot:
+        command.append('-DSimFixedTrainingPilot')
+    if args.deterministic_bt_service:
+        command.append('-DSimDeterministicBTService')
+    if args.quantize_fixed_timers:
+        command.append('-DSimQuantizeFixedTimers')
+    if args.insights_trace:
+        command.extend(('-trace=cpu,frame,bookmark,log',
+                        f'-tracefile={out / "profile.utrace"}'))
     if args.evaluation_table:
         command.extend(("-DSimEvaluationOnly", f"-DSimEvaluationTable={args.evaluation_table.resolve()}"))
     else:
@@ -99,6 +174,15 @@ def main() -> None:
         command.append("-DSimAllPairsRL")
     if args.benchmark_arenas:
         command.append(f"-DSimBenchmarkArenas={args.benchmark_arenas}")
+    if budgets:
+        command.append('-DSimEpisodeBudgets=' + ','.join(map(str,budgets)))
+    if args.fixed_actions is not None:
+        command.append('-DSimFixedActionBudgets=' + ','.join(map(str,episode_budgets(args.fixed_actions,args.benchmark_arenas))))
+    if args.scripted_policy:
+        command.append(f'-DSimScriptedPolicy={args.scripted_policy}')
+    if args.goal_only:
+        if args.pair_limit!=1:parser.error('GoalOnly requires one pair')
+        command.append('-DSimGoalOnlyValidation')
     if args.seeded_training_rng:
         command.append("-DSimSeedTrainingRng")
     if args.parallel_seed_interleave:
@@ -123,6 +207,12 @@ def main() -> None:
             "Source/DSim/AI/Training/DSimSimulationManager.h",
             "Source/DSim/AI/Training/DSimBenchmarkArenas.cpp",
             "Binaries/Win64/UnrealEditor-DSim.dll")]
+    source_files=[p for folder in ('Source','Python','Config') for p in (ROOT/folder).rglob('*')
+                  if p.is_file() and p.suffix in ('.cpp','.h','.cs','.py','.json','.ini','.txt') and '__pycache__' not in p.parts]
+    with zipfile.ZipFile(out/'source_snapshot.zip','x',zipfile.ZIP_DEFLATED) as snapshot:
+        for path in source_files:snapshot.write(path,path.relative_to(ROOT).as_posix())
+        snapshot.write(ROOT/'DSim.uproject','DSim.uproject')
+        snapshot.writestr('working_tree.patch',subprocess.check_output(['git','diff','--binary','HEAD'],cwd=ROOT))
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "git_status": subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip(),
@@ -142,6 +232,26 @@ def main() -> None:
         "process_commit_limit_gb": args.process_commit_limit_gb,
         "all_pairs_rl": args.all_pairs_rl,
         "benchmark_arenas": args.benchmark_arenas,
+        "episode_budgets": budgets,
+        "fixed_action_budgets": episode_budgets(args.fixed_actions,args.benchmark_arenas) if args.fixed_actions is not None else None,
+        "episode_seed_lists": episode_seeds(args.scenario_seed,budgets) if budgets else None,
+        "scripted_policy": args.scripted_policy,
+        "goal_only_validation": args.goal_only,
+        "time_scale_behavior_validated": False if args.diagnostic_time_scale else None,
+        "fps_cap_request": args.max_fps,
+        "fixed_simulation_fps": args.fixed_simulation_fps,
+        "fixed_clock_mode": args.fixed_clock_mode if args.fixed_simulation_fps is not None else None,
+        "trace_fixed_steps": args.trace_fixed_steps,
+        "trace_navigation": args.trace_navigation,
+        "quantize_nav_block_detection": args.quantize_nav_block_detection,
+        "fixed_timeout_probe": args.fixed_timeout_probe,
+        "fixed_training_pilot": args.fixed_training_pilot,
+        "deterministic_bt_service": args.deterministic_bt_service,
+        "quantize_fixed_timers": args.quantize_fixed_timers,
+        "insights_trace": args.insights_trace,
+        "hardware": hardware_metadata(),
+        "source_snapshot_sha256": hashlib.sha256((out/'source_snapshot.zip').read_bytes()).hexdigest(),
+        "runtime_source_sha256": {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in source_files},
         "seeded_training_rng": args.seeded_training_rng,
         "parallel_seed_interleave": args.parallel_seed_interleave,
         "performance_monitoring": not args.disable_performance_monitoring,
@@ -158,14 +268,29 @@ def main() -> None:
     }, indent=2), encoding="utf-8")
     started = time.monotonic()
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    finished = 0
     try:
         deadline = time.monotonic() + args.timeout
         while time.monotonic() < deadline:
+            if args.fixed_actions is not None:
+                summary_path = out / 'run_summary.json'
+                if summary_path.exists():
+                    summary = json.loads(summary_path.read_text())
+                    if not summary.get('Complete') or not summary.get('FixedActionBudgetMode') or summary.get('ExecutedActions') != args.fixed_actions:
+                        raise RuntimeError(f"Fixed action run incomplete or mismatched: {summary}")
+                    break
+                if process.poll() is not None:
+                    raise RuntimeError(f"Unreal exited before fixed action budget: {process.returncode}")
+                time.sleep(0.25)
+                continue
             summaries = list(out.rglob("episode_summary.csv"))
             finished = 0
             for path in summaries:
                 with path.open(encoding="utf-8") as file:
-                    finished += len(list(csv.DictReader(file))) >= args.episodes
+                    rows=list(csv.DictReader(file))
+                    pair=int(rows[0]['PairIndex']) if rows else -1
+                    target=budgets[pair] if budgets and 0 <= pair < len(budgets) else args.episodes
+                    finished += len(rows) >= target
             if finished >= expected_pairs:
                 summary_path = out / 'run_summary.json'
                 if summary_path.exists():
@@ -212,6 +337,12 @@ def main() -> None:
         with path.open(encoding="utf-8") as file:
             all_rows.extend(csv.DictReader(file))
     actions = sum(sum(int(row[key]) for key in ("TowardGoalCount", "TowardCoverCount", "RandomMoveCount")) for row in all_rows)
+    if args.fixed_actions is not None:
+        summary=json.loads((out/'run_summary.json').read_text())
+        if actions != args.fixed_actions or summary['ExecutedActions'] != args.fixed_actions or not summary['Complete']:
+            raise RuntimeError('Fixed workload action counters do not reconcile')
+        if args.fixed_simulation_fps is not None:
+            validate_fixed_clock_summary(summary, args.fixed_actions, args.fixed_simulation_fps)
     (out / "run_metrics.json").write_text(json.dumps({"wall_seconds": wall_seconds,
         "episodes": len(all_rows), "executed_actions": actions,
         "actions_per_second": actions / wall_seconds, "episodes_per_second": len(all_rows) / wall_seconds,
@@ -224,7 +355,7 @@ def main() -> None:
         targets = {int(value) for value in args.difficulty_pairs.split(",")}
         if {int(line.split("pair=")[1].split()[0]) for line in actual} != targets:
             raise RuntimeError(f"Difficulty applied to unexpected pairs: {actual}")
-    print(f"C++ smoke completed: {finished} pair summaries; profile pairs verified", flush=True)
+    print(f"C++ smoke completed: {len(all_rows)} episode rows across {expected_pairs} pairs; profile pairs verified", flush=True)
 
 
 if __name__ == "__main__":

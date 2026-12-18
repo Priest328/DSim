@@ -73,6 +73,14 @@ def open_run(run_id: int, role: str, args):
                "-DSimPolicyResponseTimeout=300",
                "-DSimDifficulty=Medium", "-DSimDifficultyPairs=0",
                f"-DSimScenarioSeed={args.train_seed if role == 'train' else args.eval_seed}"]
+    if args.goal_only:command.append('-DSimGoalOnlyValidation')
+    import zipfile
+    with zipfile.ZipFile(out/'source_snapshot.zip','x',zipfile.ZIP_DEFLATED) as snapshot:
+        for folder in ('Source','Python','Config'):
+            for path in (ROOT/folder).rglob('*'):
+                if path.is_file() and path.suffix in ('.cpp','.h','.py','.cs','.json','.ini','.txt') and '__pycache__' not in path.parts:
+                    snapshot.write(path,path.relative_to(ROOT).as_posix())
+        snapshot.writestr('working_tree.patch',subprocess.check_output(['git','diff','--binary','HEAD'],cwd=ROOT))
     (out / "manifest.json").write_text(json.dumps({
         "git_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "run_id": run_id, "pair_limit": 1,
@@ -84,6 +92,8 @@ def open_run(run_id: int, role: str, args):
         "seed": args.train_seed if role == "train" else args.eval_seed,
         "world_time_scale": args.time_scale, "observation_version": 2, "reward_schema_version": 2,
         "stable_cover_pairs": [0],
+        "goal_only_validation": args.goal_only,
+        "source_snapshot_sha256": hashlib.sha256((out/'source_snapshot.zip').read_bytes()).hexdigest(),
         "checkpoint_every_valid_steps": args.checkpoint_every,
         "config_sha256": args.config_sha256,
         "ue_version": "5.8", "build_target": "DSimEditor Win64 Development"
@@ -116,6 +126,7 @@ def main():
     parser.add_argument("--eval-episodes", type=int, default=2)
     parser.add_argument("--config-sha256")
     parser.add_argument("--checkpoint-every", type=int, default=0)
+    parser.add_argument('--goal-only',action='store_true',help='Single-arena no-threat 1500 cm goal control; not comparable with Medium')
     args = parser.parse_args()
     if not args.train_only and args.eval_run is None:
         parser.error("--eval-run is required unless --train-only is set")
@@ -139,6 +150,7 @@ def main():
         model.set_logger(configure(str(train_out / "optimizer_metrics"), ["stdout", "csv"]))
         callback = (CheckpointCallback(save_freq=args.checkpoint_every, save_path=str(train_out),
                                        name_prefix="ppo_intermediate") if args.checkpoint_every > 0 else None)
+        if args.goal_only:model.save(str(train_out/'initial_model.zip'))
         model.learn(total_timesteps=args.steps, callback=callback)
         for name, parameter in model.policy.named_parameters():
             if not torch.isfinite(parameter).all():

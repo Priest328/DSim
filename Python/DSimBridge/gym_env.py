@@ -271,6 +271,11 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
             raise DSimBridgeError("Unreal aborted the transition")
         info = self._info()
         info["cover_reached"] = bool(result.get("cover_reached", False))
+        info['action_executed'] = True
+        if self.observation_version == 2:
+            available=bool(self._observation(request['observation'])[10])
+            info['cover_available_at_action']=available
+            info['selected_action_available']=int(action)!=1 or available
         self._episode_steps += 1
         if terminated or truncated:
             end = self._wait("episode_end", key[:3])

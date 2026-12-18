@@ -1,6 +1,11 @@
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "DSim/AI/Training/DSimSimulationManager.h"
 
 #include "BehaviorTree/BehaviorTreeComponent.h"
+#include "BehaviorTree/BTNode.h"
+#include "Components/StateTreeComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BrainComponent.h"
 #include "DSim/AI/DSimCharacterAIController.h"
@@ -63,12 +68,21 @@ ADSimSimulationManager::ADSimSimulationManager()
 void ADSimSimulationManager::BeginPlay()
 {
 	Super::BeginPlay();
+	int32 PacedFPS = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimFixedPacedFPS="), PacedFPS))
+	{
+		if (PacedFPS < 1 || PacedFPS > 240 || FApp::UseFixedTimeStep() || !GEngine)
+			UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Paced mode requires 1..240 FPS, an engine, and no -UseFixedTimeStep"));
+		GEngine->bUseFixedFrameRate = true;
+		GEngine->FixedFrameRate = static_cast<float>(PacedFPS);
+		UE_LOG(LogTemp, Display, TEXT("[FixedClock] UE fixed-frame-rate pacing enabled at %d FPS"), PacedFPS);
+	}
 	FParse::Value(FCommandLine::Get(), TEXT("DSimBenchmarkArenas="), BenchmarkArenaCount);
 	if (BenchmarkArenaCount != 0)
 	{
-		if ((BenchmarkArenaCount != 1 && BenchmarkArenaCount != 2 && BenchmarkArenaCount != 4) || PairConfigs.Num() < BenchmarkArenaCount ||
+		if (BenchmarkArenaCount < 1 || BenchmarkArenaCount > 16 || PairConfigs.Num() < BenchmarkArenaCount ||
 			!FParse::Param(FCommandLine::Get(), TEXT("DSimAllPairsRL")))
-			UE_LOG(LogTemp, Fatal, TEXT("[Benchmark] Invalid arena count/configuration"));
+			UE_LOG(LogTemp, Fatal, TEXT("[Benchmark] Requested %d arenas; configured pairs=%d; supported range=1..16. Existing physical pairs and AllPairsRL are required."), BenchmarkArenaCount, PairConfigs.Num());
 		for (int32 I=0; I<PairConfigs.Num(); ++I)
 		{
 			PairConfigs[I].bEnabled = I < BenchmarkArenaCount;
@@ -257,6 +271,39 @@ void ADSimSimulationManager::BeginPlay()
 		}
 	}
 
+	FString BudgetList;
+	FString ActionBudgetList;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimFixedActionBudgets="), ActionBudgetList, false))
+	{
+		TArray<FString> Tokens; ActionBudgetList.ParseIntoArray(Tokens, TEXT(","), false);
+		if (BenchmarkArenaCount < 1 || Tokens.Num() != BenchmarkArenaCount ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimAllPairsRL")) ||
+			!FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), BudgetList) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimPythonPolicy")))
+			UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Requires physical benchmark pairs and scripted in-process policy"));
+		for (int32 I=0; I<Tokens.Num(); ++I)
+		{
+			if (!Tokens[I].IsNumeric() || FCString::Atoi(*Tokens[I]) <= 0)
+				UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Invalid action quota at pair %d"), I);
+			FixedActionBudgets.Add(FCString::Atoi(*Tokens[I]));
+			PairConfigs[I].EpisodesCount = 1000000; // Terminations reset until the exact executed-action quota is met.
+		}
+	}
+	BudgetList.Empty();
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeBudgets="), BudgetList, false))
+	{
+		if (!FixedActionBudgets.IsEmpty()) UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Episode and action budgets are mutually exclusive"));
+		TArray<FString> Budgets; BudgetList.ParseIntoArray(Budgets, TEXT(","), false);
+		if (BenchmarkArenaCount < 1 || Budgets.Num() != BenchmarkArenaCount)
+			UE_LOG(LogTemp, Fatal, TEXT("[Benchmark] Episode budgets must match the requested physical arenas"));
+		for (int32 I=0; I<Budgets.Num(); ++I)
+		{
+			if (!Budgets[I].IsNumeric() || FCString::Atoi(*Budgets[I]) <= 0)
+				UE_LOG(LogTemp, Fatal, TEXT("[Benchmark] Episode budgets must be positive integers"));
+			PairConfigs[I].EpisodesCount=FCString::Atoi(*Budgets[I]);
+			UE_LOG(LogTemp, Display, TEXT("[BenchmarkBudget] pair=%d episodes=%d"), I, PairConfigs[I].EpisodesCount);
+		}
+	}
 	BuildRuntimes();
 	SaveInitialSnapshots();
 
@@ -268,7 +315,65 @@ void ADSimSimulationManager::BeginPlay()
 
 void ADSimSimulationManager::Tick(float DeltaTime)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_Tick);
 	Super::Tick(DeltaTime);
+	if (RequestedFixedSimulationFPS > 0 && ExperimentState == EDSimExperimentState::Running)
+	{
+		++FixedWorldSteps;
+		FixedSimulatedSeconds += DeltaTime;
+		FixedMinStepSeconds = FMath::Min(FixedMinStepSeconds, static_cast<double>(DeltaTime));
+		FixedMaxStepSeconds = FMath::Max(FixedMaxStepSeconds, static_cast<double>(DeltaTime));
+		if (RequestedFixedSimulationFPS > 0 && FMath::Abs(static_cast<double>(DeltaTime) - 1.0 / RequestedFixedSimulationFPS) > 0.0001)
+			++FixedStepMismatchCount;
+		if (bTraceFixedSteps)
+		{
+			for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+			{
+				if (!PairConfigs[PairIndex].bEnabled || !PairRuntimes.IsValidIndex(PairIndex) || !PairRuntimes[PairIndex].bEpisodeRunning) continue;
+				const auto& Pair = PairConfigs[PairIndex];
+				const FVector BotPos = Pair.Bot ? Pair.Bot->GetActorLocation() : FVector::ZeroVector;
+				const FVector BotVel = Pair.Bot ? Pair.Bot->GetVelocity() : FVector::ZeroVector;
+				const FVector DronePos = Pair.Drone ? Pair.Drone->GetActorLocation() : FVector::ZeroVector;
+				const FVector DroneVel = Pair.Drone ? Pair.Drone->GetVelocity() : FVector::ZeroVector;
+				const FRotator DroneRot = Pair.Drone ? Pair.Drone->GetActorRotation() : FRotator::ZeroRotator;
+				const int32 MovementMode = Pair.Bot && Pair.Bot->GetCharacterMovement() ? static_cast<int32>(Pair.Bot->GetCharacterMovement()->MovementMode) : -1;
+				FString States;
+				if (Pair.Drone)
+					if (const UStateTreeComponent* Tree = Pair.Drone->FindComponentByClass<UStateTreeComponent>())
+						for (const FName State : Tree->GetActiveStateNames()) { if (!States.IsEmpty()) States += TEXT("|"); States += State.ToString(); }
+				FString BTNode;
+				int32 Action = 0;
+				if (Pair.Bot)
+					if (const ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Pair.Bot->GetController()))
+					{
+						if (const UBehaviorTreeComponent* BT = Cast<UBehaviorTreeComponent>(Controller->GetBrainComponent()))
+							if (const UBTNode* Node = BT->GetActiveNode()) BTNode = Node->GetNodeName();
+						if (const UBlackboardComponent* Blackboard = Controller->GetBlackboardComponent()) Action = Blackboard->GetValueAsEnum(AIBlackboardKeys::CurrentBotAction);
+					}
+				States.ReplaceInline(TEXT(","), TEXT(";")); BTNode.ReplaceInline(TEXT(","), TEXT(";"));
+				FixedStepTraceRows += FString::Printf(TEXT("%lld,%d,%d,%.9f,%.9f,%.6f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%s,%s,%d\n"),
+					FixedWorldSteps, PairIndex, PairRuntimes[PairIndex].CurrentEpisodeId, DeltaTime, FixedSimulatedSeconds, GetWorld()->GetTimeSeconds(),
+					BotPos.X, BotPos.Y, BotPos.Z, BotVel.X, BotVel.Y, BotVel.Z, MovementMode,
+					DronePos.X, DronePos.Y, DronePos.Z, DroneVel.X, DroneVel.Y, DroneVel.Z,
+					DroneRot.Pitch, DroneRot.Yaw, DroneRot.Roll, *States, *BTNode, Action);
+			}
+		}
+		for (int32 I=0; I<FixedActionBudgets.Num(); ++I)
+		{
+			if (!PairRuntimes.IsValidIndex(I) || !PairRuntimes[I].bEpisodeRunning) continue;
+			FDSimExperimentPairRuntime& Runtime = PairRuntimes[I];
+			if (Runtime.FixedObservedTransitions >= FixedActionBudgets[I])
+			{
+				UDSimBotAgentComponent* Agent = IsValid(PairConfigs[I].Bot)
+					? PairConfigs[I].Bot->FindComponentByClass<UDSimBotAgentComponent>() : nullptr;
+				if (!Agent || Agent->HasPendingAction() || Runtime.FixedObservedTransitions != FixedActionBudgets[I])
+					UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Pair %d has rejected/overshot/pending action at quota"), I);
+				PairConfigs[I].EpisodesCount = Runtime.CompletedEpisodes + 1;
+				++FixedBoundaryResets;
+				FinishEpisodeForPair(I, EDSimEpisodeFinishReason::StoppedManually);
+			}
+		}
+	}
 	if (bPerformanceMonitoringEnabled && ExperimentState == EDSimExperimentState::Running && FPlatformTime::Seconds() - LastPerformanceSampleAt >= 1.0)
 		SampleProcessPerformance();
 
@@ -309,6 +414,36 @@ void ADSimSimulationManager::StartExperiment()
 	LastProcessCpuSeconds = DSimProcessCpuSeconds();
 #endif
 	WrittenEpisodeKeys.Reset();
+	FixedWorldSteps = 0;
+	FixedSimulatedSeconds = 0.0;
+	FixedMinStepSeconds = TNumericLimits<double>::Max();
+	FixedMaxStepSeconds = 0.0;
+	FixedStepMismatchCount = 0;
+	bTraceFixedSteps = FParse::Param(FCommandLine::Get(), TEXT("DSimTraceFixedSteps"));
+	bQuantizeFixedTimers = FParse::Param(FCommandLine::Get(), TEXT("DSimQuantizeFixedTimers"));
+	FixedStepTraceRows = TEXT("world_step,pair_index,episode_id,delta_seconds,run_sim_seconds,world_seconds,bot_x,bot_y,bot_z,bot_vx,bot_vy,bot_vz,bot_movement_mode,drone_x,drone_y,drone_z,drone_vx,drone_vy,drone_vz,drone_pitch,drone_yaw,drone_roll,drone_states,bt_node,current_action\n");
+	FixedTransitionTraceRows = TEXT("world_step,pair_index,episode_id,step_index,action,reward,terminated,truncated,cover_reached,observation\n");
+	FixedEventTraceRows = TEXT("world_step,pair_index,episode_id,event,actor,other_actor,component,blocking_hit,impact_x,impact_y,impact_z\n");
+	RequestedFixedSimulationFPS = 0;
+	FParse::Value(FCommandLine::Get(), TEXT("DSimFixedSimulationFPS="), RequestedFixedSimulationFPS);
+	int32 PacedFPS = 0;
+	bFixedClockPaced = FParse::Value(FCommandLine::Get(), TEXT("DSimFixedPacedFPS="), PacedFPS);
+	const bool bFixedTimeoutProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe"));
+	const bool bFixedTrainingPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot"));
+	if (bFixedTimeoutProbe && (RequestedFixedSimulationFPS <= 0 || !FixedActionBudgets.IsEmpty() ||
+		BenchmarkArenaCount != 1 || !FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
+		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Timeout probe requires one GoalOnly fixed-clock arena and no action quota"));
+	if (bFixedTrainingPilot && (RequestedFixedSimulationFPS <= 0 || !FixedActionBudgets.IsEmpty() ||
+		BenchmarkArenaCount != 0 || PairConfigs.Num() < 1 || !PairConfigs[0].bEnabled ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
+		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Training pilot requires one existing GoalOnly pair and no action quota"));
+	if (RequestedFixedSimulationFPS > 0 && ((FixedActionBudgets.IsEmpty() && !bFixedTimeoutProbe && !bFixedTrainingPilot) ||
+		(bFixedClockPaced ? (!GEngine || !GEngine->bUseFixedFrameRate || PacedFPS != RequestedFixedSimulationFPS)
+			: !FApp::UseFixedTimeStep())))
+		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Invalid fixed clock or action budget configuration"));
+	if (bQuantizeFixedTimers && RequestedFixedSimulationFPS <= 0)
+		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Quantized timers require fixed clock mode"));
+	FixedBoundaryResets = 0;
 	ValidatedSummaryHeaders.Reset();
 	PerformanceSampleCount = 0;
 	PerformanceSamplingWallSeconds = 0.0;
@@ -318,6 +453,11 @@ void ADSimSimulationManager::StartExperiment()
 	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
 	{
 		if (!PairConfigs[PairIndex].bEnabled) continue;
+		if (bTraceFixedSteps)
+		{
+			if (IsValid(PairConfigs[PairIndex].Bot)) PairConfigs[PairIndex].Bot->OnActorHit.AddUniqueDynamic(this, &ADSimSimulationManager::HandleTraceActorHit);
+			if (IsValid(PairConfigs[PairIndex].Drone)) PairConfigs[PairIndex].Drone->OnActorHit.AddUniqueDynamic(this, &ADSimSimulationManager::HandleTraceActorHit);
+		}
 		const FString Directory = BuildPairDirectory(PairConfigs[PairIndex]);
 		if (OutputDirectories.Contains(Directory))
 			RecordPerformanceError(PairIndex, TEXT("OutputPathCollision"), Directory);
@@ -375,13 +515,46 @@ void ADSimSimulationManager::StopExperiment()
 	}
 
 	ExperimentState = EDSimExperimentState::Finished;
+	if (bTraceFixedSteps)
+	{
+		for (const auto& Pair : PairConfigs)
+		{
+			if (IsValid(Pair.Bot)) Pair.Bot->OnActorHit.RemoveDynamic(this, &ADSimSimulationManager::HandleTraceActorHit);
+			if (IsValid(Pair.Drone)) Pair.Drone->OnActorHit.RemoveDynamic(this, &ADSimSimulationManager::HandleTraceActorHit);
+		}
+		IFileManager::Get().MakeDirectory(*BuildRunDirectory(), true);
+		if (!FFileHelper::SaveStringToFile(FixedStepTraceRows, *(BuildRunDirectory() / TEXT("step_trace.csv"))) ||
+			!FFileHelper::SaveStringToFile(FixedTransitionTraceRows, *(BuildRunDirectory() / TEXT("transition_trace.csv"))) ||
+			!FFileHelper::SaveStringToFile(FixedEventTraceRows, *(BuildRunDirectory() / TEXT("event_trace.csv"))))
+			RecordPerformanceError(INDEX_NONE, TEXT("FixedClockTraceWrite"), BuildRunDirectory());
+	}
 	if (bPerformanceMonitoringEnabled) SampleProcessPerformance();
 	WriteRunSummary();
 	bStoppingExperiment = false;
 }
 
+void ADSimSimulationManager::HandleTraceActorHit(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit)
+{
+	(void)NormalImpulse;
+	if (!bTraceFixedSteps || ExperimentState != EDSimExperimentState::Running) return;
+	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+	{
+		if (PairConfigs[PairIndex].Bot != SelfActor && PairConfigs[PairIndex].Drone != SelfActor) continue;
+		const int32 EpisodeId = PairRuntimes.IsValidIndex(PairIndex) ? PairRuntimes[PairIndex].CurrentEpisodeId : 0;
+		FString Actor = SelfActor ? SelfActor->GetName() : TEXT("");
+		FString Other = OtherActor ? OtherActor->GetName() : TEXT("");
+		FString Component = Hit.GetComponent() ? Hit.GetComponent()->GetName() : TEXT("");
+		Actor.ReplaceInline(TEXT(","), TEXT(";")); Other.ReplaceInline(TEXT(","), TEXT(";")); Component.ReplaceInline(TEXT(","), TEXT(";"));
+		FixedEventTraceRows += FString::Printf(TEXT("%lld,%d,%d,collision,%s,%s,%s,%d,%.3f,%.3f,%.3f\n"),
+			FixedWorldSteps, PairIndex, EpisodeId, *Actor, *Other, *Component, Hit.bBlockingHit ? 1 : 0,
+			Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z);
+		break;
+	}
+}
+
 void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_StartEpisodeForPair);
 	if (!PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex))
 	{
 		return;
@@ -408,6 +581,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	}
 
 	Runtime.CurrentEpisodeId = ResumeEpisodeOffset + Runtime.CompletedEpisodes + 1;
+	if (bTraceFixedSteps)
+		FixedEventTraceRows += FString::Printf(TEXT("%lld,%d,%d,start,,,,0,0,0,0\n"), FixedWorldSteps, PairIndex, Runtime.CurrentEpisodeId);
 	Runtime.EpisodeScenarioSeed = PairConfigs[PairIndex].RandomSeed;
 	if (bUseScenarioSeed)
 	{
@@ -439,7 +614,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	Runtime.bDecisionPaused = false;
 	Runtime.LastEpisodeResult = FDSimEpisodeResult();
 
-	// На всякий випадок зупиняємо попередню логіку перед reset.
+	// РќР° РІСЃСЏРєРёР№ РІРёРїР°РґРѕРє Р·СѓРїРёРЅСЏС”РјРѕ РїРѕРїРµСЂРµРґРЅСЋ Р»РѕРіС–РєСѓ РїРµСЂРµРґ reset.
 	StopPairLogic(PairIndex);
 
 	ResetActorFromSnapshot(Runtime.DroneSnapshot);
@@ -499,6 +674,11 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		InitialId.Agent.ArenaId = Config.ArenaId;
 		InitialId.EpisodeId = Runtime.CurrentEpisodeId;
 		Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
+		if (!FixedActionBudgets.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")))
+		{
+			Agent->OnTransitionCompleted.RemoveAll(this);
+			Agent->OnTransitionCompleted.AddUObject(this, &ADSimSimulationManager::HandleFixedWorkloadTransition);
+		}
 	}
 	if (Config.bGymControlled && IsValid(Config.Bot))
 	{
@@ -511,24 +691,42 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	}
 
 	StartPairLogic(PairIndex);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe")) && IsValid(Config.Bot))
+	{
+		// Isolate the world-timer boundary from goal movement and policy decisions.
+		// This diagnostic does not change ordinary training behavior.
+		if (ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Config.Bot->GetController()))
+			Controller->StopEpisodeLogic();
+	}
 
 	GetWorldTimerManager().ClearTimer(Runtime.TimeoutTimerHandle);
 
 	FTimerDelegate TimeoutDelegate;
 	TimeoutDelegate.BindUObject(this, &ADSimSimulationManager::HandleEpisodeTimeout, PairIndex);
+	// TimerManager begins ticking one frame after a BeginPlay timer scheduled at
+	// world time zero. Only the opt-in fixed clock compensates that first frame;
+	// later episode timers already start on a running world tick.
+	const float InitialFixedFrame = bQuantizeFixedTimers && RequestedFixedSimulationFPS > 0 &&
+		GetWorld() && FMath::IsNearlyZero(GetWorld()->GetTimeSeconds())
+		? 1.0f / RequestedFixedSimulationFPS : 0.0f;
 
 	GetWorldTimerManager().SetTimer(
 		Runtime.TimeoutTimerHandle,
 		TimeoutDelegate,
-		Config.EpisodeTimeoutSeconds,
+		bQuantizeFixedTimers ? FMath::Max(0.0f, Config.EpisodeTimeoutSeconds - InitialFixedFrame - 0.0001f) : Config.EpisodeTimeoutSeconds,
 		false
 	);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe")))
+		UE_LOG(LogTemp, Display, TEXT("[TimeoutProbe] phase=scheduled pair=%d episode=%d world=%.9f manager_start=%.9f fixed_steps=%lld configured=%.6f timer_remaining=%.9f"),
+			PairIndex, Runtime.CurrentEpisodeId, GetWorld()->GetTimeSeconds(), Runtime.EpisodeStartedAt,
+			FixedWorldSteps, Config.EpisodeTimeoutSeconds, GetWorldTimerManager().GetTimerRemaining(Runtime.TimeoutTimerHandle));
 	// Hold the freshly restored actors until Python supplies the first action.
 	if (Config.bGymControlled) SetPairDecisionPaused(PairIndex, true);
 }
 
 void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeFinishReason FinishReason)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_FinishEpisodeForPair);
 	if (!PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex))
 	{
 		return;
@@ -543,6 +741,9 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 	}
 
 	Runtime.bEpisodeRunning = false;
+	if (bTraceFixedSteps)
+		FixedEventTraceRows += FString::Printf(TEXT("%lld,%d,%d,terminal_%d,,,,0,0,0,0\n"),
+			FixedWorldSteps, PairIndex, Runtime.CurrentEpisodeId, static_cast<int32>(FinishReason));
 
 	GetWorldTimerManager().ClearTimer(Runtime.TimeoutTimerHandle);
 	SetPairBrainPaused(PairIndex, false);
@@ -565,6 +766,11 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 
 	SavePairOutputs(PairIndex, FinishReason);
 	Runtime.TotalExecutedActions += Runtime.LastEpisodeResult.CompletedActions;
+	if (!FixedActionBudgets.IsEmpty() && Runtime.TotalExecutedActions != Runtime.FixedObservedTransitions)
+		UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Pair %d transition/action count mismatch: %lld/%lld"),
+			PairIndex, Runtime.FixedObservedTransitions, Runtime.TotalExecutedActions);
+	if (!FixedActionBudgets.IsEmpty() && Runtime.TotalExecutedActions > FixedActionBudgets[PairIndex])
+		UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Pair %d exceeded exact action quota"), PairIndex);
 	switch (FinishReason)
 	{
 	case EDSimEpisodeFinishReason::GoalReached: ++Runtime.GoalReachedCount; break;
@@ -581,6 +787,8 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 	}
 
 	Runtime.CompletedEpisodes++;
+	if (!FixedActionBudgets.IsEmpty() && Runtime.TotalExecutedActions == FixedActionBudgets[PairIndex])
+		Config.EpisodesCount = Runtime.CompletedEpisodes;
 	if (bStoppingExperiment) return;
 
 	if (Runtime.CompletedEpisodes >= Config.EpisodesCount)
@@ -596,6 +804,37 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 	}
 
 	if (!Config.bGymControlled) ScheduleNextEpisodeForPair(PairIndex);
+}
+
+void ADSimSimulationManager::HandleFixedWorkloadTransition(const FDSimStepResult& Result)
+{
+	const int32 PairIndex = Result.Id.Agent.PairIndex;
+	if ((FixedActionBudgets.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot"))) || !PairRuntimes.IsValidIndex(PairIndex) ||
+		!PairConfigs.IsValidIndex(PairIndex)) return;
+	FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
+	if (Result.Id.Agent.RunId != RunId || Result.Id.EpisodeId != Runtime.CurrentEpisodeId ||
+		Result.Action.Kind != EDSimActionKind::Discrete || Result.Action.DiscreteAction == EBotAction::None)
+		UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Stale or invalid transition pair=%d"), PairIndex);
+	++Runtime.FixedObservedTransitions;
+	if (bTraceFixedSteps)
+	{
+		FString Values;
+		for (float Value : Result.Observation.Values) { if (!Values.IsEmpty()) Values += TEXT("|"); Values += FString::SanitizeFloat(Value); }
+		FixedTransitionTraceRows += FString::Printf(TEXT("%lld,%d,%d,%d,%d,%.9f,%d,%d,%d,%s\n"),
+			FixedWorldSteps, PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex,
+			static_cast<int32>(Result.Action.DiscreteAction), Result.Reward,
+			Result.bTerminated ? 1 : 0, Result.bTruncated ? 1 : 0, Result.bCoverReached ? 1 : 0, *Values);
+	}
+	if (FixedActionBudgets.IsEmpty()) return;
+	if (Runtime.FixedObservedTransitions > FixedActionBudgets[PairIndex])
+		UE_LOG(LogTemp, Fatal, TEXT("[FixedWorkload] Duplicate/extra transition pair=%d"), PairIndex);
+	if (Runtime.bEpisodeRunning && Runtime.FixedObservedTransitions == FixedActionBudgets[PairIndex]) SetPairBrainPaused(PairIndex, true);
+}
+
+bool ADSimSimulationManager::IsFixedWorkloadQuotaReached(int32 PairIndex) const
+{
+	return FixedActionBudgets.IsValidIndex(PairIndex) && PairRuntimes.IsValidIndex(PairIndex) &&
+		PairRuntimes[PairIndex].FixedObservedTransitions >= FixedActionBudgets[PairIndex];
 }
 
 bool ADSimSimulationManager::RequestGymReset(int32 PairIndex, int32 RequestedRunId, int32 RequestedEpisodeId)
@@ -758,6 +997,7 @@ void ADSimSimulationManager::SaveInitialSnapshots()
 
 void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_ApplyScenarioDifficulty);
 	if (ScenarioDifficulty.IsEmpty() || !ScenarioDifficultyPairs.Contains(PairIndex)) return;
 	check(PairConfigs.IsValidIndex(PairIndex) && PairRuntimes.IsValidIndex(PairIndex));
 	const FDSimExperimentPairConfig& Config = PairConfigs[PairIndex];
@@ -800,6 +1040,12 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 	}
 	if (bScenarioDroneOffsetOverride) DroneOffset.X = ScenarioDroneOffsetX;
 	const FVector BotLocation = Config.Bot->GetActorLocation();
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")))
+	{
+		if (PairIndex!=0) UE_LOG(LogTemp,Fatal,TEXT("GoalOnly validation requires one active pair (0)"));
+		// A separate control scenario: same geometry/reward, nearby goal, no drone threat.
+		GoalOffset=FVector(BotLocation.X+1500.0, BotLocation.Y, Runtime.GoalSnapshot.InitialTransform.GetLocation().Z)-Runtime.GoalSnapshot.InitialTransform.GetLocation();
+	}
 	const FVector GoalLocation = Runtime.GoalSnapshot.InitialTransform.GetLocation() + GoalOffset;
 	const FVector DroneLocation = Runtime.DroneSnapshot.InitialTransform.GetLocation() + DroneOffset;
 	if (FVector::Dist2D(DroneLocation, BotLocation) < 500.0f)
@@ -872,6 +1118,7 @@ void ADSimSimulationManager::SaveSnapshot(FDSimActorSnapshot& Snapshot, AActor* 
 
 void ADSimSimulationManager::ResetActorFromSnapshot(const FDSimActorSnapshot& Snapshot) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_ResetActorFromSnapshot);
 	if (!IsValid(Snapshot.Actor))
 	{
 		return;
@@ -954,6 +1201,7 @@ UDSimBotTrainingAlgorithmComponent* ADSimSimulationManager::EnsureAlgorithmForPa
 
 void ADSimSimulationManager::ConfigureDroneForPair(int32 PairIndex)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_ConfigureDroneForPair);
 	if (!PairConfigs.IsValidIndex(PairIndex))
 	{
 		return;
@@ -968,6 +1216,19 @@ void ADSimSimulationManager::ConfigureDroneForPair(int32 PairIndex)
 
 	Config.Drone->StopAutopilotLogic();
 	Config.Drone->ResetAutopilotRuntime();
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")))
+	{
+		Config.Drone->SetActorEnableCollision(false);
+		Config.Drone->SetActorHiddenInGame(true);
+		Config.Drone->SetActorTickEnabled(false);
+		if (auto* Root=Cast<UPrimitiveComponent>(Config.Drone->GetRootComponent())) Root->SetSimulatePhysics(false);
+		TArray<UActorComponent*> Components; Config.Drone->GetComponents(Components);
+		for (auto* Component:Components) Component->SetComponentTickEnabled(false);
+		if (auto* Controller=Cast<ADSimCharacterAIController>(Config.Bot->GetController()))
+			if (Controller->GetBlackboardComponent()) Controller->GetBlackboardComponent()->ClearValue(AIBlackboardKeys::DroneActor);
+		UE_LOG(LogTemp,Display,TEXT("[GoalOnlyValidation] pair=%d threat_disabled=1 goal_offset_cm=1500 reward_unchanged=1"),PairIndex);
+		return;
+	}
 
 	Config.Drone->SetArenaId(Config.ArenaId);
 	Config.Drone->SetTargetBot(Config.Bot);
@@ -992,6 +1253,7 @@ void ADSimSimulationManager::ConfigureDroneForPair(int32 PairIndex)
 
 void ADSimSimulationManager::ConfigureAlgorithmForPair(int32 PairIndex)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_ConfigureAlgorithmForPair);
 	if (!PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex))
 	{
 		return;
@@ -1039,11 +1301,17 @@ void ADSimSimulationManager::ConfigureAlgorithmForPair(int32 PairIndex)
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")))
 		UE_LOG(LogTemp, Display, TEXT("[Evaluation] Loaded Q table: %s"), *Context.InitialTrainingFile);
-	Runtime.ActiveAlgorithm->SetEvaluationOnly(FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")));
+	FString ScriptedPolicy;
+	FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedPolicy);
+	Runtime.ActiveAlgorithm->SetEvaluationOnly(FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")) || !ScriptedPolicy.IsEmpty());
 }
 
 void ADSimSimulationManager::HandleEpisodeTimeout(int32 PairIndex)
 {
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe")) && PairRuntimes.IsValidIndex(PairIndex))
+		UE_LOG(LogTemp, Display, TEXT("[TimeoutProbe] phase=fired pair=%d episode=%d world=%.9f manager_start=%.9f fixed_steps=%lld"),
+			PairIndex, PairRuntimes[PairIndex].CurrentEpisodeId, GetWorld()->GetTimeSeconds(),
+			PairRuntimes[PairIndex].EpisodeStartedAt, FixedWorldSteps);
 	FinishEpisodeForPair(PairIndex, EDSimEpisodeFinishReason::Timeout);
 }
 
@@ -1063,13 +1331,14 @@ void ADSimSimulationManager::ScheduleNextEpisodeForPair(int32 PairIndex)
 	GetWorldTimerManager().SetTimer(
 		Runtime.NextEpisodeTimerHandle,
 		NextEpisodeDelegate,
-		Config.DelayBeforeNextEpisode,
+		bQuantizeFixedTimers ? FMath::Max(0.0f, Config.DelayBeforeNextEpisode - 0.0001f) : Config.DelayBeforeNextEpisode,
 		false
 	);
 }
 
 void ADSimSimulationManager::SavePairOutputs(int32 PairIndex, EDSimEpisodeFinishReason FinishReason)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SavePairOutputs);
 	if (!PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex))
 	{
 		UE_LOG(LogTemp, Error, TEXT("[SimManager] SavePairOutputs failed: invalid PairIndex=%d"), PairIndex);
@@ -1291,6 +1560,7 @@ void ADSimSimulationManager::DrawDebugInfo() const
 
 void ADSimSimulationManager::StartPairLogic(int32 PairIndex)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_StartPairLogic);
 	if (!PairConfigs.IsValidIndex(PairIndex))
 	{
 		return;
@@ -1307,8 +1577,8 @@ void ADSimSimulationManager::StartPairLogic(int32 PairIndex)
 		}
 	}
 
-	// Start drone State Tree logic
-	if (IsValid(Config.Drone))
+	// Start drone State Tree logic (GoalOnly is an explicit single-arena control).
+	if (IsValid(Config.Drone) && !FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")))
 	{
 		Config.Drone->StartAutopilotLogic();
 	}
@@ -1614,11 +1884,14 @@ void ADSimSimulationManager::WriteRunSummary()
 		Crashes += Runtime.DroneCrashedCount;
 		Timeouts += Runtime.TimeoutCount;
 		bComplete &= Runtime.CompletedEpisodes >= PairConfigs[PairIndex].EpisodesCount;
+		if (!FixedActionBudgets.IsEmpty()) bComplete &= Runtime.TotalExecutedActions == FixedActionBudgets[PairIndex]
+			&& Runtime.FixedObservedTransitions == FixedActionBudgets[PairIndex];
 		Algorithms.Add(MakeShared<FJsonValueString>(Runtime.ActiveAlgorithm
 			? Runtime.ActiveAlgorithm->GetAlgorithmName() : (Runtime.ActivePolicyBackend
 				? Runtime.ActivePolicyBackend->GetBackendName() : TEXT("Unknown"))));
 	}
 	bComplete &= PerformanceErrorCount == 0 && WrittenEpisodeKeys.Num() == Episodes;
+	if (RequestedFixedSimulationFPS > 0) bComplete &= FixedStepMismatchCount == 0;
 	FString GitSha = TEXT("unknown");
 	FParse::Value(FCommandLine::Get(), TEXT("DSimGitSHA="), GitSha);
 	GitSha.TrimStartAndEndInline();
@@ -1631,6 +1904,26 @@ void ADSimSimulationManager::WriteRunSummary()
 	Json->SetNumberField(TEXT("WallSeconds"), WallSeconds);
 	Json->SetNumberField(TEXT("CompletedEpisodes"), Episodes);
 	Json->SetNumberField(TEXT("ExecutedActions"), static_cast<double>(Actions));
+	if (RequestedFixedSimulationFPS > 0)
+	{
+		Json->SetNumberField(TEXT("FixedWorldSteps"), static_cast<double>(FixedWorldSteps));
+		Json->SetNumberField(TEXT("FixedSimulatedSeconds"), FixedSimulatedSeconds);
+		Json->SetNumberField(TEXT("FixedMinStepSeconds"), FixedWorldSteps ? FixedMinStepSeconds : 0.0);
+		Json->SetNumberField(TEXT("FixedMaxStepSeconds"), FixedMaxStepSeconds);
+		Json->SetNumberField(TEXT("FixedStepMismatchCount"), FixedStepMismatchCount);
+		Json->SetNumberField(TEXT("RequestedFixedSimulationFPS"), RequestedFixedSimulationFPS);
+		Json->SetStringField(TEXT("FixedClockMode"), bFixedClockPaced ? TEXT("paced") : TEXT("uncapped"));
+		Json->SetBoolField(TEXT("QuantizedFixedTimers"), bQuantizeFixedTimers);
+		Json->SetBoolField(TEXT("FixedTimeoutProbe"), FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe")));
+		if (const UPhysicsSettings* Physics = UPhysicsSettings::Get())
+		{
+			Json->SetBoolField(TEXT("ChaosSubsteppingConfigured"), Physics->bSubstepping);
+			Json->SetNumberField(TEXT("ChaosMaxSubstepDeltaTime"), Physics->MaxSubstepDeltaTime);
+			Json->SetNumberField(TEXT("ChaosMaxSubsteps"), Physics->MaxSubsteps);
+		}
+		Json->SetNumberField(TEXT("FixedBudgetBoundaryEpisodes"), FixedBoundaryResets);
+		Json->SetBoolField(TEXT("FixedActionBudgetMode"), !FixedActionBudgets.IsEmpty());
+	}
 	Json->SetNumberField(TEXT("AggregateExecutedActionsPerSecond"), WallSeconds > 0.0 ? Actions / WallSeconds : 0.0);
 	Json->SetNumberField(TEXT("EpisodesPerSecond"), WallSeconds > 0.0 ? Episodes / WallSeconds : 0.0);
 	Json->SetNumberField(TEXT("AverageCpuPercent"), PerformanceSampleCount > 0 ? CpuPercentSum / PerformanceSampleCount : 0.0);

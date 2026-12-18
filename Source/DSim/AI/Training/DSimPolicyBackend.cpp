@@ -1,9 +1,14 @@
 #include "DSim/AI/Training/DSimPolicyBackend.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 void UDSimCppPolicyBackend::Initialize(UDSimBotTrainingAlgorithmComponent* InAlgorithm)
 {
 	Algorithm = InAlgorithm;
+	FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedPolicy);
+	if (!ScriptedPolicy.IsEmpty() && ScriptedPolicy!=TEXT("TowardGoal") && ScriptedPolicy!=TEXT("Cycle"))
+		UE_LOG(LogTemp,Fatal,TEXT("Unsupported scripted policy: %s"),*ScriptedPolicy);
 }
 
 void UDSimCppPolicyBackend::SetGoalPosition(const FVector& Goal)
@@ -15,7 +20,9 @@ bool UDSimCppPolicyBackend::SelectAction(const FDSimObservation&, const FDSimAct
 {
 	if (!IsValid(Algorithm)) return false;
 	OutAction.Kind = EDSimActionKind::Discrete;
-	OutAction.DiscreteAction = Algorithm->RequestTrainingAction();
+	if (ScriptedPolicy==TEXT("TowardGoal")) OutAction.DiscreteAction=EBotAction::TowardGoal;
+	else if (ScriptedPolicy==TEXT("Cycle")) OutAction.DiscreteAction=static_cast<EBotAction>(1+(ScriptedStep++ % 3));
+	else OutAction.DiscreteAction = Algorithm->RequestTrainingAction();
 	OutAction.ContinuousValues.Reset();
 	return true;
 }

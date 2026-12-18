@@ -1,0 +1,29 @@
+{
+  "status": "diagnostic_only_not_validated",
+  "first_run_id": 6000,
+  "seed_bases": [
+    6100,
+    16100,
+    26100
+  ],
+  "arena_counts": [
+    1,
+    2,
+    4,
+    8,
+    16
+  ],
+  "time_scales": [
+    1,
+    5,
+    10
+  ],
+  "total_completed_episodes_per_run": 100,
+  "policy": "TowardGoal",
+  "scenario": "Medium",
+  "reward_schema": 2,
+  "episode_timeout_seconds": 65,
+  "scene_configured_pairs": 4,
+  "unsupported_reason": "Current L_TestMap has only four PairConfigs and physical copies; 8/16 require additional independently configured geometry and actors, not duplicated references.",
+  "map_sha256": "7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772"
+}

@@ -20,26 +20,34 @@ import sys
 from pathlib import Path
 
 from final_experiment_control import ROOT, OUTPUT, exclusive_experiment
+from benchmark_contract import episode_budgets, validate_time_scale
 
 
 def plan(args) -> list[str]:
     pairs = ",".join(str(x) for x in range(args.arenas))
-    return [sys.executable, str(Path(__file__).with_name("cpp_smoke.py")),
+    result = [sys.executable, str(Path(__file__).with_name("cpp_smoke.py")),
             "--run-id", str(args.run_id),
             "--pair-limit", str(args.arenas),
             "--benchmark-arenas", str(args.arenas),
-            "--episodes", str(args.total // args.arenas),
-            "--all-pairs-rl", "--time-scale", "1",
+            "--episodes", str(max(episode_budgets(args.total,args.arenas))),
+            "--total-episodes",str(args.total), "--all-pairs-rl", "--time-scale", str(args.time_scale),
             "--timeout", str(args.timeout),
             "--scenario-seed", str(args.seed),
             "--difficulty", "Medium", "--difficulty-pairs", pairs,
-            "--reward-version", "2", "--stable-cover", "--save-training",
+            "--reward-version", "2", "--stable-cover",
             "--seeded-training-rng", "--parallel-seed-interleave", "--exact-episode-limit",
             "--memory-audit", "--memory-headroom-gb", "4", "--process-commit-limit-gb", "10"]
+    if args.policy=="learning":result.append("--save-training")
+    else:result.extend(["--scripted-policy",args.policy])
+    if args.time_scale!=1:result.append("--diagnostic-time-scale")
+    if args.insights_trace:result.append('--insights-trace')
+    if args.max_fps is not None:result.extend(['--max-fps',str(args.max_fps)])
+    return result
 
 
 def inspect(args) -> dict:
     out = ROOT / "Saved" / "Experiments" / f"Run_{args.run_id}"
+    budgets=episode_budgets(args.total,args.arenas)
     manifest_file = out / "manifest.json"
     manifest = json.loads(manifest_file.read_text()) if manifest_file.exists() else {}
     summary_file = out / "run_summary.json"
@@ -61,8 +69,8 @@ def inspect(args) -> dict:
         else:
             pair = next(iter(pair_values))
             counts[pair] = len(chunk)
-            if len(chunk) != args.total // args.arenas:
-                problems.append(f"Pair {pair} has {len(chunk)} instead of {args.total // args.arenas} episodes")
+            if len(chunk) != budgets[pair]:
+                problems.append(f"Pair {pair} has {len(chunk)} instead of {budgets[pair]} episodes")
         rows.extend(chunk)
     if not manifest:
         problems.append("Missing manifest")
@@ -105,12 +113,12 @@ def inspect(args) -> dict:
     if actions != run_summary.get('ExecutedActions') or len(rows) != run_summary.get('CompletedEpisodes'):
         problems.append('Summary counters mismatch')
     for path in paths:
-        if len(list(path.parent.glob('telemetry_ep_*.csv'))) != args.total // args.arenas:
+        if len(list(path.parent.glob('telemetry_ep_*.csv'))) != budgets[int(next(csv.DictReader(path.open(encoding='utf-8-sig')))['PairIndex'])]:
             problems.append(f'Telemetry count mismatch: {path.parent}')
     for row in rows:
         qpath = Path(row['OutputTrainingFile'])
         try:
-            json.loads(qpath.read_text())
+            if args.policy=='learning':json.loads(qpath.read_text())
         except (OSError,ValueError):
             problems.append(f'Missing/invalid Q JSON: {qpath}')
         if not all(math.isfinite(float(row[k])) for k in ('EpisodeDuration','EpisodeWallSeconds','TotalReward')):
@@ -138,7 +146,7 @@ def inspect(args) -> dict:
         problems.append("Missing wall-clock measurement")
         wall = None
     result = {
-        "run_id": args.run_id, "arena_count": args.arenas, "total_requested_episodes": args.total,
+        "run_id": args.run_id, "arena_count": args.arenas, "policy":args.policy, "time_scale":args.time_scale, "total_requested_episodes": args.total,
         "completed_episode_rows": len(rows), "episodes_by_pair": counts,
         "executed_actions": actions, "simulated_seconds_sum": durations,
         "wall_seconds": wall,
@@ -158,14 +166,18 @@ def inspect(args) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["plan", "execute", "inspect"])
-    parser.add_argument("--arenas", type=int, required=True, choices=[1, 2, 4])
-    parser.add_argument("--total", type=int, default=4, choices=[4, 20, 100])
+    parser.add_argument("--arenas", type=int, required=True, choices=range(1,17))
+    parser.add_argument("--total", type=int, default=4)
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--seed", type=int, default=6100)
     parser.add_argument("--timeout", type=int, default=1200)
+    parser.add_argument("--policy",choices=["learning","TowardGoal","Cycle"],default="learning")
+    parser.add_argument("--time-scale",type=float,default=1)
+    parser.add_argument('--insights-trace',action='store_true')
+    parser.add_argument('--max-fps',type=int)
     args = parser.parse_args()
-    if args.total % args.arenas:
-        parser.error("Total completed episodes must be divisible by the arena count")
+    try:episode_budgets(args.total,args.arenas);validate_time_scale(args.time_scale)
+    except ValueError as error:parser.error(str(error))
     if args.run_id < 3400:
         parser.error("Use RunId >= 3400 to avoid collisions with planned PPO and final benchmark runs")
     command = plan(args)

@@ -29,6 +29,9 @@ class DSIM_API ADSimCharacterAIController : public AAIController
 	GENERATED_BODY()
 	
 public:
+	virtual FPathFollowingRequestResult MoveTo(const FAIMoveRequest& MoveRequest, FNavPathSharedPtr* OutPath = nullptr) override;
+	virtual void OnMoveCompleted(FAIRequestID RequestID, const FPathFollowingResult& Result) override;
+	virtual void Tick(float DeltaSeconds) override;
 	UFUNCTION()
 	void OnDeath();
 
@@ -63,6 +66,8 @@ protected:
 	TObjectPtr<UBlackboardData> BlackboardComponent;
 
 private:
+	int32 LastNavTraceStatus = -1;
+	uint32 LastNavTraceRequest = MAX_uint32;
 	UPROPERTY()
 	TObjectPtr<ADSimCharacter> CharacterRef;
 
