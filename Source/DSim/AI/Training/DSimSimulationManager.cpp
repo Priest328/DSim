@@ -480,17 +480,19 @@ void ADSimSimulationManager::StartExperiment()
 	const bool bFixedTrainingPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot"));
 	const bool bHybridGoalOnlyPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot"));
 	const bool bHybridGoalOnlyTwoArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot"));
-	const bool bHybridPilot = bHybridGoalOnlyPilot || bHybridGoalOnlyTwoArenaPilot;
-	if (bHybridPilot && (bHybridGoalOnlyPilot == bHybridGoalOnlyTwoArenaPilot ||
+	const bool bHybridGoalOnlyFourArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot"));
+	const bool bHybridPilot = bHybridGoalOnlyPilot || bHybridGoalOnlyTwoArenaPilot || bHybridGoalOnlyFourArenaPilot;
+	if (bHybridPilot && (static_cast<int32>(bHybridGoalOnlyPilot) + static_cast<int32>(bHybridGoalOnlyTwoArenaPilot) +
+		static_cast<int32>(bHybridGoalOnlyFourArenaPilot) != 1 ||
 		!bSharedQLearner || bSharedQEvaluationOnly || bSharedQScriptedControl ||
 		!bSharedQEpisodeBarrier || SharedQInterval != 1 ||
-		BenchmarkArenaCount != (bHybridGoalOnlyTwoArenaPilot ? 2 : 1) || RequestedFixedSimulationFPS != 60 ||
+		BenchmarkArenaCount != (bHybridGoalOnlyFourArenaPilot ? 4 : bHybridGoalOnlyTwoArenaPilot ? 2 : 1) || RequestedFixedSimulationFPS != 60 ||
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")) ||
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimDeterministicBTService")) ||
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimQuantizeNavBlockDetection")) ||
 		!bQuantizeFixedTimers || !bTraceFixedSteps || !FixedActionBudgets.IsEmpty() ||
 		!SharedQActionBudgets.IsEmpty() || bFixedTimeoutProbe || bFixedTrainingPilot))
-		UE_LOG(LogTemp, Fatal, TEXT("[HybridPilot] Requires exactly one or two GoalOnly fixed-60-Hz shared-Q training arenas with one-episode barrier and deterministic timing controls"));
+		UE_LOG(LogTemp, Fatal, TEXT("[HybridPilot] Requires exactly one, two or four GoalOnly fixed-60-Hz shared-Q training arenas with one-episode barrier and deterministic timing controls"));
 	if (bFixedTimeoutProbe && (RequestedFixedSimulationFPS <= 0 || !FixedActionBudgets.IsEmpty() ||
 		BenchmarkArenaCount != 1 || !FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Timeout probe requires one GoalOnly fixed-clock arena and no action quota"));
@@ -781,7 +783,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
 		if (!FixedActionBudgets.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")) ||
 			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot")) ||
-			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot")))
+			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot")))
 		{
 			Agent->OnTransitionCompleted.RemoveAll(this);
 			Agent->OnTransitionCompleted.AddUObject(this, &ADSimSimulationManager::HandleFixedWorkloadTransition);
@@ -953,7 +956,8 @@ void ADSimSimulationManager::HandleFixedWorkloadTransition(const FDSimStepResult
 	const int32 PairIndex = Result.Id.Agent.PairIndex;
 	if ((FixedActionBudgets.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")) &&
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot")) &&
-		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot"))) || !PairRuntimes.IsValidIndex(PairIndex) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot")) &&
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot"))) || !PairRuntimes.IsValidIndex(PairIndex) ||
 		!PairConfigs.IsValidIndex(PairIndex)) return;
 	FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
 	if (Result.Id.Agent.RunId != RunId || Result.Id.EpisodeId != Runtime.CurrentEpisodeId ||

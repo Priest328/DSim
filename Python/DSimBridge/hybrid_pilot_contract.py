@@ -39,7 +39,8 @@ def pair_checks(paced: Path, uncapped: Path) -> dict:
     histories = [policy_history(root) for root in roots]
     checks = {
         "narrow_mode": all((m.get("hybrid_goalonly_pilot") and m.get("benchmark_arenas") == 1 or
-                            m.get("hybrid_goalonly_two_arena_pilot") and m.get("benchmark_arenas") == 2) and
+                            m.get("hybrid_goalonly_two_arena_pilot") and m.get("benchmark_arenas") == 2 or
+                            m.get("hybrid_goalonly_four_arena_pilot") and m.get("benchmark_arenas") == 4) and
                            m.get("goal_only_validation") and m.get("fixed_simulation_fps") == 60 and
                            m.get("synchronization_interval", {}).get("episodes_per_arena") == 1
                            for m in manifests),

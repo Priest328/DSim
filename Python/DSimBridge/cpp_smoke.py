@@ -16,7 +16,8 @@ EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
 
 
 def valid_hybrid_pilot(args) -> bool:
-    arenas = 2 if getattr(args, 'hybrid_goalonly_two_arena_pilot', False) else 1
+    arenas = (4 if getattr(args, 'hybrid_goalonly_four_arena_pilot', False) else
+              2 if getattr(args, 'hybrid_goalonly_two_arena_pilot', False) else 1)
     return (args.shared_q and args.benchmark_arenas == args.pair_limit == arenas and
             args.goal_only and args.fixed_simulation_fps == 60 and args.sync_episodes == 1 and
             args.sync_transitions is None and args.fixed_actions is None and args.shared_q_total_actions is None and
@@ -71,6 +72,7 @@ def main() -> None:
     parser.add_argument('--shared-q', action='store_true', help='Opt-in central Q learner for physical arenas')
     parser.add_argument('--hybrid-goalonly-pilot', action='store_true', help='Narrow one-arena fixed-60-Hz shared-Q episode-barrier compatibility probe')
     parser.add_argument('--hybrid-goalonly-two-arena-pilot', action='store_true', help='Narrow two-arena GoalOnly fixed-60-Hz shared-Q compatibility probe')
+    parser.add_argument('--hybrid-goalonly-four-arena-pilot', action='store_true', help='Narrow four-arena GoalOnly fixed-60-Hz shared-Q compatibility probe')
     parser.add_argument('--shared-q-scripted-control', action='store_true', help='Diagnostic fixed TowardGoal action choice with real shared-Q updates')
     parser.add_argument('--sync-transitions', type=int, help='Per-arena accepted-transition interval')
     parser.add_argument('--sync-episodes', type=int, help='Per-arena completed-episode interval')
@@ -86,8 +88,9 @@ def main() -> None:
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
-    hybrid_pilot = args.hybrid_goalonly_pilot or args.hybrid_goalonly_two_arena_pilot
-    if args.hybrid_goalonly_pilot and args.hybrid_goalonly_two_arena_pilot:
+    hybrid_pilot = args.hybrid_goalonly_pilot or args.hybrid_goalonly_two_arena_pilot or args.hybrid_goalonly_four_arena_pilot
+    if sum((args.hybrid_goalonly_pilot, args.hybrid_goalonly_two_arena_pilot,
+            args.hybrid_goalonly_four_arena_pilot)) > 1:
         parser.error('Choose one hybrid pilot scope')
     if args.shared_q:
         sync_interval = args.sync_transitions if args.sync_transitions is not None else args.sync_episodes
@@ -122,7 +125,7 @@ def main() -> None:
         parser.error('Fixed training pilot requires one explicit seeded GoalOnly pair and 1..10 episodes')
     if args.fixed_clock_mode == 'paced' and args.fixed_simulation_fps is None:
         parser.error('Paced fixed clock requires --fixed-simulation-fps')
-    if args.trace_fixed_steps and (args.fixed_simulation_fps is None or not (args.benchmark_arenas == 1 or args.fixed_training_pilot or args.hybrid_goalonly_two_arena_pilot)):
+    if args.trace_fixed_steps and (args.fixed_simulation_fps is None or not (args.benchmark_arenas == 1 or args.fixed_training_pilot or args.hybrid_goalonly_two_arena_pilot or args.hybrid_goalonly_four_arena_pilot)):
         parser.error('Fixed-step trace requires a validated pilot and a fixed simulation clock')
     if args.deterministic_bt_service and args.fixed_simulation_fps is None:
         parser.error('Deterministic BT service requires a fixed simulation clock')
@@ -195,6 +198,8 @@ def main() -> None:
             command.append('-DSimHybridGoalOnlyPilot')
         if args.hybrid_goalonly_two_arena_pilot:
             command.append('-DSimHybridGoalOnlyTwoArenaPilot')
+        if args.hybrid_goalonly_four_arena_pilot:
+            command.append('-DSimHybridGoalOnlyFourArenaPilot')
         if args.shared_q_scripted_control:
             command.append('-DSimSharedQScriptedTowardGoal')
         if args.shared_q_evaluation_checkpoint:
@@ -314,6 +319,7 @@ def main() -> None:
         "shared_q": args.shared_q,
         "hybrid_goalonly_pilot": args.hybrid_goalonly_pilot,
         "hybrid_goalonly_two_arena_pilot": args.hybrid_goalonly_two_arena_pilot,
+        "hybrid_goalonly_four_arena_pilot": args.hybrid_goalonly_four_arena_pilot,
         "shared_q_scripted_control": args.shared_q_scripted_control,
         "synchronization_interval": {"transitions_per_arena": args.sync_transitions, "episodes_per_arena": args.sync_episodes},
         "shared_q_hyperparameters": {"alpha": args.shared_q_alpha, "gamma": args.shared_q_gamma, "epsilon": args.shared_q_epsilon} if args.shared_q else None,

@@ -17,6 +17,13 @@ class HybridPilotGuardTests(unittest.TestCase):
         two = options | {'benchmark_arenas': 2, 'pair_limit': 2,
                          'hybrid_goalonly_two_arena_pilot': True}
         self.assertTrue(valid_hybrid_pilot(Namespace(**two)))
+        four = options | {'benchmark_arenas': 4, 'pair_limit': 4,
+                          'hybrid_goalonly_four_arena_pilot': True}
+        self.assertTrue(valid_hybrid_pilot(Namespace(**four)))
+        for key, invalid in (("benchmark_arenas", 2), ("pair_limit", 3),
+                             ("sync_episodes", 2), ("goal_only", False),
+                             ("fixed_simulation_fps", 30), ("trace_fixed_steps", False)):
+            self.assertFalse(valid_hybrid_pilot(Namespace(**(four | {key: invalid}))), key)
         for key, invalid in (("benchmark_arenas", 4), ("pair_limit", 1),
                              ("sync_episodes", 2), ("goal_only", False)):
             self.assertFalse(valid_hybrid_pilot(Namespace(**(two | {key: invalid}))), key)
