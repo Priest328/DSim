@@ -112,6 +112,23 @@ bool FDSimSynchronizedQCoreTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Episode barrier applied"), EpisodeCore.Synchronize(5.0));
 	TestEqual(TEXT("Two episode transitions applied"), EpisodeCore.GetAppliedTransitions(), int64(2));
 	TestFalse(TEXT("No empty second episode barrier"), EpisodeCore.CanSynchronize());
+	FDSimSynchronizedQCore NaturalBoundaryCore;
+	TestTrue(TEXT("Natural-boundary core configured"), NaturalBoundaryCore.ConfigureEpisodes({0}, 1, 0.5f, 0.95f));
+	FDSimSyncQTransition Pending;
+	Pending.PairIndex=0; Pending.EpisodeId=1; Pending.State=7; Pending.NextState=8;
+	Pending.Action=EBotAction::TowardGoal; Pending.Reward=0.1f;
+	for (int32 Step = 0; Step < 8; ++Step)
+	{
+		Pending.StepIndex=Step;
+		Pending.bTerminal=Step == 7;
+		TestTrue(TEXT("Episode transition accepted before boundary"), NaturalBoundaryCore.Record(Pending, 10.0 + Step));
+		TestFalse(TEXT("Episode mode does not interrupt an active episode"), NaturalBoundaryCore.IsBlocked(0));
+		TestFalse(TEXT("Episode mode does not publish early"), NaturalBoundaryCore.CanSynchronize());
+	}
+	TestTrue(TEXT("Natural episode boundary recorded"), NaturalBoundaryCore.CompleteEpisode(0, 1, 20.0));
+	TestTrue(TEXT("Natural episode boundary blocks next policy decision"), NaturalBoundaryCore.IsBlocked(0));
+	TestTrue(TEXT("Natural episode boundary synchronizes"), NaturalBoundaryCore.Synchronize(21.0));
+	TestEqual(TEXT("All episode transitions updated once"), NaturalBoundaryCore.GetAppliedTransitions(), int64(8));
 	FDSimSynchronizedQCore Reordered;
 	TestTrue(TEXT("Reordered core configured"), Reordered.Configure({0, 1}, 1, 0.5f, 0.95f));
 	E.PairIndex=1; E.Reward=3;

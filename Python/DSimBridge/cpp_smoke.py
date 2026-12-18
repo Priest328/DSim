@@ -58,6 +58,7 @@ def main() -> None:
     parser.add_argument('--fixed-timeout-probe', action='store_true', help='Opt-in stationary GoalOnly probe of the 65 s world-timer boundary')
     parser.add_argument('--fixed-training-pilot', action='store_true', help='Opt-in single-pair fixed-clock tabular training/evaluation pilot')
     parser.add_argument('--shared-q', action='store_true', help='Opt-in central Q learner for physical arenas')
+    parser.add_argument('--shared-q-scripted-control', action='store_true', help='Diagnostic fixed TowardGoal action choice with real shared-Q updates')
     parser.add_argument('--sync-transitions', type=int, help='Per-arena accepted-transition interval')
     parser.add_argument('--sync-episodes', type=int, help='Per-arena completed-episode interval')
     parser.add_argument('--shared-q-alpha', type=float, default=0.3)
@@ -84,11 +85,12 @@ def main() -> None:
                     args.shared_q_total_actions < args.benchmark_arenas)) or
                 args.fixed_simulation_fps is not None or args.time_scale != 1 or
                 sorted(map(int, args.difficulty_pairs.split(','))) != list(range(args.benchmark_arenas)) or
-                (args.shared_q_evaluation_checkpoint is not None and not args.shared_q_evaluation_checkpoint.is_file())):
+                (args.shared_q_evaluation_checkpoint is not None and not args.shared_q_evaluation_checkpoint.is_file()) or
+                (args.shared_q_scripted_control and args.shared_q_evaluation_checkpoint is not None)):
             parser.error('Shared Q requires 1/2/4 validated pairs, one positive interval, v2 reward/observation, seeded RNG, slomo 1 and no fixed clock')
         if not (0 < args.shared_q_alpha <= 1 and 0 <= args.shared_q_gamma <= 1 and 0 <= args.shared_q_epsilon <= 1):
             parser.error('Invalid shared Q hyperparameters')
-    elif args.sync_transitions is not None or args.sync_episodes is not None or args.shared_q_evaluation_checkpoint is not None or args.shared_q_total_actions is not None:
+    elif args.sync_transitions is not None or args.sync_episodes is not None or args.shared_q_evaluation_checkpoint is not None or args.shared_q_total_actions is not None or args.shared_q_scripted_control:
         parser.error('A synchronization interval requires --shared-q')
     if args.max_fps is not None and not 0 <= args.max_fps <= 240:
         parser.error('max-fps must be 0..240')
@@ -171,6 +173,8 @@ def main() -> None:
                         f'-DSimSharedQAlpha={args.shared_q_alpha}',
                         f'-DSimSharedQGamma={args.shared_q_gamma}',
                         f'-DSimSharedQEpsilon={args.shared_q_epsilon}'))
+        if args.shared_q_scripted_control:
+            command.append('-DSimSharedQScriptedTowardGoal')
         if args.shared_q_evaluation_checkpoint:
             command.append(f'-DSimSharedQEvaluationCheckpoint={args.shared_q_evaluation_checkpoint.resolve()}')
         if args.shared_q_total_actions is not None:
@@ -286,6 +290,7 @@ def main() -> None:
         "fixed_timeout_probe": args.fixed_timeout_probe,
         "fixed_training_pilot": args.fixed_training_pilot,
         "shared_q": args.shared_q,
+        "shared_q_scripted_control": args.shared_q_scripted_control,
         "synchronization_interval": {"transitions_per_arena": args.sync_transitions, "episodes_per_arena": args.sync_episodes},
         "shared_q_hyperparameters": {"alpha": args.shared_q_alpha, "gamma": args.shared_q_gamma, "epsilon": args.shared_q_epsilon} if args.shared_q else None,
         "shared_q_evaluation_checkpoint": str(args.shared_q_evaluation_checkpoint.resolve()) if args.shared_q_evaluation_checkpoint else None,

@@ -227,6 +227,7 @@ private:
 	bool LoadSharedQCheckpoint(const FString& Path);
 	bool bSharedQLearner = false;
 	bool bSharedQEvaluationOnly = false;
+	bool bSharedQScriptedControl = false;
 	FString SharedQEvaluationCheckpoint;
 	bool bSharedQEpisodeBarrier = false;
 	int32 SharedQInterval = 0;

@@ -276,7 +276,10 @@ void ADSimSimulationManager::BeginPlay()
 	bSharedQLearner = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner"));
 	if (bSharedQLearner)
 	{
+		bSharedQScriptedControl = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQScriptedTowardGoal"));
 		bSharedQEvaluationOnly = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEvaluationCheckpoint="), SharedQEvaluationCheckpoint);
+		if (bSharedQScriptedControl && bSharedQEvaluationOnly)
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Scripted control cannot be frozen-policy evaluation"));
 		const bool bTransitions = FParse::Value(FCommandLine::Get(), TEXT("DSimSyncTransitions="), SharedQInterval);
 		bSharedQEpisodeBarrier = !bTransitions && FParse::Value(FCommandLine::Get(), TEXT("DSimSyncEpisodes="), SharedQInterval);
 		if (BenchmarkArenaCount < 1 || BenchmarkArenaCount > 4 || SharedQInterval < 1 ||
@@ -923,7 +926,11 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 		return;
 	}
 
-	if (!Config.bGymControlled) ScheduleNextEpisodeForPair(PairIndex);
+	// An episode-based shared-Q barrier must publish the next policy before
+	// creating the next episode. Otherwise its timeout and actors run while
+	// this collector is waiting for the other arenas.
+	if (!Config.bGymControlled && !(bSharedQLearner && bSharedQEpisodeBarrier))
+		ScheduleNextEpisodeForPair(PairIndex);
 }
 
 void ADSimSimulationManager::HandleFixedWorkloadTransition(const FDSimStepResult& Result)
@@ -991,6 +998,14 @@ bool ADSimSimulationManager::SelectSynchronizedAction(int32 PairIndex, const FDS
 	{
 		RecordPerformanceError(PairIndex, TEXT("SharedQObservation"), TEXT("Nonfinite or invalid schema"));
 		return false;
+	}
+	// Diagnostic control: keep the environment action sequence independent of
+	// learned Q values while retaining the real transition/barrier machinery.
+	if (bSharedQScriptedControl)
+	{
+		if (SharedQ.IsBlocked(PairIndex)) return false;
+		OutAction = EBotAction::TowardGoal;
+		return true;
 	}
 	return SharedQ.SelectAction(PairIndex, State, bSharedQEvaluationOnly ? 0.0f : SharedQEpsilon,
 		SharedQStreams.FindChecked(PairIndex), OutAction);
@@ -1072,6 +1087,11 @@ void ADSimSimulationManager::SynchronizeSharedPolicy()
 			PairIndex, Collector->ExecutedActions, Collector->CompletedEpisodes, Collector->TotalWaitSeconds);
 		if (PairRuntimes.IsValidIndex(PairIndex) && PairRuntimes[PairIndex].bEpisodeRunning && !IsSynchronizedPolicyBlocked(PairIndex))
 			SetPairBrainPaused(PairIndex, false);
+		if (bSharedQEpisodeBarrier && PairRuntimes.IsValidIndex(PairIndex) &&
+			!PairRuntimes[PairIndex].bEpisodeRunning && !PairRuntimes[PairIndex].bPairFinished &&
+			PairRuntimes[PairIndex].CompletedEpisodes < PairConfigs[PairIndex].EpisodesCount &&
+			!PairConfigs[PairIndex].bGymControlled)
+			ScheduleNextEpisodeForPair(PairIndex);
 	}
 	UE_LOG(LogTemp, Display, TEXT("[SharedQ] barrier=%lld policy=%d applied=%lld wall=%.6f"),
 		SharedQ.GetBarrierCount(), SharedQ.GetPolicyVersion(), SharedQ.GetAppliedTransitions(), FPlatformTime::Seconds() - Started);
