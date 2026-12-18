@@ -38,8 +38,9 @@ def pair_checks(paced: Path, uncapped: Path) -> dict:
     trace = validate_pair(paced, uncapped, actions)
     histories = [policy_history(root) for root in roots]
     checks = {
-        "narrow_mode": all(m.get("hybrid_goalonly_pilot") and m.get("goal_only_validation") and
-                           m.get("benchmark_arenas") == 1 and m.get("fixed_simulation_fps") == 60 and
+        "narrow_mode": all((m.get("hybrid_goalonly_pilot") and m.get("benchmark_arenas") == 1 or
+                            m.get("hybrid_goalonly_two_arena_pilot") and m.get("benchmark_arenas") == 2) and
+                           m.get("goal_only_validation") and m.get("fixed_simulation_fps") == 60 and
                            m.get("synchronization_interval", {}).get("episodes_per_arena") == 1
                            for m in manifests),
         "clock_modes": [m.get("fixed_clock_mode") for m in manifests] == ["paced", "uncapped"],

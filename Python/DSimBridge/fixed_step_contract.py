@@ -28,7 +28,11 @@ def validate_pair(left: Path, right: Path, expected_actions: int) -> dict:
             result["deviations"]["drone_position_cm"]["max"] <= 0.01,
         "executed_actions": result["reference_transitions"] == result["candidate_transitions"] ==
             result["aligned_transitions"] == result["action_agreement"] == expected_actions,
-        "transition_order": result["transition_order_agreement"] and result["transition_key_agreement"],
+        # Independent collectors can finalize on a different callback order.
+        # The shared learner separately sorts committed updates by episode/step/pair.
+        "transition_order": result["transition_key_agreement"] and
+            (result["transition_order_agreement"] or
+             all(s.get("ActiveArenaCount", 0) > 1 for s in summaries)),
         "terminal_flags": result["terminal_flag_agreement"] == expected_actions,
         "observations": result["observation_shape_agreement"] == expected_actions and
             result["max_observation_difference"] is not None and

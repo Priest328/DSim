@@ -93,7 +93,16 @@ def numerical_pair(paced: Path, uncapped: Path, holdout: Path, tolerance: float 
         raise ValueError("checkpoint version count differs")
     left, left_raw = read_table(paths[0][-1])
     right, right_raw = read_table(paths[1][-1])
-    transitions = [_rows(root / "shared_q_transitions.csv") for root in (paced, uncapped)]
+    transitions = [sorted(_rows(root / "shared_q_transitions.csv"),
+                          key=lambda row: (int(row["PolicyVersion"]), int(row["EpisodeId"]),
+                                           int(row["StepIndex"]), int(row["PairIndex"])))
+                   for root in (paced, uncapped)]
+    committed = [[(int(row["EpisodeId"]), int(row["StepIndex"]), int(row["PairIndex"]))
+                  for row in _rows(root / "shared_q_action_lifecycle.csv") if row["Stage"] == "Committed"]
+                 for root in (paced, uncapped)]
+    canonical_update_order = all(seq == [(int(row["EpisodeId"]), int(row["StepIndex"]),
+                                          int(row["PairIndex"])) for row in rows]
+                                 for seq, rows in zip(committed, transitions))
     keys = [(int(row["EpisodeId"]), int(row["StepIndex"]), int(row["PairIndex"]),
              int(row["State"]), int(row["Action"]), int(row["NextState"]),
              int(row["Terminal"]), int(row["PolicyVersion"])) for row in transitions[0]]
@@ -126,13 +135,15 @@ def numerical_pair(paced: Path, uncapped: Path, holdout: Path, tolerance: float 
             "absolute_q_tolerance": tolerance, "exact_final_hash_equal": left_raw["QHashSHA1"] == right_raw["QHashSHA1"],
             "final_checkpoint_sha256": [hashlib.sha256(paths[0][-1].read_bytes()).hexdigest(),
                                         hashlib.sha256(paths[1][-1].read_bytes()).hexdigest()],
-            "transition_identity": keys == other_keys, "first_rounded_reward_difference": first_reward,
+            "transition_identity": keys == other_keys, "canonical_update_order": canonical_update_order,
+            "first_rounded_reward_difference": first_reward,
             "first_differing_checkpoint": first_checkpoint, "q": table, "frozen_evaluation": frozen,
             "numerical_policy_equivalence": (base["checks"]["fixed_step_contract"] and
                                              base["checks"]["same_source_map_seed"] and
                                              base["checks"]["policy_history"] and
                                              base["checks"]["same_actions_updates"] and
                                              base["checks"]["no_lost_reward"] and keys == other_keys and
+                                             canonical_update_order and
                                              table["q_within_tolerance"] and table["policy_agreement"] and
                                              (frozen is None or frozen["match"])),
             "strict_pair": base["pass"]}
