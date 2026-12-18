@@ -775,7 +775,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		InitialId.Agent.ArenaId = Config.ArenaId;
 		InitialId.EpisodeId = Runtime.CurrentEpisodeId;
 		Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
-		if (!FixedActionBudgets.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")))
+		if (!FixedActionBudgets.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot")))
 		{
 			Agent->OnTransitionCompleted.RemoveAll(this);
 			Agent->OnTransitionCompleted.AddUObject(this, &ADSimSimulationManager::HandleFixedWorkloadTransition);
@@ -945,7 +946,8 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 void ADSimSimulationManager::HandleFixedWorkloadTransition(const FDSimStepResult& Result)
 {
 	const int32 PairIndex = Result.Id.Agent.PairIndex;
-	if ((FixedActionBudgets.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot"))) || !PairRuntimes.IsValidIndex(PairIndex) ||
+	if ((FixedActionBudgets.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")) &&
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot"))) || !PairRuntimes.IsValidIndex(PairIndex) ||
 		!PairConfigs.IsValidIndex(PairIndex)) return;
 	FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
 	if (Result.Id.Agent.RunId != RunId || Result.Id.EpisodeId != Runtime.CurrentEpisodeId ||
