@@ -16,8 +16,9 @@ EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
 
 
 def valid_hybrid_pilot(args) -> bool:
-    return (args.shared_q and args.benchmark_arenas == args.pair_limit == 1 and
-            args.goal_only and args.fixed_simulation_fps == 60 and args.sync_episodes is not None and
+    arenas = 2 if getattr(args, 'hybrid_goalonly_two_arena_pilot', False) else 1
+    return (args.shared_q and args.benchmark_arenas == args.pair_limit == arenas and
+            args.goal_only and args.fixed_simulation_fps == 60 and args.sync_episodes == 1 and
             args.sync_transitions is None and args.fixed_actions is None and args.shared_q_total_actions is None and
             args.shared_q_evaluation_checkpoint is None and not args.shared_q_scripted_control and
             args.deterministic_bt_service and args.quantize_fixed_timers and
@@ -69,6 +70,7 @@ def main() -> None:
     parser.add_argument('--fixed-training-pilot', action='store_true', help='Opt-in single-pair fixed-clock tabular training/evaluation pilot')
     parser.add_argument('--shared-q', action='store_true', help='Opt-in central Q learner for physical arenas')
     parser.add_argument('--hybrid-goalonly-pilot', action='store_true', help='Narrow one-arena fixed-60-Hz shared-Q episode-barrier compatibility probe')
+    parser.add_argument('--hybrid-goalonly-two-arena-pilot', action='store_true', help='Narrow two-arena GoalOnly fixed-60-Hz shared-Q compatibility probe')
     parser.add_argument('--shared-q-scripted-control', action='store_true', help='Diagnostic fixed TowardGoal action choice with real shared-Q updates')
     parser.add_argument('--sync-transitions', type=int, help='Per-arena accepted-transition interval')
     parser.add_argument('--sync-episodes', type=int, help='Per-arena completed-episode interval')
@@ -84,6 +86,9 @@ def main() -> None:
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    hybrid_pilot = args.hybrid_goalonly_pilot or args.hybrid_goalonly_two_arena_pilot
+    if args.hybrid_goalonly_pilot and args.hybrid_goalonly_two_arena_pilot:
+        parser.error('Choose one hybrid pilot scope')
     if args.shared_q:
         sync_interval = args.sync_transitions if args.sync_transitions is not None else args.sync_episodes
         if (args.benchmark_arenas not in (1, 2, 4) or
@@ -94,22 +99,22 @@ def main() -> None:
                 args.evaluation_table or args.resume_checkpoint or args.scripted_policy or args.fixed_actions is not None or
                 (args.shared_q_total_actions is not None and (args.shared_q_evaluation_checkpoint or args.total_episodes is not None or
                     args.shared_q_total_actions < args.benchmark_arenas)) or
-                (args.fixed_simulation_fps is not None and not args.hybrid_goalonly_pilot) or args.time_scale != 1 or
+                (args.fixed_simulation_fps is not None and not hybrid_pilot) or args.time_scale != 1 or
                 sorted(map(int, args.difficulty_pairs.split(','))) != list(range(args.benchmark_arenas)) or
                 (args.shared_q_evaluation_checkpoint is not None and not args.shared_q_evaluation_checkpoint.is_file()) or
                 (args.shared_q_scripted_control and args.shared_q_evaluation_checkpoint is not None)):
             parser.error('Shared Q requires 1/2/4 validated pairs, one positive interval, v2 reward/observation, seeded RNG, slomo 1 and no fixed clock')
         if not (0 < args.shared_q_alpha <= 1 and 0 <= args.shared_q_gamma <= 1 and 0 <= args.shared_q_epsilon <= 1):
             parser.error('Invalid shared Q hyperparameters')
-    elif args.sync_transitions is not None or args.sync_episodes is not None or args.shared_q_evaluation_checkpoint is not None or args.shared_q_total_actions is not None or args.shared_q_scripted_control or args.hybrid_goalonly_pilot:
+    elif args.sync_transitions is not None or args.sync_episodes is not None or args.shared_q_evaluation_checkpoint is not None or args.shared_q_total_actions is not None or args.shared_q_scripted_control or hybrid_pilot:
         parser.error('A synchronization interval requires --shared-q')
-    if args.hybrid_goalonly_pilot and not valid_hybrid_pilot(args):
-        parser.error('Hybrid pilot requires one GoalOnly arena, fresh shared Q, episode barrier, fixed 60 Hz and deterministic timing controls')
+    if hybrid_pilot and not valid_hybrid_pilot(args):
+        parser.error('Hybrid pilot requires its exact GoalOnly arena count, fresh shared Q, one-episode barrier, fixed 60 Hz and deterministic timing controls')
     if args.max_fps is not None and not 0 <= args.max_fps <= 240:
         parser.error('max-fps must be 0..240')
     if args.fixed_simulation_fps is not None and not 1 <= args.fixed_simulation_fps <= 240:
         parser.error('fixed-simulation-fps must be 1..240')
-    if args.fixed_simulation_fps is not None and (args.time_scale != 1 or args.max_fps not in (None, 0) or (args.fixed_actions is None and not (args.fixed_timeout_probe or args.fixed_training_pilot or args.hybrid_goalonly_pilot))):
+    if args.fixed_simulation_fps is not None and (args.time_scale != 1 or args.max_fps not in (None, 0) or (args.fixed_actions is None and not (args.fixed_timeout_probe or args.fixed_training_pilot or hybrid_pilot))):
         parser.error('Fixed simulation requires slomo 1, no frame cap, and an action budget or explicit probe')
     if args.fixed_timeout_probe and (args.fixed_simulation_fps is None or args.fixed_actions is not None or not args.goal_only or args.benchmark_arenas != 1 or args.episodes < 1):
         parser.error('Timeout probe requires one GoalOnly fixed-clock arena, episode limit, and no action quota')
@@ -117,8 +122,8 @@ def main() -> None:
         parser.error('Fixed training pilot requires one explicit seeded GoalOnly pair and 1..10 episodes')
     if args.fixed_clock_mode == 'paced' and args.fixed_simulation_fps is None:
         parser.error('Paced fixed clock requires --fixed-simulation-fps')
-    if args.trace_fixed_steps and (args.fixed_simulation_fps is None or not (args.benchmark_arenas == 1 or args.fixed_training_pilot)):
-        parser.error('Fixed-step trace requires one arena and a fixed simulation clock')
+    if args.trace_fixed_steps and (args.fixed_simulation_fps is None or not (args.benchmark_arenas == 1 or args.fixed_training_pilot or args.hybrid_goalonly_two_arena_pilot)):
+        parser.error('Fixed-step trace requires a validated pilot and a fixed simulation clock')
     if args.deterministic_bt_service and args.fixed_simulation_fps is None:
         parser.error('Deterministic BT service requires a fixed simulation clock')
     if args.quantize_fixed_timers and args.fixed_simulation_fps is None:
@@ -188,6 +193,8 @@ def main() -> None:
                         f'-DSimSharedQEpsilon={args.shared_q_epsilon}'))
         if args.hybrid_goalonly_pilot:
             command.append('-DSimHybridGoalOnlyPilot')
+        if args.hybrid_goalonly_two_arena_pilot:
+            command.append('-DSimHybridGoalOnlyTwoArenaPilot')
         if args.shared_q_scripted_control:
             command.append('-DSimSharedQScriptedTowardGoal')
         if args.shared_q_evaluation_checkpoint:
@@ -306,6 +313,7 @@ def main() -> None:
         "fixed_training_pilot": args.fixed_training_pilot,
         "shared_q": args.shared_q,
         "hybrid_goalonly_pilot": args.hybrid_goalonly_pilot,
+        "hybrid_goalonly_two_arena_pilot": args.hybrid_goalonly_two_arena_pilot,
         "shared_q_scripted_control": args.shared_q_scripted_control,
         "synchronization_interval": {"transitions_per_arena": args.sync_transitions, "episodes_per_arena": args.sync_episodes},
         "shared_q_hyperparameters": {"alpha": args.shared_q_alpha, "gamma": args.shared_q_gamma, "epsilon": args.shared_q_epsilon} if args.shared_q else None,
