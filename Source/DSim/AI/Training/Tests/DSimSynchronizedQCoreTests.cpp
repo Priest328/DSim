@@ -7,6 +7,36 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimSynchronizedQCoreTest, "DSim.Learning.SynchronizedQCore",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimSynchronizedQTerminalBarrierTest, "DSim.Learning.SynchronizedQTerminalBarrier",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDSimSynchronizedQTerminalBarrierTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FDSimSynchronizedQCore Core;
+	TestTrue(TEXT("Toy MDP configured"), Core.Configure({0, 1}, 1, 0.5f, 0.95f));
+	FDSimSyncQTransition First;
+	First.PairIndex = 0; First.EpisodeId = 1; First.StepIndex = 1;
+	First.State = 10; First.Action = EBotAction::TowardGoal;
+	First.NextState = 11; First.Reward = 1.0f; First.bTerminal = true;
+	TestTrue(TEXT("Terminal reward included before recording at barrier"), Core.Record(First, 1.0));
+	TestFalse(TEXT("Barrier waits for second arena"), Core.CanSynchronize());
+	FDSimSyncQTransition Second = First;
+	Second.PairIndex = 1; Second.State = 11; Second.Reward = 2.0f;
+	TestTrue(TEXT("Other arena terminal accepted"), Core.Record(Second, 2.0));
+	TestTrue(TEXT("Barrier ready"), Core.CanSynchronize());
+	TestTrue(TEXT("Barrier commits once"), Core.Synchronize(3.0));
+	// State 10 must not bootstrap from state 11 even though state 11 is
+	// updated in the same barrier; terminal Q is exactly alpha * reward.
+	TestTrue(TEXT("Terminal update excludes bootstrap"),
+		FMath::IsNearlyEqual(Core.GetGlobalQ(10, EBotAction::TowardGoal), 0.5f));
+	TestTrue(TEXT("Second terminal reward applied once"),
+		FMath::IsNearlyEqual(Core.GetGlobalQ(11, EBotAction::TowardGoal), 1.0f));
+	TestEqual(TEXT("Two unique accepted transitions, two updates"), Core.GetAppliedTransitions(), int64(2));
+	TestFalse(TEXT("No duplicate barrier"), Core.CanSynchronize());
+	return true;
+}
+
 bool FDSimSynchronizedQCoreTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;

@@ -61,6 +61,11 @@ void UDSimSynchronizedQPolicyBackend::Initialize(ADSimSimulationManager* InManag
 bool UDSimSynchronizedQPolicyBackend::SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction)
 {
 	if (!IsValid(Manager) || Spec.DiscreteActions.Num() != 3) return false;
+	// An accepted-action quota is an administrative boundary, not a terminal
+	// event. Keep the final completed action pending until a natural terminal
+	// notification can attach its reward; a rejected new decision must not
+	// consume that action or force a premature barrier commit.
+	if (bPendingTransition && Manager->WouldSynchronizedActionReachBudget(PairIndex, 1)) return false;
 	// Like legacy TD Q-learning, hold the last completed action until its next
 	// decision or episode end so a later terminal reward belongs to that action.
 	if (bPendingTransition)
@@ -92,6 +97,14 @@ void UDSimSynchronizedQPolicyBackend::OnTransition(const FDSimStepResult& Result
 void UDSimSynchronizedQPolicyBackend::OnEpisodeCompleted(const FDSimEpisodeResult& Result)
 {
 	if (!IsValid(Manager) || !bPendingTransition) return;
+	if (Result.FinishReason == EDSimEpisodeFinishReason::StoppedManually ||
+		Result.FinishReason == EDSimEpisodeFinishReason::ExternalPolicyError)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[SharedQ] Aborted pending action not learned pair=%d episode=%d step=%d"),
+			PairIndex, PendingTransition.Id.EpisodeId, PendingTransition.Id.StepIndex);
+		bPendingTransition = false;
+		return;
+	}
 	PendingTransition.Reward += Result.UnassignedReward;
 	PendingTransition.bTerminated = Result.FinishReason == EDSimEpisodeFinishReason::GoalReached ||
 		Result.FinishReason == EDSimEpisodeFinishReason::BotKilledByDrone ||

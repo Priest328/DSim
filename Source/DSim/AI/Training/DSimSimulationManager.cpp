@@ -963,6 +963,13 @@ bool ADSimSimulationManager::IsSynchronizedPolicyBlocked(int32 PairIndex) const
 			Collector->ExecutedActions >= SharedQActionBudgets[PairIndex]));
 }
 
+bool ADSimSimulationManager::WouldSynchronizedActionReachBudget(int32 PairIndex, int32 AdditionalCompletedActions) const
+{
+	const FDSimSyncQCollector* Collector = bSharedQLearner ? SharedQ.GetCollector(PairIndex) : nullptr;
+	return AdditionalCompletedActions >= 0 && SharedQActionBudgets.IsValidIndex(PairIndex) && Collector &&
+		Collector->ExecutedActions + AdditionalCompletedActions >= SharedQActionBudgets[PairIndex];
+}
+
 int32 ADSimSimulationManager::GetSynchronizedPolicyVersion(int32 PairIndex) const
 {
 	const FDSimSyncQCollector* Collector = bSharedQLearner ? SharedQ.GetCollector(PairIndex) : nullptr;

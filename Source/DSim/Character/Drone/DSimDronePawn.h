@@ -67,6 +67,7 @@ public:
 	ADSimDronePawn();
 
 protected:
+	virtual void PreInitializeComponents() override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 

@@ -197,6 +197,7 @@ public:
 	bool IsPairDecisionPaused(int32 PairIndex) const;
 	bool IsFixedWorkloadQuotaReached(int32 PairIndex) const;
 	bool IsSynchronizedPolicyBlocked(int32 PairIndex) const;
+	bool WouldSynchronizedActionReachBudget(int32 PairIndex, int32 AdditionalCompletedActions) const;
 	bool SelectSynchronizedAction(int32 PairIndex, const FDSimObservation& Observation, EBotAction& OutAction);
 	void RecordSynchronizedTransition(const FDSimStepResult& Result, int32 DecisionPolicyVersion, float AttributedUnassignedReward = 0.0f);
 	int32 GetSynchronizedPolicyVersion(int32 PairIndex) const;

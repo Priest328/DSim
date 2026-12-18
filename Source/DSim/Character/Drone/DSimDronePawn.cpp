@@ -55,6 +55,18 @@ ADSimDronePawn::ADSimDronePawn()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
+void ADSimDronePawn::PreInitializeComponents()
+{
+	// StateTreeComponent defaults to auto-starting in its BeginPlay, before
+	// SimulationManager assigns the pair target and starts the episode. Shared-Q
+	// runs explicitly let the manager start only participating drones.
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) && IsValid(StateTreeComponent))
+	{
+		StateTreeComponent->SetStartLogicAutomatically(false);
+	}
+	Super::PreInitializeComponents();
+}
+
 void ADSimDronePawn::BeginPlay()
 {
 	Super::BeginPlay();
