@@ -119,6 +119,12 @@ def validate_run(run: Path) -> dict:
         collectors = last["Collectors"]
         if len(collectors) != summary["ActiveArenaCount"] or any(c["PolicyVersion"] != last["PolicyVersion"] for c in collectors):
             raise ValueError("collector snapshot version mismatch")
+        for collector in collectors:
+            pair = int(collector["PairIndex"])
+            finalized = sum(1 for row in transitions if int(row["PairIndex"]) == pair)
+            if ("CommittedUpdates" in collector and collector["CommittedUpdates"] != finalized or
+                    "AcceptedActions" in collector and collector["AcceptedActions"] != finalized):
+                raise ValueError(f"checkpoint action lifecycle count mismatch for pair {pair}")
     return {"run_id": summary["RunId"], "evaluation": evaluation,
             "episodes": len(keys), "actions": actions, "collected_transitions": len(transitions),
             "policy_version": summary["PolicyVersion"], "checkpoint_count": len(checkpoints), "pass": True}

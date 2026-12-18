@@ -52,6 +52,7 @@ public:
 	float GetPolicyQ(int32 PairIndex, int32 State, EBotAction Action) const;
 	bool SelectAction(int32 PairIndex, int32 State, float Epsilon, FRandomStream& Random, EBotAction& OutAction) const;
 	static bool StateFromObservation(const FDSimObservation& Observation, int32& OutState);
+	static float TerminalReward(EDSimEpisodeFinishReason Reason);
 	bool InstallTable(const TMap<int32, TArray<float>>& Table, int32 Version, int64 UpdateCount);
 	float GetGlobalQ(int32 State, EBotAction Action) const;
 	const FDSimSyncQCollector* GetCollector(int32 PairIndex) const { return Collectors.Find(PairIndex); }

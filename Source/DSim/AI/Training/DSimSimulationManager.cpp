@@ -1008,14 +1008,7 @@ void ADSimSimulationManager::LogSynchronizedActionStage(int32 PairIndex, int32 E
 
 float ADSimSimulationManager::GetSynchronizedTerminalReward(EDSimEpisodeFinishReason Reason) const
 {
-	switch (Reason)
-	{
-	case EDSimEpisodeFinishReason::GoalReached: return 1.0f;
-	case EDSimEpisodeFinishReason::BotKilledByDrone: return -1.0f;
-	case EDSimEpisodeFinishReason::DroneCrashed: return 0.4f;
-	case EDSimEpisodeFinishReason::Timeout: return -0.2f;
-	default: return 0.0f;
-	}
+	return FDSimSynchronizedQCore::TerminalReward(Reason);
 }
 
 void ADSimSimulationManager::RecordSynchronizedTransition(const FDSimStepResult& Result, int32 DecisionPolicyVersion, float AttributedUnassignedReward)

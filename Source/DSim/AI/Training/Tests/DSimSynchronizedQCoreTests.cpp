@@ -15,6 +15,11 @@ bool FDSimSynchronizedQTerminalBarrierTest::RunTest(const FString& Parameters)
 	(void)Parameters;
 	FDSimSynchronizedQCore Core;
 	TestTrue(TEXT("Toy MDP configured"), Core.Configure({0, 1}, 1, 0.5f, 0.95f));
+	TestEqual(TEXT("Goal terminal bonus"), FDSimSynchronizedQCore::TerminalReward(EDSimEpisodeFinishReason::GoalReached), 1.0f);
+	TestEqual(TEXT("Death terminal penalty"), FDSimSynchronizedQCore::TerminalReward(EDSimEpisodeFinishReason::BotKilledByDrone), -1.0f);
+	TestEqual(TEXT("Drone crash terminal bonus"), FDSimSynchronizedQCore::TerminalReward(EDSimEpisodeFinishReason::DroneCrashed), 0.4f);
+	TestEqual(TEXT("Timeout terminal penalty"), FDSimSynchronizedQCore::TerminalReward(EDSimEpisodeFinishReason::Timeout), -0.2f);
+	TestEqual(TEXT("Manual stop is not natural terminal"), FDSimSynchronizedQCore::TerminalReward(EDSimEpisodeFinishReason::StoppedManually), 0.0f);
 	FDSimSyncQTransition First;
 	First.PairIndex = 0; First.EpisodeId = 1; First.StepIndex = 1;
 	First.State = 10; First.Action = EBotAction::TowardGoal;

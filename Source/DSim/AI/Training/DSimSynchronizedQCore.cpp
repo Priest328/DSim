@@ -8,6 +8,18 @@ int32 FDSimSynchronizedQCore::ActionSlot(EBotAction Action)
 	return Slot >= 0 && Slot < 3 ? Slot : INDEX_NONE;
 }
 
+float FDSimSynchronizedQCore::TerminalReward(EDSimEpisodeFinishReason Reason)
+{
+	switch (Reason)
+	{
+	case EDSimEpisodeFinishReason::GoalReached: return 1.0f;
+	case EDSimEpisodeFinishReason::BotKilledByDrone: return -1.0f;
+	case EDSimEpisodeFinishReason::DroneCrashed: return 0.4f;
+	case EDSimEpisodeFinishReason::Timeout: return -0.2f;
+	default: return 0.0f;
+	}
+}
+
 bool FDSimSynchronizedQCore::Configure(const TArray<int32>& PairIndices, int32 InInterval, float InAlpha, float InGamma, float InInitialQ)
 {
 	if (PairIndices.IsEmpty() || InInterval <= 0 || !FMath::IsFinite(InAlpha) || InAlpha <= 0.0f || InAlpha > 1.0f ||
