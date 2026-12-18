@@ -83,3 +83,5 @@ GoalOnly untrained frozen evaluation in Phase 6B.2 was already a success ceiling
 ## Phase 6C decision
 
 **NOT READY for hybrid accelerated shared-Q training.** `cpp_smoke.py` currently rejects `--shared-q` with fixed simulation FPS or TimeScale other than 1. This is a deliberate compatibility gate, not evidence of hybrid equivalence. Prior single-arena fixed-step validation does not cover shared-Q barriers, multi-arena clocks, Medium drone dynamics or all terminal modes. Next gates: runtime crash/error attribution, independent Medium frozen baseline and seed-level pilots, then opt-in one-arena fixed-clock/shared-Q contract tests before any multi-arena hybrid experiment.
+
+Additional current-source ordinary Medium Run 8035 completed 8/8 episodes and 98/98 Q updates with no unattributed reward or engine errors, but all eight outcomes were BotKilledByDrone and none DroneCrashed. The crash gate remains open; this is not a Medium hybrid run.
