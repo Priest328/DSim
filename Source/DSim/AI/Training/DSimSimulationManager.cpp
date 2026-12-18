@@ -926,10 +926,10 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 		return;
 	}
 
-	// An episode-based shared-Q barrier must publish the next policy before
-	// creating the next episode. Otherwise its timeout and actors run while
-	// this collector is waiting for the other arenas.
-	if (!Config.bGymControlled && !(bSharedQLearner && bSharedQEpisodeBarrier))
+	// An episode-based training barrier must publish the next policy before
+	// creating the next episode. Frozen evaluation has no barriers and keeps
+	// the normal episode scheduler.
+	if (!Config.bGymControlled && !(bSharedQLearner && bSharedQEpisodeBarrier && !bSharedQEvaluationOnly))
 		ScheduleNextEpisodeForPair(PairIndex);
 }
 
