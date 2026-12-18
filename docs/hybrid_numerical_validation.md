@@ -1,5 +1,9 @@
 # Phase 6C.0.1: numerical Q and two-arena GoalOnly pilot
 
+## Phase 6C.1 extension
+
+The same numerical contract was applied to five four-arena GoalOnly paced/uncapped pairs, Runs 8010–8019. All five passed identical transition identities, canonical committed update order, Q tolerance 1e-8, greedy agreement and frozen holdout outcomes; all five exact final Q hashes differed. See [four-arena validation](four_arena_hybrid_validation.md) and raw `Saved/ReliabilityValidation/Hybrid/numerical_8010_8011.json` through `numerical_8018_8019.json`. This is a separate validation source revision; the original Phase 6C.0.1 evidence below is unchanged.
+
 ## Scope and provenance
 
 Historical Runs 7826–7835 were recorded at source `b62b5bd`; longer one-arena Runs 7900/7901 and 7910/7911 at `47b21ab`; two-arena Runs 7950/7951 at `e8a9e3a`. Each Run manifest contains full Git SHA, clean status, source/binary and map SHA-256. The map hash is `7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772`. The numerical analysis code was committed later and does not alter source runs. Raw audits: `Saved/ReliabilityValidation/Hybrid/numerical_<paced>_<uncapped>.json`; raw transitions, lifecycle, checkpoints, summaries and traces remain in their Run directories.

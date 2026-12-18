@@ -89,6 +89,32 @@ def main():
         ax.plot(seeds, [row[field] for row in rows[1::2]], "o-", label="uncapped")
         ax.set(xlabel="Training seed", ylabel=ylabel); ax.legend(); ax.grid(alpha=.3)
         fig.tight_layout(); fig.savefig(OUT / filename, dpi=150); plt.close(fig)
+    scripted = []
+    for run_id in (8032, 8033, 8034):
+        root = RUNS / f"Run_{run_id}"
+        summary = json.loads((root / "run_summary.json").read_text())
+        metrics = json.loads((root / "run_metrics.json").read_text())
+        manifest = json.loads((root / "manifest.json").read_text())
+        if not summary["Complete"] or summary["ErrorCount"] or summary["ExecutedActions"] != 120:
+            raise ValueError(f"scripted workload incomplete: {run_id}")
+        scripted.append(dict(run_id=run_id, arenas=summary["ActiveArenaCount"],
+                             git_sha=manifest["git_sha"], actions=summary["ExecutedActions"],
+                             completed_episodes=summary["CompletedEpisodes"], goals=summary["GoalReached"],
+                             world_steps=summary["FixedWorldSteps"],
+                             world_simulated_seconds=summary["FixedSimulatedSeconds"],
+                             active_wall_seconds=summary["WallSeconds"],
+                             end_to_end_wall_seconds=metrics["wall_seconds"],
+                             actions_per_active_second=120 / summary["WallSeconds"],
+                             cpu_percent_normalized=summary["AverageCpuPercent"],
+                             peak_ue_ram_mb=summary["PeakRamMB"]))
+    with (OUT / "scripted_1_2_4.csv").open("w", newline="") as target:
+        writer = csv.DictWriter(target, scripted[0].keys()); writer.writeheader(); writer.writerows(scripted)
+    fig, axes = plt.subplots(1, 3, figsize=(11, 3.5))
+    for ax, field, ylabel in zip(axes, ("actions_per_active_second", "cpu_percent_normalized", "peak_ue_ram_mb"),
+                                 ("Actions / active s", "UE CPU % / logical cores", "Peak UE RAM (MB)")):
+        ax.plot([row["arenas"] for row in scripted], [row[field] for row in scripted], "o-")
+        ax.set(xlabel="Arena count", ylabel=ylabel, xticks=[1, 2, 4]); ax.grid(alpha=.3)
+    fig.tight_layout(); fig.savefig(OUT / "scripted_scaling.png", dpi=150); plt.close(fig)
     print(json.dumps({"output": str(OUT), "pair_count": len(paired), "ratio_stats": stats}, indent=2))
 
 

@@ -1,5 +1,9 @@
 # Phase 6B.3: shared-Q and hybrid readiness
 
+## Phase 6C.1 decision (latest)
+
+A four-arena GoalOnly fixed-step/episode-barrier mode is now narrowly gated and passed a 4×1 correctness pair plus five paired 4×3 training seeds. All paired transition and canonical Q-update contracts, numerical Q tolerance and frozen holdout checks passed; exact Q hashes differed in the five longer pairs. Mean active paced/uncapped ratio was 16.77, but this is clock pacing, not a 1/2/4 parallel scaling result. A separate scripted 120-action 1/2/4 control changed terminal distributions and world-step work; it does not establish computational speedup. Current-source natural DroneCrashed attribution is still unverified, so Medium hybrid and PPO remain **NOT READY**. Four-arena GoalOnly is ready only for further controlled correctness research, not a learning-quality claim. Full raw evidence: [four-arena validation](four_arena_hybrid_validation.md).
+
 ## Phase 6C.0.1 decision (latest)
 
 The numerical Q audit passed five original one-arena pairs and two longer one-arena pairs at a measured 1e-8 absolute tolerance, with identical greedy choices and frozen GoalOnly holdout outcomes. A new, narrowly gated two-arena GoalOnly pilot (Runs 7950/7951) passed 19/19 committed updates, canonical update ordering, policy-version matching, zero unattributed reward, numerical Q agreement and frozen holdout (7952/7953). Callback interleaving and holdout action counts differed, so neither bitwise physics nor identical evaluation trajectories is claimed. Four-arena and Medium hybrid training remain disabled. A current-source natural DroneCrashed reward-attribution runtime case is still missing (Run 7960 ended BotKilledByDrone); Medium remains **NOT READY**. Short four-arena GoalOnly correctness probing requires a separate gated implementation and validation. Full evidence: [numerical validation](hybrid_numerical_validation.md). Older decisions below describe earlier source states.

@@ -27,3 +27,12 @@ Phase 6A.2 (2026-12-18): [navigation root-cause analysis](navigation_determinism
 Additional Phase 6A.2 checks: 30/120 Hz pairs 6442–6445 and a 100-action, 84.5 simulated-second 60 Hz pair 6446/6447 matched scripted transition and sampled trajectory traces. Service cadence in Runs 6450/6451 was 30 world frames per uninterrupted half-second tick. Final UE build PASS, automation 12/12 PASS, Python tests 56/56 PASS. The single-episode 65 s timeout and callback-level collision equivalence remain unverified, so the planned paced/uncapped tabular learning comparison was **not run**.
 
 Phase 6A.3 updates the earlier status: timeout Runs 6455–6458 verify the corrected 65.0000 s boundary and one terminal/reward event; 15/15 scripted pairs pass transition contract checks, while hit-callback counts match only 6/15. Source inspection finds the differing bot hit callbacks diagnostic-only in the manager; the drone crash hit path is semantic and remains a separate risk. Fresh GoalOnly tabular Runs 6460/6461 matched 33 transitions and final Q tables; frozen reference evaluations 6462/6463 matched outcomes and preserved table hashes. UE build, 12/12 automation and 59/59 Python tests passed. Status: **partially resolved**, conditionally ready for controlled single-arena GoalOnly tabular experiments, not general Medium/PPO accelerated training. Evidence and limits: [accelerated RL readiness](accelerated_rl_readiness.md).
+
+## Phase 6C.1 update (2026-12-18)
+
+| Review concern | New evidence | Status |
+| --- | --- | --- |
+| Four-arena accelerated shared-Q correctness | Clean-source Runs 8000/8001 and five paired 4×3 seeds 8010–8019; strict contracts, canonical update order, 1e-8 numerical Q audit and frozen holdout Runs 8020–8029 all passed. [Detailed report](four_arena_hybrid_validation.md). | Resolved for the tested **GoalOnly technical contract**; no Medium or PPO approval. |
+| Equal-work parallel scaling | Scripted fixed-step Runs 8032/8033/8034 completed 120 actions at 1/2/4 arenas. World-step work and terminal outcomes differed; only one repetition per arena count. | Partially resolved instrumentation; computational speedup, saturation and N* remain unproven. |
+| Adaptive learning quality | GoalOnly frozen holdout remained at 3/3 success for all paired models. | Unresolved; success ceiling prevents a learning-quality conclusion. |
+| Medium crash reward attribution | Current-source Run 7960 ended BotKilledByDrone; historical Run 6840 is another source revision. | Unresolved DroneCrashed runtime gate. |
