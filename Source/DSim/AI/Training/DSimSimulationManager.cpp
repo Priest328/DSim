@@ -478,6 +478,15 @@ void ADSimSimulationManager::StartExperiment()
 	bFixedClockPaced = FParse::Value(FCommandLine::Get(), TEXT("DSimFixedPacedFPS="), PacedFPS);
 	const bool bFixedTimeoutProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe"));
 	const bool bFixedTrainingPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot"));
+	const bool bHybridGoalOnlyPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot"));
+	if (bHybridGoalOnlyPilot && (!bSharedQLearner || bSharedQEvaluationOnly || bSharedQScriptedControl ||
+		!bSharedQEpisodeBarrier || BenchmarkArenaCount != 1 || RequestedFixedSimulationFPS != 60 ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimDeterministicBTService")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimQuantizeNavBlockDetection")) ||
+		!bQuantizeFixedTimers || !bTraceFixedSteps || !FixedActionBudgets.IsEmpty() ||
+		!SharedQActionBudgets.IsEmpty() || bFixedTimeoutProbe || bFixedTrainingPilot))
+		UE_LOG(LogTemp, Fatal, TEXT("[HybridPilot] Requires one GoalOnly fixed-60-Hz shared-Q training arena with episode barrier and deterministic timing controls"));
 	if (bFixedTimeoutProbe && (RequestedFixedSimulationFPS <= 0 || !FixedActionBudgets.IsEmpty() ||
 		BenchmarkArenaCount != 1 || !FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Timeout probe requires one GoalOnly fixed-clock arena and no action quota"));
@@ -485,7 +494,7 @@ void ADSimSimulationManager::StartExperiment()
 		BenchmarkArenaCount != 0 || PairConfigs.Num() < 1 || !PairConfigs[0].bEnabled ||
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Training pilot requires one existing GoalOnly pair and no action quota"));
-	if (RequestedFixedSimulationFPS > 0 && ((FixedActionBudgets.IsEmpty() && !bFixedTimeoutProbe && !bFixedTrainingPilot) ||
+	if (RequestedFixedSimulationFPS > 0 && ((FixedActionBudgets.IsEmpty() && !bFixedTimeoutProbe && !bFixedTrainingPilot && !bHybridGoalOnlyPilot) ||
 		(bFixedClockPaced ? (!GEngine || !GEngine->bUseFixedFrameRate || PacedFPS != RequestedFixedSimulationFPS)
 			: !FApp::UseFixedTimeStep())))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Invalid fixed clock or action budget configuration"));
