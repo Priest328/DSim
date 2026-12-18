@@ -18,6 +18,10 @@ class HybridQNumericsTests(unittest.TestCase):
         self.assertFalse(result["policy_agreement"])
         self.assertEqual(result["unstable_differing_states"], [7])
 
+    def test_change_in_losing_action_does_not_invalidate_unchanged_tie(self):
+        result = compare_tables({7: (0, 0, -0.002)}, {7: (0, 0, -0.002000001)}, {7})
+        self.assertTrue(result["policy_agreement"])
+
     def test_missing_state_or_excessive_difference_fails(self):
         self.assertFalse(compare_tables({7: (0, 0, 0)}, {}, {7})["q_within_tolerance"])
         self.assertFalse(compare_tables({7: (0, 0, 0)}, {7: (1e-7, 0, 0)}, {7})["q_within_tolerance"])

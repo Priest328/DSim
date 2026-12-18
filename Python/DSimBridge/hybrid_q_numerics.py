@@ -42,13 +42,19 @@ def compare_tables(left: dict, right: dict, states: set[int], tolerance: float =
         a = left.get(state, (0.0, 0.0, 0.0))
         b = right.get(state, (0.0, 0.0, 0.0))
         agreement += greedy_action(a) == greedy_action(b)
+        changed_slots = [slot for slot in range(3) if a[slot] != b[slot]]
         for values in (a, b):
             ordered = sorted(values, reverse=True)
             margin = ordered[0] - ordered[1]
             if margin > 0:
                 min_positive_margin = min(min_positive_margin, margin)
-            if margin <= 2 * tolerance and a != b:
-                unstable.append(state)
+            best = greedy_action(values) - 1
+            for slot in changed_slots:
+                # A tie between *unchanged* best actions cannot be flipped by
+                # the observed Q difference in a far-below-best action.
+                competitor = max(values[i] for i in range(3) if i != best) if slot == best else values[slot]
+                if values[best] - competitor <= 2 * tolerance:
+                    unstable.append(state)
     return {"same_state_keys": same_keys, "state_key_count": len(left), "differing_q_values": differing,
             "max_absolute_q_difference": max_abs, "max_relative_q_difference": max_rel,
             "q_within_tolerance": same_keys and max_abs <= tolerance,
