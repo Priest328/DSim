@@ -514,7 +514,7 @@ void ADSimSimulationManager::StartExperiment()
 			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Cannot load frozen Q checkpoint: %s"), *SharedQEvaluationCheckpoint);
 		SharedQFinalHash = SharedQInitialHash;
 		SharedBarrierRows = TEXT("PolicyVersion,AppliedTransitions,BarrierWallSeconds,PairIndex,PairExecutedActions,PairCompletedEpisodes,PairWaitingWallSeconds\n");
-		SharedTransitionRows = TEXT("PairIndex,EpisodeId,StepIndex,PolicyVersion,State,Action,Reward,NextState,Terminal,WorldSeconds\n");
+		SharedTransitionRows = TEXT("PairIndex,EpisodeId,StepIndex,PolicyVersion,State,Action,Reward,NextState,Terminal,WorldSeconds,StartGoalDx,StartGoalDy,NextGoalDx,NextGoalDy\n");
 		SharedRewardRows = TEXT("PairIndex,EpisodeId,AgentUnassignedReward,AttributedToLastTransition,RemainingUnattributedReward\n");
 		SharedActionLifecycleRows = TEXT("PairIndex,EpisodeId,StepIndex,Stage,PolicyVersion,WorldSeconds\n");
 		SharedQUnattributedRewardTotal = 0.0;
@@ -1044,10 +1044,12 @@ void ADSimSimulationManager::RecordSynchronizedTransition(const FDSimStepResult&
 	if (SharedQActionBudgets.IsValidIndex(PairIndex) && SharedQ.GetCollector(PairIndex)->ExecutedActions > SharedQActionBudgets[PairIndex])
 		UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Extra executed action pair=%d"), PairIndex);
 	PairRuntimes[PairIndex].SharedQAttributedTerminalReward += AttributedUnassignedReward;
-	SharedTransitionRows += FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%.9f,%d,%d,%.9f\n"),
+	SharedTransitionRows += FString::Printf(TEXT("%d,%d,%d,%d,%d,%d,%.9f,%d,%d,%.9f,%.9f,%.9f,%.9f,%.9f\n"),
 		PairIndex, Transition.EpisodeId, Transition.StepIndex, DecisionPolicyVersion, Transition.State,
 		static_cast<int32>(Transition.Action), Transition.Reward, Transition.NextState,
-		Transition.bTerminal ? 1 : 0, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
+		Transition.bTerminal ? 1 : 0, GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f,
+		Result.StartObservation.Values[0], Result.StartObservation.Values[1],
+		Result.Observation.Values[0], Result.Observation.Values[1]);
 	if (IsSynchronizedPolicyBlocked(PairIndex) && PairRuntimes[PairIndex].bEpisodeRunning) SetPairBrainPaused(PairIndex, true);
 	if (SharedQ.CanSynchronize() && !Transition.bTerminal) SynchronizeSharedPolicy();
 }
