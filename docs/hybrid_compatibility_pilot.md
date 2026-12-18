@@ -49,6 +49,10 @@ uv run --with-requirements Python/DSimBridge/requirements.txt python Python/DSim
 
 The contract exits nonzero if the final Q hashes differ, even when transition differences remain within Phase 6A tolerances. This deliberately prevents a silent exact-equivalence claim.
 
+## Phase 6C.0.1 follow-up
+
+The separate audit in [hybrid_numerical_validation.md](hybrid_numerical_validation.md) retains exact hashes and establishes a tolerance-based Q and greedy-policy contract. Five original pairs passed at 1e-8 absolute Q tolerance; three retain unequal exact final hashes. Two longer one-arena pairs (Runs 7900/7901, 7910/7911) also passed the numerical and frozen-holdout contracts. A separately guarded two-arena GoalOnly pilot (7950/7951) passed exact transition accounting, canonical committed update order, numerical Q comparison and frozen holdout (7952/7953). Independent callback interleaving differed; the committed Q-update order did not. UE build, 14 DSim Automation tests and 71 Python tests passed. This supersedes the older one-arena-only Phase 6C.1 gate below for GoalOnly correctness probing; Medium remains blocked by missing current-source DroneCrashed evidence.
+
 ## Phase 6C.1 gate
 
 **NOT READY for 2/4-arena hybrid training.** First investigate whether the observed sub-nanounit Q differences are acceptable under a documented numerical reproducibility contract; do not relabel unequal hashes as identical. Reproduce and inspect a current-source DroneCrashed natural terminal. Then run one-arena longer multi-episode controls and check callback-level effects where relevant. Only afterward stage 2-arena GoalOnly paced/uncapped, then 4-arena GoalOnly, with common seeds, policy versions and exact transition accounting. Medium hybrid training remains a later separate gate. Full per-arena suspension and shared-policy redesign are outside this phase.
