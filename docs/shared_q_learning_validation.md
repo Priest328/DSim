@@ -1,5 +1,17 @@
 # Shared Q-learning validation (Phase 6B.1)
 
+## Phase 6B.2 readiness decision
+
+| Gate | Decision | Evidence / limit |
+| --- | --- | --- |
+| Shared learner Bellman math and exact-once accounting | PASS in toy MDP and short paced runs | UE automation terminal-barrier test; 12/12 strict study contracts. Not a proof for every environment event ordering. |
+| Multi-arena behavior at TimeScale 1 | PASS for short 1/2/4 GoalOnly probes | Two seed bases, exact 12 accepted actions per training Run; episode-based 2-arena Run 7030; StateTree startup errors 0. |
+| Accelerated multi-arena equivalence | NOT VALIDATED | No shared-Q fixed-step uncapped run in this phase. |
+| Medium RL quality and all terminal modes | NOT VALIDATED | One active-drone death smoke passed; no broad holdout, crash case or independent learning-quality evidence. |
+| Phase 6C hybrid readiness | **NOT READY** | Multi-arena clock equivalence and broader terminal-mode validation remain. |
+
+The **current** Phase 6B.2 source stops the AI route and CharacterMovement velocity at a rejected barrier decision, while a final action-budget boundary retains the pending action. This implements the chosen action-effect interval: an executed action spans acceptance until the next successful decision boundary or natural episode termination. Any event after a genuinely completed action and stopped movement is an episode-level event, not retroactively attached to an arbitrary action. The strict contract treats a natural terminal reward outside a learned transition as a failure, pending a case-specific review. The previous Phase 6B.1 decision below is retained as historical context.
+
 ## Phase 6B.2 transition-finalization investigation
 
 Run 6810 was reproduced from its raw action IDs and UE log before editing code: pair 1, episode 1, action steps 0–3 were finalized with nonterminal rewards; the final step was committed in barrier 2 before `GoalReached` delivered +1.0 at a later world tick. The Behavior Tree service calls `CompleteTransition()` then `RequestAction()` in one tick. When the request is rejected at a barrier, the old Blackboard action and movement could continue. A first stop attempt failed in Run 6860: the new lifecycle trace showed step 3 committed, then GoalReached and +1.0 outside Q. Run 6862 with an interval of one exposed two distinct rejection causes: a barrier wait and an administrative final-action quota were conflated, allowing residual movement despite `StopMovement()`.
@@ -7,6 +19,25 @@ Run 6810 was reproduced from its raw action IDs and UE log before editing code: 
 The opt-in shared-Q path now distinguishes these causes. At a *barrier* rejection it clears the Blackboard action, cancels AI MoveTo and zeroes CharacterMovement velocity, defining the decision boundary at that BT service tick. At a *final action-budget* rejection it leaves the last action pending so a natural terminal outcome can still attach. The independent contract checker rejects any natural terminal reward left outside a learned transition; Runs 6860 and 6862 are preserved failed diagnostics. Run 6863, the same seed with transition interval one, passed: 12 accepted/finalized/committed, zero unattributed reward, five logged movement stops, zero StateTree errors. This correction intentionally changes only the opt-in shared-Q action-effect boundary; it is not evidence that arbitrary late asynchronous damage is impossible. A broader terminal-mode test remains required before full readiness.
 
 New `shared_q_action_lifecycle.csv` logs `ActionRequested`, `ActionAccepted`, `ActionExecuting`, `AwaitingOutcome`, `Finalized` and `Committed` against `(PairIndex, EpisodeId, StepIndex)`. The run summary and policy checkpoint separately record accepted, finalized and committed counts per collector. `shared_q_contract.py` verifies stage order, exact-once finalization/commit and Q hash, and fails if a natural terminal reward remains unattributed. The agent's `FinishEpisode()` suppresses duplicate terminal handling; the core rejects duplicate transition IDs. Manual aborts are logged as `Aborted` and cannot become natural successes.
+
+### Controlled GoalOnly study and Medium smoke
+
+`Saved/ReliabilityValidation/SynchronizedQ/study_6900.csv` indexes six separate training Runs (6900–6902, 6910–6912) and six separate frozen evaluations (7000–7002, 7010–7012). Training used seed bases 8100 and 9100, 12 accepted actions per Run, 1/2/4 arenas, a transition barrier of two per arena, TimeScale 1 and 60 FPS pacing. Each trained table was evaluated for three GoalOnly episodes on one arena with holdout seed base 9900; evaluation made zero Q updates. All 12 Runs passed `shared_q_contract.py`; training accepted/finalized/committed counts were 12/12/12, checkpoint hashes matched and `UnattributedRewardTotal=0` throughout. No StateTree initialization errors appeared in their logs. These runs used the source snapshot recorded in each manifest; source edits were in progress before the final code commit, so the manifest dirty status must be retained for provenance.
+
+Final code revision after the source/test commits: `c69fd6f4283458f4d380ca22d6ca345ba189ee55`. The last source change centralized the already-used terminal constants and strengthened the independent checkpoint checker; it did not alter their numeric values. The map SHA-256 remains `7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772`. Build log: `Saved/Logs/DSim_Phase6B2_BuildTerminalTests.log`; automation: `Saved/Logs/DSim_Phase6B2_AutomationFinal.log` (15/15); Python: `Saved/Logs/DSim_Phase6B2_PythonTestsFinal.log` (62/62). Historical failed and successful Runs were not rewritten.
+
+| Training seed | Arenas | Train Run | Train goals / timeouts | Active wall s | Frozen eval Run | Eval goals / 3 | Eval actions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8100 | 1 | 6900 | 3 / 0 | 10.215 | 7000 | 3 | 13 |
+| 8100 | 2 | 6901 | 3 / 0 | 6.744 | 7001 | 3 | 13 |
+| 8100 | 4 | 6902 | 4 / 0 | 5.227 | 7002 | 3 | 14 |
+| 9100 | 1 | 6910 | 2 / 0 | 10.293 | 7010 | 3 | 13 |
+| 9100 | 2 | 6911 | 3 / 0 | 7.758 | 7011 | 3 | 29 |
+| 9100 | 4 | 6912 | 2 / 2 | 65.204 | 7012 | 3 | 13 |
+
+An **untrained** frozen v0000 checkpoint from Run 6900 was evaluated on the *same* three holdout seeds in Run 7020: **3/3 goals, 13 actions**. Thus 3/3 trained-policy results do not demonstrate improvement. The 9100 four-arena training Run required 65.204 active wall seconds because two episodes timed out; equal action counts did not equalize simulated workload. No learning convergence, sample-efficiency advantage, parallel CPU execution or scaling speedup is claimed.
+
+Episode-based barrier Run 7030 passed with 33 accepted/finalized/committed transitions, four completed episodes, policy version 2 and zero unattributed reward. Active-drone Medium Run 7031 passed with one `BotKilledByDrone` and its −1.0 terminal penalty assigned to the final transition; Run 7032 reached the goal and assigned +1.0 once. Both had zero StateTree initialization errors. The crash reward is unit-tested but a post-fix runtime `DroneCrashed` case was not observed. Historical failed diagnostics 6860/6862 are preserved; their strict contract failures prove the checker detects the earlier bug.
 
 ## Decision
 
