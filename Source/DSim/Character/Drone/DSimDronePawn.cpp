@@ -58,12 +58,16 @@ ADSimDronePawn::ADSimDronePawn()
 void ADSimDronePawn::PreInitializeComponents()
 {
 	// StateTreeComponent defaults to auto-starting in its BeginPlay, before
-	// SimulationManager assigns the pair target and starts the episode. Opt-in
-	// physical probes also let the manager start only participating drones.
-	if ((FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) ||
-		FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision"))) && IsValid(StateTreeComponent))
+	// SimulationManager assigns the pair target and starts the episode. A drone
+	// without a target cannot select a target-dependent initial state. Opt-in
+	// physical/shared-Q runs also let the manager start only participating drones.
+	if (IsValid(StateTreeComponent) &&
+		(!IsValid(TargetBotActor) || FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) ||
+		 FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision"))))
 	{
 		StateTreeComponent->SetStartLogicAutomatically(false);
+		UE_LOG(LogTemp, Display, TEXT("[DroneStateTreeStartup] drone=%s auto_start=0 target=%s"),
+			*GetNameSafe(this), *GetNameSafe(TargetBotActor));
 	}
 	Super::PreInitializeComponents();
 }
@@ -915,6 +919,12 @@ void ADSimDronePawn::StartAutopilotLogic()
 
 	if (!IsValid(StateTreeComponent))
 	{
+		return;
+	}
+	if (!IsValid(TargetBotActor))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DroneStateTreeStartup] Start deferred for %s: target bot is not assigned"),
+			*GetNameSafe(this));
 		return;
 	}
 

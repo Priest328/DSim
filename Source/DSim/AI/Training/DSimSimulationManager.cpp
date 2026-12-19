@@ -751,8 +751,11 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		if (!Body || Body->AggGeom.BoxElems.IsEmpty())
 			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] expected real Hornbeam trunk box not found"));
 		const FVector Center = Tree->MeshComp->GetComponentTransform().TransformPosition(Body->AggGeom.BoxElems[0].Center);
-		const FVector DroneStart(Center.X - 800.f, Center.Y, Center.Z - 100.f);
-		const FVector BotStart(Center.X + 800.f, Center.Y, Runtime.BotSnapshot.InitialTransform.GetLocation().Z);
+		const bool bCoverAttackProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousCoverAttackProbe"));
+		const float Separation = bCoverAttackProbe ? 250.f : 800.f;
+		const FVector DroneStart(Center.X - Separation, Center.Y, Center.Z - 100.f);
+		const FVector BotStart(Center.X + Separation, Center.Y,
+			Runtime.BotSnapshot.InitialTransform.GetLocation().Z);
 		const UBoxComponent* RootBox = Cast<UBoxComponent>(Config.Drone->GetRootComponent());
 		const UCapsuleComponent* BotCapsule = Config.Bot->GetCapsuleComponent();
 		if (!RootBox || !BotCapsule || GetWorld()->OverlapBlockingTestByChannel(DroneStart, Config.Drone->GetActorQuat(), ECC_WorldStatic,
@@ -764,6 +767,11 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		if (!Config.Drone->SetActorLocation(DroneStart, false, nullptr, ETeleportType::TeleportPhysics) ||
 			!Config.Bot->SetActorLocation(BotStart, false, nullptr, ETeleportType::TeleportPhysics))
 			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] failed to place bot or drone"));
+		if (bCoverAttackProbe)
+		{
+			if (UCharacterMovementComponent* Movement = Config.Bot->GetCharacterMovement())
+				Movement->MaxWalkSpeed = 200.f;
+		}
 		if (!IsValid(Runtime.GoalSnapshot.Actor))
 			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] goal snapshot missing"));
 		{
@@ -773,6 +781,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 			FNavLocation BotNav, GoalNav;
 			const bool bProjected = Nav && Nav->ProjectPointToNavigation(BotStart, BotNav, FVector(300, 300, 500)) &&
 				Nav->ProjectPointToNavigation(ProbeGoal, GoalNav, FVector(300, 300, 500));
+			if (bProjected && FVector::Dist2D(BotStart, BotNav.Location) > 100.f)
+				UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] bot start projects too far from the navigable surface"));
 			UNavigationPath* Path = bProjected ? UNavigationSystemV1::FindPathToLocationSynchronously(
 				GetWorld(), BotNav.Location, GoalNav.Location) : nullptr;
 			if (!Path || !Path->IsValid() || Path->IsPartial())
@@ -785,8 +795,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 				if (IsValid(Controller->RLComp)) Controller->RLComp->SetGoalPosition(ProbeGoal);
 			}
 		}
-		UE_LOG(LogTemp, Display, TEXT("[AutonomousHornbeamProbe] episode=%d tree=%s trunk=%s drone_start=%s bot_start=%s goal=%s"),
-			Runtime.CurrentEpisodeId, *GetNameSafe(Tree), *Center.ToString(), *DroneStart.ToString(), *BotStart.ToString(),
+		UE_LOG(LogTemp, Display, TEXT("[AutonomousHornbeamProbe] episode=%d cover_attack=%d tree=%s trunk=%s drone_start=%s bot_start=%s goal=%s"),
+			Runtime.CurrentEpisodeId, bCoverAttackProbe ? 1 : 0, *GetNameSafe(Tree), *Center.ToString(), *DroneStart.ToString(), *BotStart.ToString(),
 			Runtime.GoalSnapshot.Actor ? *Runtime.GoalSnapshot.Actor->GetActorLocation().ToString() : TEXT("none"));
 	}
 	if (bUseScenarioSeed && ScenarioJitter > 0.0f && IsValid(Config.Drone) &&

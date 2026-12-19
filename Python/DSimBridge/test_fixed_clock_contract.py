@@ -70,6 +70,9 @@ class FixedClockContractTests(unittest.TestCase):
     def test_hornbeam_probe_requires_physical_collision(self):
         self._rejects("--autonomous-hornbeam-probe", "--time-scale", "1")
 
+    def test_cover_attack_probe_requires_hornbeam_context(self):
+        self._rejects("--autonomous-cover-attack-probe", "--time-scale", "1")
+
 
 if __name__ == "__main__":
     unittest.main()
