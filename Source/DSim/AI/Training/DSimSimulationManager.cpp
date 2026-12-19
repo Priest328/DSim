@@ -369,6 +369,12 @@ void ADSimSimulationManager::Tick(float DeltaTime)
 	{
 		++FixedWorldSteps;
 		FixedSimulatedSeconds += DeltaTime;
+		for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+			if (PairConfigs[PairIndex].bEnabled && PairRuntimes.IsValidIndex(PairIndex) && PairRuntimes[PairIndex].bEpisodeRunning)
+			{
+				++PairRuntimes[PairIndex].FixedActiveWorldSteps;
+				PairRuntimes[PairIndex].FixedActiveSimulatedSeconds += DeltaTime;
+			}
 		FixedMinStepSeconds = FMath::Min(FixedMinStepSeconds, static_cast<double>(DeltaTime));
 		FixedMaxStepSeconds = FMath::Max(FixedMaxStepSeconds, static_cast<double>(DeltaTime));
 		if (RequestedFixedSimulationFPS > 0 && FMath::Abs(static_cast<double>(DeltaTime) - 1.0 / RequestedFixedSimulationFPS) > 0.0001)
@@ -532,6 +538,7 @@ void ADSimSimulationManager::StartExperiment()
 			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Cannot load frozen Q checkpoint: %s"), *SharedQEvaluationCheckpoint);
 		SharedQFinalHash = SharedQInitialHash;
 		SharedBarrierRows = TEXT("PolicyVersion,AppliedTransitions,BarrierWallSeconds,PairIndex,PairExecutedActions,PairCompletedEpisodes,PairWaitingWallSeconds\n");
+		SharedBarrierPhaseRows = TEXT("PolicyVersion,AppliedTransitions,CoreUpdateSeconds,CommitLifecycleLogSeconds,CheckpointWriteSeconds,PolicyDistributionAndSchedulingSeconds,TotalBarrierSeconds\n");
 		SharedTransitionRows = TEXT("PairIndex,EpisodeId,StepIndex,PolicyVersion,State,Action,Reward,NextState,Terminal,WorldSeconds,StartGoalDx,StartGoalDy,NextGoalDx,NextGoalDy\n");
 		SharedRewardRows = TEXT("PairIndex,EpisodeId,AgentUnassignedReward,AttributedToLastTransition,RemainingUnattributedReward\n");
 		SharedActionLifecycleRows = TEXT("PairIndex,EpisodeId,StepIndex,Stage,PolicyVersion,WorldSeconds\n");
@@ -623,6 +630,7 @@ void ADSimSimulationManager::StopExperiment()
 		if (SharedQ.CanSynchronize()) SynchronizeSharedPolicy();
 		IFileManager::Get().MakeDirectory(*BuildRunDirectory(), true);
 		if (!FFileHelper::SaveStringToFile(SharedBarrierRows, *(BuildRunDirectory() / TEXT("shared_q_barriers.csv"))) ||
+			!FFileHelper::SaveStringToFile(SharedBarrierPhaseRows, *(BuildRunDirectory() / TEXT("shared_q_barrier_phases.csv"))) ||
 			!FFileHelper::SaveStringToFile(SharedTransitionRows, *(BuildRunDirectory() / TEXT("shared_q_transitions.csv"))) ||
 			!FFileHelper::SaveStringToFile(SharedRewardRows, *(BuildRunDirectory() / TEXT("shared_q_rewards.csv"))) ||
 			!FFileHelper::SaveStringToFile(SharedActionLifecycleRows, *(BuildRunDirectory() / TEXT("shared_q_action_lifecycle.csv"))))
@@ -1095,9 +1103,12 @@ void ADSimSimulationManager::SynchronizeSharedPolicy()
 	if (!bSharedQLearner || !SharedQ.CanSynchronize()) return;
 	const double Started = FPlatformTime::Seconds();
 	if (!SharedQ.Synchronize(Started)) UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Barrier rejected"));
+	const double CoreCompleted = FPlatformTime::Seconds();
 	for (const FDSimSyncQTransition& Transition : SharedQ.GetLastCommittedBatch())
 		LogSynchronizedActionStage(Transition.PairIndex, Transition.EpisodeId, Transition.StepIndex, TEXT("Committed"));
+	const double CommitLogged = FPlatformTime::Seconds();
 	if (!WriteSharedQCheckpoint()) UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Atomic checkpoint save failed"));
+	const double CheckpointCompleted = FPlatformTime::Seconds();
 	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
 	{
 		if (!PairConfigs[PairIndex].bEnabled) continue;
@@ -1114,6 +1125,11 @@ void ADSimSimulationManager::SynchronizeSharedPolicy()
 			!PairConfigs[PairIndex].bGymControlled)
 			ScheduleNextEpisodeForPair(PairIndex);
 	}
+	const double DistributionCompleted = FPlatformTime::Seconds();
+	SharedBarrierPhaseRows += FString::Printf(TEXT("%d,%lld,%.9f,%.9f,%.9f,%.9f,%.9f\n"),
+		SharedQ.GetPolicyVersion(), SharedQ.GetAppliedTransitions(), CoreCompleted - Started,
+		CommitLogged - CoreCompleted, CheckpointCompleted - CommitLogged, DistributionCompleted - CheckpointCompleted,
+		DistributionCompleted - Started);
 	UE_LOG(LogTemp, Display, TEXT("[SharedQ] barrier=%lld policy=%d applied=%lld wall=%.6f"),
 		SharedQ.GetBarrierCount(), SharedQ.GetPolicyVersion(), SharedQ.GetAppliedTransitions(), FPlatformTime::Seconds() - Started);
 }
@@ -2370,6 +2386,16 @@ void ADSimSimulationManager::WriteRunSummary()
 	}
 	if (RequestedFixedSimulationFPS > 0)
 	{
+		TArray<TSharedPtr<FJsonValue>> ActiveStepsByPair;
+		TArray<TSharedPtr<FJsonValue>> ActiveSecondsByPair;
+		for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
+			if (PairConfigs[PairIndex].bEnabled && PairRuntimes.IsValidIndex(PairIndex))
+			{
+				ActiveStepsByPair.Add(MakeShared<FJsonValueNumber>(static_cast<double>(PairRuntimes[PairIndex].FixedActiveWorldSteps)));
+				ActiveSecondsByPair.Add(MakeShared<FJsonValueNumber>(PairRuntimes[PairIndex].FixedActiveSimulatedSeconds));
+			}
+		Json->SetArrayField(TEXT("FixedActiveWorldStepsByPair"), ActiveStepsByPair);
+		Json->SetArrayField(TEXT("FixedActiveSimulatedSecondsByPair"), ActiveSecondsByPair);
 		Json->SetNumberField(TEXT("FixedWorldSteps"), static_cast<double>(FixedWorldSteps));
 		Json->SetNumberField(TEXT("FixedSimulatedSeconds"), FixedSimulatedSeconds);
 		Json->SetNumberField(TEXT("FixedMinStepSeconds"), FixedWorldSteps ? FixedMinStepSeconds : 0.0);

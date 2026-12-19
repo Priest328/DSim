@@ -126,6 +126,8 @@ struct FDSimExperimentPairRuntime
 	double CompletedSimulationSeconds = 0.0;
 	double SharedQAttributedTerminalReward = 0.0;
 	int64 FixedObservedTransitions = 0;
+	int64 FixedActiveWorldSteps = 0;
+	double FixedActiveSimulatedSeconds = 0.0;
 	int32 GoalReachedCount = 0;
 	int32 BotKilledCount = 0;
 	int32 DroneCrashedCount = 0;
@@ -238,6 +240,7 @@ private:
 	FDSimSynchronizedQCore SharedQ;
 	TMap<int32, FRandomStream> SharedQStreams;
 	FString SharedBarrierRows;
+	FString SharedBarrierPhaseRows;
 	FString SharedTransitionRows;
 	FString SharedRewardRows;
 	FString SharedActionLifecycleRows;
