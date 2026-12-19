@@ -1,5 +1,7 @@
 # Phase 6B.3: shared-Q and hybrid readiness
 
+**Phase 7A.6 decision:** a single controlled Hornbeam route now passes exposure/cover/reacquisition under fixed60 paced and uncapped, with 40 aligned transitions and a natural but missed attack. The ordinary-clock diagnostic timed out at 65 simulated seconds. Multi-arena Medium natural terminal attribution and broader accelerated equivalence are still unverified; Medium Hybrid remains **NOT READY**. GoalOnly hybrid results are unaffected. See [final tactical training gate](final_tactical_training_gate.md).
+
 **Phase 7A.5 decision:** ordinary and physical-mode StateTree startup now pass without initialization errors. Run_8279 verified two-arena ordinary-clock shared-Q GoalReached accounting, 120 exact updates and no unattributed reward; other two-arena natural terminal types remain unobserved. Medium Hybrid remains **NOT READY**. GoalOnly findings remain valid. See [Medium readiness](medium_environment_readiness.md).
 
 **Latest gate (Phase 7A.4):** opt-in physical-mode automation starts only manager-configured drones and has no StateTree initialization errors; default no-flag map automation still does. Three natural `GoalReached` resets and autonomous movement/attack attempts were observed in Run_8255, but autonomous tree collision, cover-protected attack and crash/death resets remain unverified. **Medium Hybrid NOT READY.** See [autonomous validation](autonomous_drone_validation.md).

@@ -4,6 +4,8 @@
 
 ## Source and configuration
 
+**Phase 7A.6 update:** `Run_8286` verified an opt-in exposed/cover/exposed bot route with actual BT/MoveTo navigation, autonomous StateTree pursuit and one natural `AttackAttempt` after LoS returned. The attempt missed. The physical root is 0.05-scaled to a 2.326 × 1.379 × 1.022 cm half extent; its intended full-body size remains unspecified. See [final tactical gate](final_tactical_training_gate.md). No general autonomous kill/crash guarantee is inferred.
+
 Branch `experiment/reliability-validation`, initial clean HEAD `a68bcd7c159dbff399cc30d1258a3256bce281a2`. UE 5.8 Development Editor; map `/Game/Maps/L_TestMap`, SHA-256 `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`. Historical map, Hornbeam mesh, RL equations and rewards were not changed.
 
 ## StateTree initialization root cause

@@ -2,6 +2,8 @@
 
 ## Configuration and provenance
 
+**Phase 7A.6 update:** the versioned opt-in `CoverThenGoal` route crossed the real Hornbeam using a checked NavMesh cover point and produced exposed, blocked LoS, then exposed again with a natural StateTree attack attempt (Runs 8283/8284/8286). Ordinary `slomo 1` Run_8285 reproduced the visibility sequence but timed out at 65 simulated seconds. No natural damage in this route or complete two-arena terminal matrix was observed. Controlled Medium learning remains **NOT READY**. Full evidence and separate mode decisions: [final tactical training gate](final_tactical_training_gate.md).
+
 Branch `experiment/reliability-validation`; initial clean HEAD `35f2e32cc880af4c04e6ac0e0f38aab51b21381c`; reviewed source commit `359e579621e94392320d948774ce0173d7dee975`. UE 5.8 Development Editor, integrated `/Game/Maps/L_TestMap`, map SHA-256 `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`. New diagnostics used fresh RunIds; historical raw Runs, map, Hornbeam mesh, RL formulas and rewards were not changed. The new Runs were produced with dirty-source manifests that include source-file hashes; their `GitSHA` field names the base HEAD, not a fully committed binary revision. See each Run's manifest for the actual command, source and DLL hashes. No historical manifest was rewritten after the source commit.
 
 ## StateTree startup — PASS for tested modes
