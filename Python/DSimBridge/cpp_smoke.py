@@ -38,6 +38,9 @@ def main() -> None:
     parser.add_argument("--scenario-seed", type=int, default=5000)
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--nav-audit", action="store_true")
+    parser.add_argument("--drone-physical-collision", action="store_true", help="Diagnostic opt-in root blocking against WorldStatic")
+    parser.add_argument("--drone-collision-trace", action="store_true", help="Log requested/applied swept drone motion and contacts")
+    parser.add_argument("--drone-crash-probe", action="store_true", help="Run the opt-in physical tagged-wall contact automation in the game world")
     parser.add_argument("--episodes", type=int, default=1)
     parser.add_argument("--time-scale", type=float, default=10.0)
     parser.add_argument("--save-training", action="store_true")
@@ -91,6 +94,13 @@ def main() -> None:
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    fixed_collision_probe = (args.fixed_simulation_fps == 60 and args.scripted_policy == 'TowardGoal' and
+                             args.fixed_actions is not None and args.shared_q is False)
+    if args.drone_crash_probe and (not args.drone_physical_collision or args.benchmark_arenas != 1 or args.episodes != 1 or
+                                   not (args.shared_q and (args.fixed_simulation_fps is None or args.hybrid_goalonly_pilot) or fixed_collision_probe)):
+        parser.error('Crash probe requires one shared-Q episode or a one-arena fixed-60-Hz scripted action budget')
+    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None:
+        parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
     if args.drone_offset_x is not None and (args.difficulty != 'Medium' or not math.isfinite(args.drone_offset_x) or not -5000 <= args.drone_offset_x <= 5000):
         parser.error('Drone offset requires Medium and a finite -5000..5000 cm value')
     if args.intermediate_threat and (args.difficulty != 'Medium' or args.benchmark_arenas != 1 or args.drone_offset_x is not None or args.goal_only or args.fixed_simulation_fps is not None):
@@ -181,6 +191,10 @@ def main() -> None:
     if args.max_fps is not None:
         command = [c.replace(f'-ExecCmds=slomo {args.time_scale}',
                              f'-ExecCmds=slomo {args.time_scale},t.MaxFPS {args.max_fps}') for c in command]
+    if args.drone_crash_probe:
+        command = [part + ',Automation RunTests DSim.Drone.RuntimeCrashPath'
+                   if part.startswith('-ExecCmds=') else part for part in command]
+        command.append('-DSimPhysicalCrashProbe')
     if args.fixed_simulation_fps is not None:
         command.append(f'-DSimFixedSimulationFPS={args.fixed_simulation_fps}')
         if args.fixed_clock_mode == 'paced':
@@ -236,6 +250,10 @@ def main() -> None:
         command.append('-DSimIntermediateThreat')
     if args.nav_audit:
         command.append("-DSimDroneNavAudit")
+    if args.drone_physical_collision:
+        command.append('-DSimDronePhysicalCollision')
+    if args.drone_collision_trace:
+        command.append('-DSimDroneCollisionTrace')
     if not args.save_training:
         command.append("-DSimSkipTrainingSave")
     if args.double_q:
@@ -334,6 +352,9 @@ def main() -> None:
         "shared_q": args.shared_q,
         "shared_q_state_version": args.shared_q_state_version if args.shared_q else None,
         "drone_offset_x_cm": args.drone_offset_x,
+        "drone_physical_collision": args.drone_physical_collision,
+        "drone_collision_trace": args.drone_collision_trace,
+        "drone_crash_probe": args.drone_crash_probe,
         "intermediate_threat": args.intermediate_threat,
         "hybrid_goalonly_pilot": args.hybrid_goalonly_pilot,
         "hybrid_goalonly_two_arena_pilot": args.hybrid_goalonly_two_arena_pilot,

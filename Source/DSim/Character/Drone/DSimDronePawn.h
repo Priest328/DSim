@@ -197,6 +197,9 @@ public:
 	void StopAutopilotLogic();
 
 private:
+	bool HasPhysicalLineOfSightToBot() const;
+	bool bPhysicalExplosionProcessed = false;
+	bool bPhysicalBlockingContact = false;
 	FRandomStream ScenarioStream;
 	bool bUseScenarioStream = false;
 	UFUNCTION()

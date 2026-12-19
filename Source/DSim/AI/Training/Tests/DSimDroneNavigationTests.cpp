@@ -5,12 +5,16 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "EngineUtils.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
+#include "UObject/UObjectGlobals.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimDroneNavigationGeometryTest, "DSim.Drone.NavigationGeometry",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -53,6 +57,74 @@ bool FDSimDroneNavigationGeometryTest::RunTest(const FString&)
 	Wall->Destroy();
 	Drone->Destroy();
 	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimDroneRootSweepTest, "DSim.Drone.RootSweepSemantics",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDSimDroneRootSweepTest::RunTest(const FString&)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Isolated collision world"), World)) return false;
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	UClass* BlueprintClass = LoadClass<ADSimDronePawn>(nullptr, TEXT("/Game/Blueprints/Drone/BP_DronePawn.BP_DronePawn_C"));
+	if (!TestNotNull(TEXT("Actual drone Blueprint class"), BlueprintClass)) { World->DestroyWorld(false); return false; }
+	const FVector Start(0, 0, 500), Requested(1000, 0, 0);
+	ADSimDronePawn* Drone = World->SpawnActor<ADSimDronePawn>(BlueprintClass, Start, FRotator::ZeroRotator, Spawn);
+	AActor* Wall = World->SpawnActor<AActor>(Start + FVector(500, 0, 0), FRotator::ZeroRotator, Spawn);
+	if (!TestNotNull(TEXT("Blueprint drone"), Drone) || !TestNotNull(TEXT("Wall"), Wall))
+	{ World->DestroyWorld(false); return false; }
+	UBoxComponent* Root = Cast<UBoxComponent>(Drone->GetRootComponent());
+	UBoxComponent* WallBox = NewObject<UBoxComponent>(Wall);
+	if (!TestNotNull(TEXT("Swept drone box root"), Root) || !TestNotNull(TEXT("Wall collision"), WallBox))
+	{ World->DestroyWorld(false); return false; }
+	Wall->SetRootComponent(WallBox);
+	WallBox->SetBoxExtent(FVector(50, 500, 500));
+	WallBox->SetCollisionObjectType(ECC_WorldStatic);
+	WallBox->SetCollisionResponseToAllChannels(ECR_Block);
+	WallBox->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	WallBox->RegisterComponent();
+	Wall->SetActorLocation(Start + FVector(500, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+	Root->SetGenerateOverlapEvents(false); // Keep the diagnostic move from invoking explosion callbacks.
+	const ECollisionResponse OriginalResponse = Root->GetCollisionResponseToChannel(ECC_WorldStatic);
+	const FVector OriginalExtent = Root->GetScaledBoxExtent();
+	const UStaticMeshComponent* VisualMesh = Drone->FindComponentByClass<UStaticMeshComponent>();
+	UE_LOG(LogTemp, Display, TEXT("[DroneRootBounds] root_extent=%s visual_mesh=%s mesh_extent=%s"),
+		*OriginalExtent.ToString(), *GetNameSafe(VisualMesh), VisualMesh ? *VisualMesh->Bounds.BoxExtent.ToString() : TEXT("None"));
+	FHitResult LegacyHit;
+	Drone->AddActorWorldOffset(Requested, true, &LegacyHit);
+	const FVector LegacyApplied = Drone->GetActorLocation() - Start;
+	UE_LOG(LogTemp, Display, TEXT("[DroneRootSweep] profile=%s response=%d extent=%s requested=%s applied=%s blocking=%d actor=%s component=%s normal=%s"),
+		*Root->GetCollisionProfileName().ToString(), static_cast<int32>(OriginalResponse), *OriginalExtent.ToString(),
+		*Requested.ToString(), *LegacyApplied.ToString(), LegacyHit.bBlockingHit ? 1 : 0,
+		*GetNameSafe(LegacyHit.GetActor()), *GetNameSafe(LegacyHit.GetComponent()), *LegacyHit.ImpactNormal.ToString());
+	if (OriginalResponse != ECR_Block)
+	{
+		TestFalse(TEXT("Overlap response does not produce a blocking sweep hit"), LegacyHit.bBlockingHit);
+		TestTrue(TEXT("Legacy root crosses solid wall"), LegacyApplied.X > 900.0);
+	}
+	Root->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Root->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	Root->SetBoxExtent(FVector(120, 120, 60), true);
+	Drone->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
+	FHitResult BlockedHit;
+	Drone->AddActorWorldOffset(Requested, true, &BlockedHit);
+	const FVector BlockedApplied = Drone->GetActorLocation() - Start;
+	UE_LOG(LogTemp, Display, TEXT("[DroneRootSweep] corrected requested=%s applied=%s blocking=%d penetration=%d actor=%s component=%s normal=%s"),
+		*Requested.ToString(), *BlockedApplied.ToString(), BlockedHit.bBlockingHit ? 1 : 0,
+		BlockedHit.bStartPenetrating ? 1 : 0, *GetNameSafe(BlockedHit.GetActor()),
+		*GetNameSafe(BlockedHit.GetComponent()), *BlockedHit.ImpactNormal.ToString());
+	TestTrue(TEXT("Blocking root stops at wall without initial penetration"),
+		BlockedHit.bBlockingHit && !BlockedHit.bStartPenetrating && BlockedHit.GetActor() == Wall &&
+		BlockedApplied.X > 0.0 && BlockedApplied.X < 500.0);
+	WallBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	Drone->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
+	FHitResult NonblockingHit;
+	Drone->AddActorWorldOffset(Requested, true, &NonblockingHit);
+	TestTrue(TEXT("Intentional overlap wall can be traversed"), !NonblockingHit.bBlockingHit && Drone->GetActorLocation().X > 900.0);
+	Wall->Destroy(); Drone->Destroy(); World->DestroyWorld(false);
 	return true;
 }
 
@@ -110,5 +182,57 @@ bool FDSimRuntimeCoverGeometryTest::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("Bot %s has reachable cover"), *GetNameSafe(*Bot)), Reachable > 0);
 	}
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimDroneRuntimeCrashPathTest, "DSim.Drone.RuntimeCrashPath",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FDSimDroneRuntimeCrashPathTest::RunTest(const FString&)
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("DSimPhysicalCrashProbe")))
+	{
+		UE_LOG(LogTemp, Display, TEXT("[DroneCrashProbe] SKIP: opt-in flag absent"));
+		return true;
+	}
+	if (!TestTrue(TEXT("Physical collision mode enabled"), FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))) return false;
+	UWorld* World = nullptr;
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		if (Context.WorldType == EWorldType::Game && Context.World()) { World = Context.World(); break; }
+	if (!TestNotNull(TEXT("Active game world"), World)) return false;
+	ADSimDronePawn* Drone = nullptr;
+	for (TActorIterator<ADSimDronePawn> It(World); It; ++It)
+		if (It->ArenaId == 0) { Drone = *It; break; }
+	if (!TestNotNull(TEXT("Arena zero drone"), Drone)) return false;
+	UBoxComponent* Root = Cast<UBoxComponent>(Drone->GetRootComponent());
+	if (!TestNotNull(TEXT("Swept drone collision root"), Root)) return false;
+	if (!TestTrue(TEXT("Root blocks WorldStatic"), Root->GetCollisionResponseToChannel(ECC_WorldStatic) == ECR_Block)) return false;
+	Drone->StopAutopilotLogic();
+	Root->SetGenerateOverlapEvents(false); // Test the blocking hit; the explosion sphere still queries overlap.
+	const FVector Start = Drone->GetActorLocation() + FVector(0, 0, 3000);
+	Drone->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Wall = World->SpawnActor<AActor>(Start + FVector(500, 0, 0), FRotator::ZeroRotator, Spawn);
+	if (!TestNotNull(TEXT("Environment wall"), Wall)) return false;
+	Wall->Tags.Add(TEXT("Environment"));
+	UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(50, 500, 500));
+	Box->SetCollisionObjectType(ECC_WorldStatic);
+	Box->SetCollisionResponseToAllChannels(ECR_Block);
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Box->RegisterComponent();
+	Wall->SetActorLocation(Start + FVector(500, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+	FHitResult Hit;
+	const FVector Requested(1000, 0, 0);
+	Drone->AddActorWorldOffset(Requested, true, &Hit);
+	UE_LOG(LogTemp, Display, TEXT("[DroneCrashProbe] frame=%llu world=%.6f start=%s requested=%s applied=%s blocking=%d penetration=%d actor=%s component=%s normal=%s"),
+		static_cast<unsigned long long>(GFrameCounter), World->GetTimeSeconds(), *Start.ToString(),
+		*Requested.ToString(), *(Drone->GetActorLocation() - Start).ToString(), Hit.bBlockingHit ? 1 : 0,
+		Hit.bStartPenetrating ? 1 : 0, *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), *Hit.ImpactNormal.ToString());
+	const bool bContact = Hit.bBlockingHit && !Hit.bStartPenetrating && Hit.GetActor() == Wall;
+	TestTrue(TEXT("Actual swept collision with tagged environment wall"), bContact);
+	Wall->Destroy();
+	return bContact;
 }
 #endif

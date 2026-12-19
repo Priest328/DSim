@@ -70,6 +70,16 @@ void ADSimDronePawn::PreInitializeComponents()
 void ADSimDronePawn::BeginPlay()
 {
 	Super::BeginPlay();
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
+	{
+		// Opt-in: the Blueprint root overlaps WorldStatic, so its swept actor movement cannot block a wall.
+		BoxComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		BoxComponent->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalCollision] drone=%s root_extent=%s world_static=%d mesh_extent=%s"),
+			*GetNameSafe(this), *BoxComponent->GetScaledBoxExtent().ToString(),
+			static_cast<int32>(BoxComponent->GetCollisionResponseToChannel(ECC_WorldStatic)),
+			*MeshComponent->Bounds.BoxExtent.ToString());
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDroneNavAudit")))
 		UE_LOG(LogTemp, Display, TEXT("[DroneSpawnCollision] drone=%s box_extent=%s collision_object_type=%d location=%s"),
 			*GetNameSafe(this), *BoxComponent->GetScaledBoxExtent().ToString(),
@@ -183,6 +193,16 @@ bool ADSimDronePawn::HasValidTargetBot() const
 	return IsValid(TargetBotActor);
 }
 
+bool ADSimDronePawn::HasPhysicalLineOfSightToBot() const
+{
+	if (!IsValid(TargetBotActor) || !GetWorld()) return false;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	FHitResult Hit;
+	return !GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation(),
+		TargetBotActor->GetActorLocation(), ECC_Visibility, Params) || Hit.GetActor() == TargetBotActor;
+}
+
 void ADSimDronePawn::ApplyAutopilotMovement(float DeltaTime)
 {
 	if (!HasValidTargetBot())
@@ -233,7 +253,17 @@ void ADSimDronePawn::ApplyAutopilotMovement(float DeltaTime)
 		AutopilotAccelerationInterpSpeed
 	);
 
-	AddActorWorldOffset(CurrentAutopilotVelocity * DeltaTime, true);
+	const FVector RequestedDelta = CurrentAutopilotVelocity * DeltaTime;
+	const FVector BeforeMove = GetActorLocation();
+	FHitResult MovementHit;
+	AddActorWorldOffset(RequestedDelta, true, &MovementHit);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDroneCollisionTrace")))
+		UE_LOG(LogTemp, Display, TEXT("[DroneMoveTrace] arena=%d frame=%llu world=%.6f mode=%d from=%s requested=%s applied=%s hit=%d penetration=%d actor=%s component=%s normal=%s"),
+			ArenaId, static_cast<unsigned long long>(GFrameCounter), GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0,
+			static_cast<int32>(AutopilotState), *BeforeMove.ToString(), *RequestedDelta.ToString(),
+			*(GetActorLocation() - BeforeMove).ToString(), MovementHit.bBlockingHit ? 1 : 0,
+			MovementHit.bStartPenetrating ? 1 : 0, *GetNameSafe(MovementHit.GetActor()),
+			*GetNameSafe(MovementHit.GetComponent()), *MovementHit.ImpactNormal.ToString());
 
 	const FRotator TargetRotation = CurrentAutopilotVelocity.Rotation();
 	const FRotator NewRotation = FMath::RInterpTo(
@@ -260,6 +290,12 @@ void ADSimDronePawn::ApplyAutopilotMovement(float DeltaTime)
 		ADSimCharacter* DSimCharacter = Cast<ADSimCharacter>(TargetBotActor);
 		if (IsValid(DSimCharacter))
 		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
+			{
+				if (HasPhysicalLineOfSightToBot()) DroneExplode();
+				else UE_LOG(LogTemp, Display, TEXT("[AttackBlocked] drone=%s reason=visibility_autopilot"), *GetNameSafe(this));
+				return;
+			}
 			DSimCharacter->GetOverlappedDamage(100.0f);
 			DroneExplode();
 		}
@@ -280,6 +316,8 @@ void ADSimDronePawn::OnDroneOverlapped(
 			ArenaId, *GetNameSafe(this), *GetActorLocation().ToString(), *GetNameSafe(OtherActor),
 			*GetNameSafe(OtherComp), *GetNameSafe(OverlappedComponent));
 	if (!IsValid(OtherActor) || OtherActor == this) return;
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) && OtherActor != TargetBotActor)
+		return; // An intentional overlap is not a physical crash.
 	DroneExplode();
 }
 
@@ -289,6 +327,7 @@ void ADSimDronePawn::DroneExplode()
 	{
 		return;
 	}
+	const bool bPhysicalCollision = FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision"));
 
 	TArray<AActor*> OverlappingActors;
 	
@@ -299,20 +338,42 @@ void ADSimDronePawn::DroneExplode()
 	{
 		return;
 	}
+	if (bPhysicalCollision)
+	{
+		if (bPhysicalExplosionProcessed) return;
+	}
 
-	if (OverlappingActors.Num() == 0 || OverlappingActors[0] == this)
+	if (!bPhysicalCollision && (OverlappingActors.Num() == 0 || OverlappingActors[0] == this))
 	{
 		SimulationManager->NotifyDroneCrashed(this);
 	}
+	bool bTargetDamaged = false;
 
 	for (AActor* Actor : OverlappingActors)
 	{
 		if (IsValid(Actor) && Actor->Implements<UDroneTargetInterface>())
 		{
+		if (bPhysicalCollision && (Actor != TargetBotActor || !HasPhysicalLineOfSightToBot()))
+		{
+			UE_LOG(LogTemp, Display, TEXT("[AttackBlocked] drone=%s target=%s reason=visibility"),
+				*GetNameSafe(this), *GetNameSafe(Actor));
+			continue;
+		}
+			bTargetDamaged = true;
+			if (bPhysicalCollision) bPhysicalExplosionProcessed = true;
 			Cast<IDroneTargetInterface>(Actor)->GetOverlappedDamage(100.0f);
 			SimulationManager->NotifyBotKilled(Actor);
 		}
 	}
+	if (bPhysicalCollision && !bTargetDamaged && bPhysicalBlockingContact)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalCrash] arena=%d drone=%s overlaps=%d bot_damaged=0"),
+			ArenaId, *GetNameSafe(this), OverlappingActors.Num());
+		bPhysicalExplosionProcessed = true;
+		SimulationManager->NotifyDroneCrashed(this);
+	}
+	else if (bPhysicalCollision && !bTargetDamaged)
+		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalExplosion] arena=%d no_target=1 no_blocking_contact=1"), ArenaId);
 }
 
 void ADSimDronePawn::StopLogic()
@@ -360,10 +421,17 @@ void ADSimDronePawn::OnDroneHit(
 )
 {
 	UE_LOG(LogTemp, Warning, TEXT("Drone hit: %s"), *GetNameSafe(OtherActor));
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
+		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalHit] arena=%d actor=%s component=%s blocking=%d penetration=%d impact=%s normal=%s"),
+			ArenaId, *GetNameSafe(OtherActor), *GetNameSafe(OtherComp), Hit.bBlockingHit ? 1 : 0,
+			Hit.bStartPenetrating ? 1 : 0, *Hit.ImpactPoint.ToString(), *Hit.ImpactNormal.ToString());
 
-	if (IsValid(OtherActor) && OtherActor->ActorHasTag("Environment"))
+	const bool bPhysicalCollision = FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision"));
+	if ((!bPhysicalCollision || Hit.bBlockingHit) && IsValid(OtherActor) && OtherActor->ActorHasTag("Environment"))
 	{
+		bPhysicalBlockingContact = bPhysicalCollision;
 		DroneExplode();
+		bPhysicalBlockingContact = false;
 	}
 }
 
@@ -516,7 +584,17 @@ void ADSimDronePawn::MoveAutopilotTowardsSafeTarget(float DeltaTime)
 		AutopilotAccelerationInterpSpeed
 	);
 
-	AddActorWorldOffset(CurrentAutopilotVelocity * DeltaTime, true);
+	const FVector RequestedDelta = CurrentAutopilotVelocity * DeltaTime;
+	const FVector BeforeMove = GetActorLocation();
+	FHitResult MovementHit;
+	AddActorWorldOffset(RequestedDelta, true, &MovementHit);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDroneCollisionTrace")))
+		UE_LOG(LogTemp, Display, TEXT("[DroneMoveTrace] arena=%d frame=%llu world=%.6f mode=%d from=%s requested=%s applied=%s hit=%d penetration=%d actor=%s component=%s normal=%s"),
+			ArenaId, static_cast<unsigned long long>(GFrameCounter), GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0,
+			static_cast<int32>(AutopilotState), *BeforeMove.ToString(), *RequestedDelta.ToString(),
+			*(GetActorLocation() - BeforeMove).ToString(), MovementHit.bBlockingHit ? 1 : 0,
+			MovementHit.bStartPenetrating ? 1 : 0, *GetNameSafe(MovementHit.GetActor()),
+			*GetNameSafe(MovementHit.GetComponent()), *MovementHit.ImpactNormal.ToString());
 
 	const FRotator TargetRotation = CurrentAutopilotVelocity.Rotation();
 
@@ -603,6 +681,9 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 
 	AttackDiveTarget = NewAttackTarget;
 	bAttackDiveActive = true;
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
+		UE_LOG(LogTemp, Display, TEXT("[AttackAttempt] drone=%s target=%s impact=%s"),
+			*GetNameSafe(this), *GetNameSafe(TargetBotActor), *AttackDiveTarget.ToString());
 	LastAttackTime = CurrentTime;
 
 	SetDesiredFlightTarget(AttackDiveTarget);
@@ -631,6 +712,26 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 
 	if (DistanceToImpact <= AttackImpactRadius || DistanceToBot <= AttackImpactRadius)
 	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
+		{
+			bAttackDiveActive = false;
+			if (DistanceToBot > AttackImpactRadius)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[AttackMiss] drone=%s distance_to_bot=%.2f cached_impact=%s"),
+					*GetNameSafe(this), DistanceToBot, *AttackDiveTarget.ToString());
+				return EDroneAttackDiveResult::Failed;
+			}
+			if (!HasPhysicalLineOfSightToBot())
+			{
+				UE_LOG(LogTemp, Display, TEXT("[AttackBlocked] drone=%s distance_to_bot=%.2f reason=visibility"),
+					*GetNameSafe(this), DistanceToBot);
+				return EDroneAttackDiveResult::Blocked;
+			}
+			DroneExplode();
+			if (bPhysicalExplosionProcessed)
+				UE_LOG(LogTemp, Display, TEXT("[AttackHit] drone=%s distance_to_bot=%.2f"), *GetNameSafe(this), DistanceToBot);
+			return bPhysicalExplosionProcessed ? EDroneAttackDiveResult::Impact : EDroneAttackDiveResult::Failed;
+		}
 		ADSimCharacter* DSimCharacter = Cast<ADSimCharacter>(TargetBotActor);
 		if (IsValid(DSimCharacter))
 		{
@@ -695,6 +796,17 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 
 		if (IsValid(HitActor) && HitActor == TargetBotActor)
 		{
+			if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
+			{
+				bAttackDiveActive = false;
+				if (!HasPhysicalLineOfSightToBot())
+				{
+					UE_LOG(LogTemp, Display, TEXT("[AttackBlocked] drone=%s reason=visibility_after_sweep"), *GetNameSafe(this));
+					return EDroneAttackDiveResult::Blocked;
+				}
+				DroneExplode();
+				return bPhysicalExplosionProcessed ? EDroneAttackDiveResult::Impact : EDroneAttackDiveResult::Failed;
+			}
 			ADSimCharacter* DSimCharacter = Cast<ADSimCharacter>(TargetBotActor);
 			if (IsValid(DSimCharacter))
 			{
@@ -708,6 +820,16 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 		}
 
 		const float HitToImpactDistance = FVector::Dist(SweepHit.ImpactPoint, AttackDiveTarget);
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
+		{
+			bAttackDiveActive = false;
+			bPhysicalBlockingContact = IsValid(HitActor) && HitActor->ActorHasTag("Environment");
+			DroneExplode();
+			bPhysicalBlockingContact = false;
+			UE_LOG(LogTemp, Display, TEXT("[AttackBlocked] drone=%s actor=%s hit_to_impact=%.2f"),
+				*GetNameSafe(this), *GetNameSafe(HitActor), HitToImpactDistance);
+			return EDroneAttackDiveResult::Blocked;
+		}
 
 		if (HitToImpactDistance <= AttackImpactRadius * 1.5f)
 		{
@@ -751,6 +873,8 @@ void ADSimDronePawn::AbortAttackDive()
 
 void ADSimDronePawn::ResetAutopilotRuntime()
 {
+	bPhysicalExplosionProcessed = false;
+	bPhysicalBlockingContact = false;
 	GetWorldTimerManager().ClearTimer(AutopilotStartDelayTimer);
 	if (IsValid(DroneFlightNavigationComponent)) DroneFlightNavigationComponent->ResetNavigationRuntime();
 
