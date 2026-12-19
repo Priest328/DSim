@@ -43,6 +43,7 @@ def main() -> None:
     parser.add_argument("--autonomous-hornbeam-probe", action="store_true", help="Opt-in real-trunk spawn for a StateTree-controlled drone")
     parser.add_argument("--drone-local-avoidance-probe", action="store_true", help="Opt-in nearby swept detour candidates for the real-trunk probe")
     parser.add_argument("--autonomous-cover-attack-probe", action="store_true", help="Opt-in close, slow-bot cover/reacquisition scenario with real StateTree")
+    parser.add_argument("--autonomous-exposed-route-probe", action="store_true", help="Opt-in exposed bot route diagnostic across the real Hornbeam")
     parser.add_argument("--drone-crash-probe", action="store_true", help="Run the opt-in physical tagged-wall contact automation in the game world")
     parser.add_argument("--drone-map-probe", choices=("Cover", "Trunk", "Floor"), help="Run actual map-actor collision probe")
     parser.add_argument("--drone-attack-probe", choices=("Stale", "Blocked", "CoverBlocked", "TrunkBlocked", "CoverExit", "Exposed"), help="Run opt-in attack dive integrity probe")
@@ -67,7 +68,7 @@ def main() -> None:
     parser.add_argument("--benchmark-arenas", type=int, choices=range(1, 17))
     parser.add_argument("--total-episodes", type=int)
     parser.add_argument('--fixed-actions', type=int, help='Exact total executed-action budget across physical arenas')
-    parser.add_argument("--scripted-policy", choices=('TowardGoal', 'Cycle'))
+    parser.add_argument("--scripted-policy", choices=('TowardGoal', 'Cycle', 'CoverThenGoal'))
     parser.add_argument("--diagnostic-time-scale", action='store_true', help='Explicitly permit unvalidated accelerated physics')
     parser.add_argument('--goal-only',action='store_true')
     parser.add_argument('--insights-trace', action='store_true', help='Capture UE CPU/frame/bookmark trace for a short diagnostic run')
@@ -113,8 +114,10 @@ def main() -> None:
     if args.drone_local_avoidance_probe and not args.autonomous_hornbeam_probe:
         parser.error('Local avoidance probe requires the autonomous Hornbeam probe')
     if args.autonomous_cover_attack_probe and (not args.autonomous_hornbeam_probe or not args.drone_local_avoidance_probe or
-                                               args.scripted_policy != 'TowardGoal'):
-        parser.error('Autonomous cover attack probe requires the Hornbeam/local-avoidance TowardGoal diagnostic')
+                                               args.scripted_policy not in ('TowardGoal', 'CoverThenGoal')):
+        parser.error('Autonomous cover attack probe requires the Hornbeam/local-avoidance diagnostic')
+    if args.autonomous_exposed_route_probe and (not args.autonomous_cover_attack_probe or not args.trace_navigation):
+        parser.error('Exposed route probe requires autonomous cover attack and navigation tracing')
     if args.drone_map_probe and (not args.drone_physical_collision or args.drone_crash_probe or
                                  args.benchmark_arenas != 1 or args.episodes != 1 or args.fixed_actions is None):
         parser.error('Map collision probe requires one physical arena and a fixed-action diagnostic budget')
@@ -288,6 +291,10 @@ def main() -> None:
         command.append('-DSimDroneLocalAvoidanceProbe')
     if args.autonomous_cover_attack_probe:
         command.append('-DSimAutonomousCoverAttackProbe')
+    if args.autonomous_exposed_route_probe:
+        command.append('-DSimAutonomousExposedRouteProbe')
+        if args.scripted_policy == 'CoverThenGoal':
+            command.append('-DSimTacticalCoverPointV2')
     if not args.save_training:
         command.append("-DSimSkipTrainingSave")
     if args.double_q:

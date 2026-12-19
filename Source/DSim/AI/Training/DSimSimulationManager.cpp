@@ -1,5 +1,5 @@
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "DSim/AI/Training/DSimSimulationManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BTNode.h"
@@ -752,9 +752,10 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] expected real Hornbeam trunk box not found"));
 		const FVector Center = Tree->MeshComp->GetComponentTransform().TransformPosition(Body->AggGeom.BoxElems[0].Center);
 		const bool bCoverAttackProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousCoverAttackProbe"));
+		const bool bExposedRouteProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousExposedRouteProbe"));
 		const float Separation = bCoverAttackProbe ? 250.f : 800.f;
-		const FVector DroneStart(Center.X - Separation, Center.Y, Center.Z - 100.f);
-		const FVector BotStart(Center.X + Separation, Center.Y,
+		const FVector DroneStart(Center.X - (bExposedRouteProbe ? 700.f : Separation), Center.Y, Center.Z - 100.f);
+		const FVector BotStart(Center.X + (bExposedRouteProbe ? -400.f : Separation), Center.Y,
 			Runtime.BotSnapshot.InitialTransform.GetLocation().Z);
 		const UBoxComponent* RootBox = Cast<UBoxComponent>(Config.Drone->GetRootComponent());
 		const UCapsuleComponent* BotCapsule = Config.Bot->GetCapsuleComponent();
@@ -795,8 +796,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 				if (IsValid(Controller->RLComp)) Controller->RLComp->SetGoalPosition(ProbeGoal);
 			}
 		}
-		UE_LOG(LogTemp, Display, TEXT("[AutonomousHornbeamProbe] episode=%d cover_attack=%d tree=%s trunk=%s drone_start=%s bot_start=%s goal=%s"),
-			Runtime.CurrentEpisodeId, bCoverAttackProbe ? 1 : 0, *GetNameSafe(Tree), *Center.ToString(), *DroneStart.ToString(), *BotStart.ToString(),
+		UE_LOG(LogTemp, Display, TEXT("[AutonomousHornbeamProbe] episode=%d cover_attack=%d exposed_route=%d tree=%s trunk=%s drone_start=%s bot_start=%s goal=%s"),
+			Runtime.CurrentEpisodeId, bCoverAttackProbe ? 1 : 0, bExposedRouteProbe ? 1 : 0, *GetNameSafe(Tree), *Center.ToString(), *DroneStart.ToString(), *BotStart.ToString(),
 			Runtime.GoalSnapshot.Actor ? *Runtime.GoalSnapshot.Actor->GetActorLocation().ToString() : TEXT("none"));
 	}
 	if (bUseScenarioSeed && ScenarioJitter > 0.0f && IsValid(Config.Drone) &&

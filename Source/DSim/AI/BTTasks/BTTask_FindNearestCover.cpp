@@ -12,6 +12,8 @@
 #include "DSim/Character/DSimCharacter.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
 
 EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
@@ -25,6 +27,41 @@ EBTNodeResult::Type UBTTask_FindNearestCover::ExecuteTask(UBehaviorTreeComponent
 	{
 		const ADSimCoverActor* Target = AuditAgent->GetCoverTarget();
 		if (!IsValid(Target)) return EBTNodeResult::Failed;
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalCoverPointV2")))
+		{
+			const AActor* Drone = Cast<AActor>(OwnerComp.GetBlackboardComponent()->GetValueAsObject(AIBlackboardKeys::DroneActor));
+			const FVector Away = IsValid(Drone)
+				? (Target->GetActorLocation() - Drone->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+			const FVector Candidate = Target->GetActorLocation() + Away * 300.f;
+			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(Bot->GetWorld());
+			FNavLocation Projected;
+			UNavigationPath* Path = Nav && !Away.IsNearlyZero() && Nav->ProjectPointToNavigation(Candidate, Projected, FVector(100, 100, 300))
+				? UNavigationSystemV1::FindPathToLocationSynchronously(Bot->GetWorld(), Bot->GetActorLocation(), Projected.Location) : nullptr;
+			if (!Path || !Path->IsValid() || Path->IsPartial() || FVector::Dist2D(Candidate, Projected.Location) > 75.f)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[TacticalCoverPoint] rejected cover=%s candidate=%s projected=%s path_valid=%d partial=%d"),
+					*GetNameSafe(Target), *Candidate.ToString(), *Projected.Location.ToString(), Path && Path->IsValid() ? 1 : 0,
+					Path && Path->IsPartial() ? 1 : 0);
+				return EBTNodeResult::Failed;
+			}
+			FHitResult Hit;
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(DSimTacticalCoverPoint), false);
+			Query.bTraceComplex = false;
+			Query.AddIgnoredActor(Drone);
+			const FVector Eye = IsValid(Drone) ? Drone->GetActorLocation() : FVector::ZeroVector;
+			const FVector ProtectedPoint(Projected.Location.X, Projected.Location.Y, Bot->GetActorLocation().Z);
+			Bot->GetWorld()->LineTraceSingleByChannel(Hit, Eye, ProtectedPoint, ECC_Visibility, Query);
+			if (Hit.GetActor() != Target)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[TacticalCoverPoint] rejected visibility cover=%s hit=%s component=%s"),
+					*GetNameSafe(Target), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()));
+				return EBTNodeResult::Failed;
+			}
+			OwnerComp.GetBlackboardComponent()->SetValueAsVector(AIBlackboardKeys::NearestCover, ProtectedPoint);
+			UE_LOG(LogTemp, Display, TEXT("[TacticalCoverPoint] accepted cover=%s point=%s path_points=%d hit=%s"),
+				*GetNameSafe(Target), *ProtectedPoint.ToString(), Path->PathPoints.Num(), *GetNameSafe(Hit.GetComponent()));
+			return EBTNodeResult::Succeeded;
+		}
 		OwnerComp.GetBlackboardComponent()->SetValueAsVector(AIBlackboardKeys::NearestCover,
 			FVector(Target->GetActorLocation().X, Target->GetActorLocation().Y, 70.0f));
 		return EBTNodeResult::Succeeded;

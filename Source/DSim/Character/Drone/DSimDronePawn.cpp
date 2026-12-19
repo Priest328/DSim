@@ -80,10 +80,13 @@ void ADSimDronePawn::BeginPlay()
 		// Opt-in: the Blueprint root overlaps WorldStatic, so its swept actor movement cannot block a wall.
 		BoxComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		BoxComponent->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
-		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalCollision] drone=%s root_extent=%s world_static=%d mesh_extent=%s"),
-			*GetNameSafe(this), *BoxComponent->GetScaledBoxExtent().ToString(),
+		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalCollision] drone=%s actor_scale=%s root_scale=%s root_unscaled_extent=%s root_extent=%s world_static=%d mesh_scale=%s mesh_extent=%s explosion_radius=%.3f attack_range=%.3f"),
+			*GetNameSafe(this),
+			*GetActorScale3D().ToString(), *BoxComponent->GetComponentScale().ToString(),
+			*BoxComponent->GetUnscaledBoxExtent().ToString(), *BoxComponent->GetScaledBoxExtent().ToString(),
 			static_cast<int32>(BoxComponent->GetCollisionResponseToChannel(ECC_WorldStatic)),
-			*MeshComponent->Bounds.BoxExtent.ToString());
+			*MeshComponent->GetComponentScale().ToString(), *MeshComponent->Bounds.BoxExtent.ToString(),
+			ExplodeSphereComponent->GetScaledSphereRadius(), AttackRange);
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDroneNavAudit")))
 		UE_LOG(LogTemp, Display, TEXT("[DroneSpawnCollision] drone=%s box_extent=%s collision_object_type=%d location=%s"),

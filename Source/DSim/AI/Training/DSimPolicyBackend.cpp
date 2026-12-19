@@ -8,7 +8,7 @@ void UDSimCppPolicyBackend::Initialize(UDSimBotTrainingAlgorithmComponent* InAlg
 {
 	Algorithm = InAlgorithm;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedPolicy);
-	if (!ScriptedPolicy.IsEmpty() && ScriptedPolicy!=TEXT("TowardGoal") && ScriptedPolicy!=TEXT("Cycle"))
+	if (!ScriptedPolicy.IsEmpty() && ScriptedPolicy!=TEXT("TowardGoal") && ScriptedPolicy!=TEXT("Cycle") && ScriptedPolicy!=TEXT("CoverThenGoal"))
 		UE_LOG(LogTemp,Fatal,TEXT("Unsupported scripted policy: %s"),*ScriptedPolicy);
 }
 
@@ -23,6 +23,7 @@ bool UDSimCppPolicyBackend::SelectAction(const FDSimObservation&, const FDSimAct
 	OutAction.Kind = EDSimActionKind::Discrete;
 	if (ScriptedPolicy==TEXT("TowardGoal")) OutAction.DiscreteAction=EBotAction::TowardGoal;
 	else if (ScriptedPolicy==TEXT("Cycle")) OutAction.DiscreteAction=static_cast<EBotAction>(1+(ScriptedStep++ % 3));
+	else if (ScriptedPolicy==TEXT("CoverThenGoal")) OutAction.DiscreteAction=ScriptedStep++ < 12 ? EBotAction::TowardCover : EBotAction::TowardGoal;
 	else OutAction.DiscreteAction = Algorithm->RequestTrainingAction();
 	OutAction.ContinuousValues.Reset();
 	return true;

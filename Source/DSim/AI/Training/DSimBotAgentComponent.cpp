@@ -1,5 +1,5 @@
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimPolicyBackend.h"
 #include "DSim/AI/DSimCharacterAIController.h"

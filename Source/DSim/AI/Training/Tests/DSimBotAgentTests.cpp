@@ -150,6 +150,17 @@ bool FDSimScriptedPolicyTest::RunTest(const FString&)
 	TestEqual(TEXT("Other backend's counter untouched"),int32(Action.DiscreteAction),1);
 	A->BeginEpisode(FDSimStepId()); A->SelectAction(Obs,Spec,Action);
 	TestEqual(TEXT("Episode reset restarts script"),int32(Action.DiscreteAction),1);
+	FCommandLine::Set(*(Original+TEXT(" -DSimScriptedPolicy=CoverThenGoal")));
+	auto* Tactical=NewObject<UDSimCppPolicyBackend>();
+	Tactical->Initialize(Algorithm);
+	FCommandLine::Set(*Original);
+	for (int32 I=0;I<13;++I)
+	{
+		TestTrue(TEXT("Tactical scripted action available"),Tactical->SelectAction(Obs,Spec,Action));
+		TestEqual(TEXT("Tactical cover-to-goal boundary"),int32(Action.DiscreteAction),I<12?2:1);
+	}
+	Tactical->BeginEpisode(FDSimStepId()); Tactical->SelectAction(Obs,Spec,Action);
+	TestEqual(TEXT("Tactical script resets with episode"),int32(Action.DiscreteAction),2);
 	return true;
 }
 #endif
