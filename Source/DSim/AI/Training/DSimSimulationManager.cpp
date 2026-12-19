@@ -492,6 +492,11 @@ void ADSimSimulationManager::StartExperiment()
 	bFixedClockPaced = FParse::Value(FCommandLine::Get(), TEXT("DSimFixedPacedFPS="), PacedFPS);
 	const bool bFixedTimeoutProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe"));
 	const bool bFixedTrainingPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot"));
+	const bool bTacticalGoalPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalGoalV2")) &&
+		FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousExposedRouteProbe")) &&
+		FParse::Param(FCommandLine::Get(), TEXT("DSimReachableLocalGoalV2")) &&
+		FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) &&
+		BenchmarkArenaCount == 1 && RequestedFixedSimulationFPS == 60 && !bSharedQLearner;
 	const bool bHybridGoalOnlyPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot"));
 	const bool bHybridGoalOnlyTwoArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot"));
 	const bool bHybridGoalOnlyFourArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot"));
@@ -514,7 +519,7 @@ void ADSimSimulationManager::StartExperiment()
 		BenchmarkArenaCount != 0 || PairConfigs.Num() < 1 || !PairConfigs[0].bEnabled ||
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Training pilot requires one existing GoalOnly pair and no action quota"));
-	if (RequestedFixedSimulationFPS > 0 && ((FixedActionBudgets.IsEmpty() && !bFixedTimeoutProbe && !bFixedTrainingPilot && !bHybridPilot) ||
+	if (RequestedFixedSimulationFPS > 0 && ((FixedActionBudgets.IsEmpty() && !bFixedTimeoutProbe && !bFixedTrainingPilot && !bHybridPilot && !bTacticalGoalPilot) ||
 		(bFixedClockPaced ? (!GEngine || !GEngine->bUseFixedFrameRate || PacedFPS != RequestedFixedSimulationFPS)
 			: !FApp::UseFixedTimeStep())))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Invalid fixed clock or action budget configuration"));
@@ -777,7 +782,12 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] goal snapshot missing"));
 		{
 			const FVector GoalStart = Runtime.GoalSnapshot.InitialTransform.GetLocation();
-			const FVector ProbeGoal(GoalStart.X, Center.Y, GoalStart.Z);
+			float TacticalGoalDistance = 1200.f;
+			FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalGoalDistanceCm="), TacticalGoalDistance);
+			if (!FMath::IsFinite(TacticalGoalDistance) || TacticalGoalDistance < 1200.f || TacticalGoalDistance > 5000.f)
+				UE_LOG(LogTemp, Fatal, TEXT("[TacticalGoalV2] invalid goal distance %.3f"), TacticalGoalDistance);
+			const FVector ProbeGoal(bExposedRouteProbe && FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalGoalV2"))
+				? Center.X + TacticalGoalDistance : GoalStart.X, Center.Y, GoalStart.Z);
 			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 			FNavLocation BotNav, GoalNav;
 			const bool bProjected = Nav && Nav->ProjectPointToNavigation(BotStart, BotNav, FVector(300, 300, 500)) &&

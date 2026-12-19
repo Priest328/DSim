@@ -44,6 +44,8 @@ def main() -> None:
     parser.add_argument("--drone-local-avoidance-probe", action="store_true", help="Opt-in nearby swept detour candidates for the real-trunk probe")
     parser.add_argument("--autonomous-cover-attack-probe", action="store_true", help="Opt-in close, slow-bot cover/reacquisition scenario with real StateTree")
     parser.add_argument("--autonomous-exposed-route-probe", action="store_true", help="Opt-in exposed bot route diagnostic across the real Hornbeam")
+    parser.add_argument("--tactical-goal-v2", action="store_true", help="Opt-in reachable near-side tactical goal with path-following local targets")
+    parser.add_argument("--tactical-goal-distance-cm", type=float, default=1200.0)
     parser.add_argument("--drone-crash-probe", action="store_true", help="Run the opt-in physical tagged-wall contact automation in the game world")
     parser.add_argument("--drone-map-probe", choices=("Cover", "Trunk", "Floor"), help="Run actual map-actor collision probe")
     parser.add_argument("--drone-attack-probe", choices=("Stale", "Blocked", "CoverBlocked", "TrunkBlocked", "CoverExit", "Exposed"), help="Run opt-in attack dive integrity probe")
@@ -68,7 +70,7 @@ def main() -> None:
     parser.add_argument("--benchmark-arenas", type=int, choices=range(1, 17))
     parser.add_argument("--total-episodes", type=int)
     parser.add_argument('--fixed-actions', type=int, help='Exact total executed-action budget across physical arenas')
-    parser.add_argument("--scripted-policy", choices=('TowardGoal', 'Cycle', 'CoverThenGoal'))
+    parser.add_argument("--scripted-policy", choices=('TowardGoal', 'TowardCover', 'Cycle', 'CoverThenGoal', 'Random'))
     parser.add_argument("--diagnostic-time-scale", action='store_true', help='Explicitly permit unvalidated accelerated physics')
     parser.add_argument('--goal-only',action='store_true')
     parser.add_argument('--insights-trace', action='store_true', help='Capture UE CPU/frame/bookmark trace for a short diagnostic run')
@@ -109,15 +111,20 @@ def main() -> None:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
     if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or args.benchmark_arenas != 1 or
                                            args.difficulty != 'Medium' or args.drone_crash_probe or args.drone_map_probe or
-                                           args.drone_attack_probe or args.fixed_actions is None):
-        parser.error('Autonomous Hornbeam probe requires one physical Medium arena and a fixed-action diagnostic budget')
+                                           args.drone_attack_probe or (args.fixed_actions is None and not args.tactical_goal_v2)):
+        parser.error('Autonomous Hornbeam probe requires one physical Medium arena and a bounded diagnostic')
     if args.drone_local_avoidance_probe and not args.autonomous_hornbeam_probe:
         parser.error('Local avoidance probe requires the autonomous Hornbeam probe')
     if args.autonomous_cover_attack_probe and (not args.autonomous_hornbeam_probe or not args.drone_local_avoidance_probe or
-                                               args.scripted_policy not in ('TowardGoal', 'CoverThenGoal')):
+                                               (not args.shared_q and args.scripted_policy not in
+                                                ('TowardGoal', 'TowardCover', 'CoverThenGoal', 'Random'))):
         parser.error('Autonomous cover attack probe requires the Hornbeam/local-avoidance diagnostic')
     if args.autonomous_exposed_route_probe and (not args.autonomous_cover_attack_probe or not args.trace_navigation):
         parser.error('Exposed route probe requires autonomous cover attack and navigation tracing')
+    if args.tactical_goal_v2 and not args.autonomous_exposed_route_probe:
+        parser.error('Tactical goal v2 requires the exposed Hornbeam route')
+    if args.tactical_goal_v2 and not (math.isfinite(args.tactical_goal_distance_cm) and 1200 <= args.tactical_goal_distance_cm <= 5000):
+        parser.error('Tactical goal distance must be 1200..5000 cm')
     if args.drone_map_probe and (not args.drone_physical_collision or args.drone_crash_probe or
                                  args.benchmark_arenas != 1 or args.episodes != 1 or args.fixed_actions is None):
         parser.error('Map collision probe requires one physical arena and a fixed-action diagnostic budget')
@@ -159,7 +166,7 @@ def main() -> None:
         parser.error('max-fps must be 0..240')
     if args.fixed_simulation_fps is not None and not 1 <= args.fixed_simulation_fps <= 240:
         parser.error('fixed-simulation-fps must be 1..240')
-    if args.fixed_simulation_fps is not None and (args.time_scale != 1 or args.max_fps not in (None, 0) or (args.fixed_actions is None and not (args.fixed_timeout_probe or args.fixed_training_pilot or hybrid_pilot))):
+    if args.fixed_simulation_fps is not None and (args.time_scale != 1 or args.max_fps not in (None, 0) or (args.fixed_actions is None and not (args.fixed_timeout_probe or args.fixed_training_pilot or hybrid_pilot or args.tactical_goal_v2))):
         parser.error('Fixed simulation requires slomo 1, no frame cap, and an action budget or explicit probe')
     if args.fixed_timeout_probe and (args.fixed_simulation_fps is None or args.fixed_actions is not None or not args.goal_only or args.benchmark_arenas != 1 or args.episodes < 1):
         parser.error('Timeout probe requires one GoalOnly fixed-clock arena, episode limit, and no action quota')
@@ -293,8 +300,11 @@ def main() -> None:
         command.append('-DSimAutonomousCoverAttackProbe')
     if args.autonomous_exposed_route_probe:
         command.append('-DSimAutonomousExposedRouteProbe')
-        if args.scripted_policy == 'CoverThenGoal':
+        if args.shared_q or args.scripted_policy in ('TowardCover', 'Cycle', 'CoverThenGoal', 'Random'):
             command.append('-DSimTacticalCoverPointV2')
+    if args.tactical_goal_v2:
+        command.extend(('-DSimTacticalGoalV2', '-DSimReachableLocalGoalV2',
+                        f'-DSimTacticalGoalDistanceCm={args.tactical_goal_distance_cm}'))
     if not args.save_training:
         command.append("-DSimSkipTrainingSave")
     if args.double_q:
@@ -398,6 +408,8 @@ def main() -> None:
         "autonomous_hornbeam_probe": args.autonomous_hornbeam_probe,
         "drone_local_avoidance_probe": args.drone_local_avoidance_probe,
         "autonomous_cover_attack_probe": args.autonomous_cover_attack_probe,
+        "tactical_goal_v2": args.tactical_goal_v2,
+        "tactical_goal_distance_cm": args.tactical_goal_distance_cm if args.tactical_goal_v2 else None,
         "drone_crash_probe": args.drone_crash_probe,
         "drone_map_probe": args.drone_map_probe,
         "drone_attack_probe": args.drone_attack_probe,

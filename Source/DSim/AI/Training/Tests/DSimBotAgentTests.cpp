@@ -161,6 +161,20 @@ bool FDSimScriptedPolicyTest::RunTest(const FString&)
 	}
 	Tactical->BeginEpisode(FDSimStepId()); Tactical->SelectAction(Obs,Spec,Action);
 	TestEqual(TEXT("Tactical script resets with episode"),int32(Action.DiscreteAction),2);
+	FCommandLine::Set(*(Original+TEXT(" -DSimScriptedPolicy=Random -DSimScenarioSeed=6100")));
+	auto* RandomA=NewObject<UDSimCppPolicyBackend>();
+	auto* RandomB=NewObject<UDSimCppPolicyBackend>();
+	RandomA->Initialize(Algorithm); RandomB->Initialize(Algorithm);
+	FDSimStepId SeedId; SeedId.Agent.ArenaId=1; SeedId.EpisodeId=3;
+	RandomA->BeginEpisode(SeedId); RandomB->BeginEpisode(SeedId);
+	FCommandLine::Set(*Original);
+	FDSimAction OtherAction;
+	for (int32 I=0;I<32;++I)
+	{
+		RandomA->SelectAction(Obs,Spec,Action);
+		RandomB->SelectAction(Obs,Spec,OtherAction);
+		TestEqual(TEXT("Independent random streams reproduce same seed"),int32(Action.DiscreteAction),int32(OtherAction.DiscreteAction));
+	}
 	return true;
 }
 #endif

@@ -43,7 +43,7 @@ class DSIM_API UDSimCppPolicyBackend : public UDSimPolicyBackend
 	GENERATED_BODY()
 public:
 	void Initialize(UDSimBotTrainingAlgorithmComponent* InAlgorithm);
-	virtual void BeginEpisode(const FDSimStepId& Id) override { UDSimPolicyBackend::BeginEpisode(Id); ScriptedStep=0; }
+	virtual void BeginEpisode(const FDSimStepId& Id) override;
 	virtual void SetGoalPosition(const FVector& Goal) override;
 	virtual bool SelectAction(const FDSimObservation& Observation, const FDSimActionSpec& Spec, FDSimAction& OutAction) override;
 	virtual void RecordAction(const FDSimAction& Action) override;
@@ -55,6 +55,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDSimBotTrainingAlgorithmComponent> Algorithm;
 	FString ScriptedPolicy;
 	int32 ScriptedStep=0;
+	FRandomStream ScriptedRandomStream;
 };
 
 /** Opt-in collector: all Q updates are owned by the manager's central learner. */

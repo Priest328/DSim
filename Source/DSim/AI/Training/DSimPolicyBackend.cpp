@@ -8,8 +8,18 @@ void UDSimCppPolicyBackend::Initialize(UDSimBotTrainingAlgorithmComponent* InAlg
 {
 	Algorithm = InAlgorithm;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedPolicy);
-	if (!ScriptedPolicy.IsEmpty() && ScriptedPolicy!=TEXT("TowardGoal") && ScriptedPolicy!=TEXT("Cycle") && ScriptedPolicy!=TEXT("CoverThenGoal"))
+	if (!ScriptedPolicy.IsEmpty() && ScriptedPolicy!=TEXT("TowardGoal") && ScriptedPolicy!=TEXT("TowardCover") &&
+		ScriptedPolicy!=TEXT("Cycle") && ScriptedPolicy!=TEXT("CoverThenGoal") && ScriptedPolicy!=TEXT("Random"))
 		UE_LOG(LogTemp,Fatal,TEXT("Unsupported scripted policy: %s"),*ScriptedPolicy);
+}
+
+void UDSimCppPolicyBackend::BeginEpisode(const FDSimStepId& Id)
+{
+	UDSimPolicyBackend::BeginEpisode(Id);
+	ScriptedStep=0;
+	int32 BaseSeed=0;
+	FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioSeed="), BaseSeed);
+	ScriptedRandomStream.Initialize(BaseSeed + Id.EpisodeId * 7919 + Id.Agent.ArenaId * 104729);
 }
 
 void UDSimCppPolicyBackend::SetGoalPosition(const FVector& Goal)
@@ -22,8 +32,10 @@ bool UDSimCppPolicyBackend::SelectAction(const FDSimObservation&, const FDSimAct
 	if (!IsValid(Algorithm)) return false;
 	OutAction.Kind = EDSimActionKind::Discrete;
 	if (ScriptedPolicy==TEXT("TowardGoal")) OutAction.DiscreteAction=EBotAction::TowardGoal;
+	else if (ScriptedPolicy==TEXT("TowardCover")) OutAction.DiscreteAction=EBotAction::TowardCover;
 	else if (ScriptedPolicy==TEXT("Cycle")) OutAction.DiscreteAction=static_cast<EBotAction>(1+(ScriptedStep++ % 3));
 	else if (ScriptedPolicy==TEXT("CoverThenGoal")) OutAction.DiscreteAction=ScriptedStep++ < 12 ? EBotAction::TowardCover : EBotAction::TowardGoal;
+	else if (ScriptedPolicy==TEXT("Random")) OutAction.DiscreteAction=static_cast<EBotAction>(ScriptedRandomStream.RandRange(1,3));
 	else OutAction.DiscreteAction = Algorithm->RequestTrainingAction();
 	OutAction.ContinuousValues.Reset();
 	return true;
