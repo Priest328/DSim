@@ -921,6 +921,7 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 
 	Runtime.CompletedEpisodes++;
 	Runtime.CompletedSimulationSeconds += GetWorld() ? FMath::Max(0.0, static_cast<double>(GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds)) : 0.0;
+	bool bEpisodeBarrierPublished = false;
 	if (bSharedQLearner && !bSharedQEvaluationOnly)
 	{
 		if (!SharedQ.SetSimulationSeconds(PairIndex, Runtime.CompletedSimulationSeconds))
@@ -934,7 +935,11 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 		if (Runtime.CompletedEpisodes >= Config.EpisodesCount &&
 			!SharedQ.FinishCollector(PairIndex, FPlatformTime::Seconds()))
 			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Failed to close collector pair=%d"), PairIndex);
-		if (SharedQ.CanSynchronize()) SynchronizeSharedPolicy();
+		if (SharedQ.CanSynchronize())
+		{
+			SynchronizeSharedPolicy();
+			bEpisodeBarrierPublished = true;
+		}
 	}
 	if (!FixedActionBudgets.IsEmpty() && Runtime.TotalExecutedActions == FixedActionBudgets[PairIndex])
 		Config.EpisodesCount = Runtime.CompletedEpisodes;
@@ -952,10 +957,11 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 		return;
 	}
 
-	// An episode-based training barrier must publish the next policy before
-	// creating the next episode. Frozen evaluation has no barriers and keeps
-	// the normal episode scheduler.
-	if (!Config.bGymControlled && !(bSharedQLearner && bSharedQEpisodeBarrier && !bSharedQEvaluationOnly))
+	// Collect additional episodes on the current snapshot until this collector
+	// reaches its quota. A published barrier has already scheduled the next episode.
+	if (!Config.bGymControlled && !bEpisodeBarrierPublished &&
+		(!bSharedQLearner || !bSharedQEpisodeBarrier || bSharedQEvaluationOnly ||
+		 !IsSynchronizedPolicyBlocked(PairIndex)))
 		ScheduleNextEpisodeForPair(PairIndex);
 }
 
