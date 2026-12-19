@@ -1,5 +1,9 @@
 # Accelerated fixed-step RL readiness (Phase 6A.3)
 
+## Phase 7A.1 collision gate
+
+The BP drone root overlaps WorldStatic in legacy mode, so a swept actor move can pass through a solid wall. An opt-in blocking response and physical-hit diagnostic path have been added; a real wall hit and `DroneCrashed` with exact shared-Q accounting were observed in final-source Run_8218. Fixed-step paced/uncapped wall probes in Runs 8216/8217 matched at frame 305, but their logs include inactive-drone StateTree errors and preceded the last blocking-hit guard. Real cover/floor and attack cases remain open. **Accelerated Medium RL remains NOT READY.** See [collision validation](drone_collision_validation.md).
+
 ## Decision
 
 **Conditionally ready for controlled, single-arena GoalOnly tabular experiments at 60 Hz.** The opt-in fixed-step modes are not validated for general Medium training, PPO, multi-arena learning, or bitwise Chaos equivalence. Ordinary RL timing is unchanged.

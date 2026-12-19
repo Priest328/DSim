@@ -1,0 +1,3 @@
+# Tactical environment validation status
+
+The Phase 7A.1 editor audit and runtime wall probe are recorded in [drone collision validation](drone_collision_validation.md). The current integrated map contains physical cover meshes and floors, but no separately identifiable wall or tree-trunk class. Cover actors block WorldStatic and Visibility according to component settings; this is configuration evidence, not a complete runtime trace matrix. The existing `DSim.Map.RuntimeCoverGeometry` test checks cover Visibility and reachable NavMesh paths. Direct drone attack tests for exposed, covered, tree-obscured, wall-obscured and partly exposed bot positions are still required. The opt-in physical collision mode must not be used as evidence that Medium RL is ready.

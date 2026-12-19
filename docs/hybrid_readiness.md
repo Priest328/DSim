@@ -1,5 +1,9 @@
 # Phase 6B.3: shared-Q and hybrid readiness
 
+## Phase 7A.1 collision gate
+
+Final-source Run_8218 exercised an actual swept drone/environment hit, one natural `DroneCrashed`, 10 committed Q updates and zero unattributed reward under the opt-in physical mode; the independent shared-Q contract passed. This closes only the narrow wall-contact attribution check. The legacy BP root overlaps WorldStatic, and complete Medium attack, cover, floor and navigation checks remain incomplete. Fixed-step wall probes 8216/8217 contained inactive-drone StateTree errors. **Medium hybrid remains NOT READY**; GoalOnly findings are unchanged. See [collision validation](drone_collision_validation.md).
+
 ## Phase 6C.2 decision (latest)
 
 Repeated fixed-step GoalOnly scripted controls at 1/2/4 arenas (five independent post-warm-up seeds each, 120 accepted actions per Run) measured higher useful throughput, with mean paired active-wall ratios 1.799 and 3.330 for two and four arenas. Arena-tick and terminal workloads differed; this is not pure computational speedup or saturation. Shared-Q paced/uncapped technical contracts passed at 1/2/4 arenas, but equal total episode budgets produced 63/45/49 transitions, preventing a learning-efficiency comparison. A `sync-episodes=2` deadlock was reproduced in Run 8130 and fixed; Run 8131 verified the final partial barrier. An exploratory nonaccelerated Medium pilot and frozen holdout produced 0 successes and no natural DroneCrashed; the current Q state omits drone features. **GoalOnly hybrid remains technically validated. Medium hybrid, accelerated PPO and a claim of improved RL learning remain NOT READY.** See [scaling analysis](hybrid_scaling_analysis.md).
