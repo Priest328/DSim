@@ -1,5 +1,7 @@
 # Drone collision validation (Phase 7A.1)
 
+**Phase 7A.5 update:** current-source paced/uncapped real-trunk Runs 8277/8278 matched one natural `DroneCrashed`, 50 transitions and reset after impact. On map actors the *scaled* root-box half extent is `(2.326,1.379,1.022)` cm, compared with visual `S_Arrow` bounds `(12.949,2,2)` cm. The isolated-actor 46.5 cm root half extent is unscaled and must not be presented as the map collision envelope. See [Medium readiness](medium_environment_readiness.md).
+
 **Latest status (Phase 7A.4):** the lower Hornbeam trunk has functioning simple collision; the former failure used an implicit complex ray. The opt-in physical StateTree startup avoids the early target-unassigned error. Short autonomous and reset results are in [autonomous validation](autonomous_drone_validation.md). Long Medium training remains gated.
 
 Controlled autonomous tree approach Runs 8260–8262 exposed a separate planner defect: far-target offsets left all five straight sweep candidates blocked. An opt-in pair of near lateral candidates produced a real detour without disabling collision. Fixed 60 Hz paced/uncapped detour traces agreed within 0.0015 cm drone-position tolerance over 631 aligned steps. The correction is probe-only; it is not yet a general Medium navigation policy.

@@ -1,5 +1,7 @@
 # Phase 7A.4 — autonomous drone and StateTree validation
 
+**Phase 7A.5 update:** unassigned-target autostart is now guarded in ordinary mode as well. A controlled autonomous behind-cover→exposed run produced natural StateTree attack selection and a miss; the complete exposed→cover→exposed sequence did not pass. Two-arena shared-Q verified GoalReached accounting only. Current decisions and new raw Runs 8270–8279: [Medium readiness](medium_environment_readiness.md).
+
 ## Source and configuration
 
 Branch `experiment/reliability-validation`, initial clean HEAD `a68bcd7c159dbff399cc30d1258a3256bce281a2`. UE 5.8 Development Editor; map `/Game/Maps/L_TestMap`, SHA-256 `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`. Historical map, Hornbeam mesh, RL equations and rewards were not changed.

@@ -1,5 +1,7 @@
 # Tactical environment validation status
 
+**Phase 7A.5 update:** autonomous StateTree Runs 8275/8276 observed real Hornbeam visibility blocked then clear and a later natural attack attempt/miss; no damage through cover. The exposed→cover→exposed control failed because the bot stopped near the tree (Runs 8272/8274) or a neighboring cover blocked the initial ray (Run 8273). See [Medium readiness](medium_environment_readiness.md).
+
 **Latest status (Phase 7A.4):** the Hornbeam lower trunk blocks simple collision and a controlled real drone sweep; see [root cause](hornbeam_collision_root_cause.md). Autonomous StateTree pursuit and reset evidence is in [autonomous validation](autonomous_drone_validation.md). Autonomous protected-bot attack/reacquisition remains unverified.
 
 Runs 8260/8261 demonstrate the real trunk's tactical effect on an autonomous drone: the default local planner stopped rather than crossing it; a separately gated near-detour candidate allowed the drone to pass around it. The bot goal was aligned only in this diagnostic runtime, with a checked NavMesh path. This is obstacle avoidance evidence for one instance, not proof that every cover protects a bot from attack.
