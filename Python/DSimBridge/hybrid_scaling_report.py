@@ -147,6 +147,53 @@ def main():
                            color="tab:blue" if row["mode"]=="paced" else "tab:orange")
     ax.set(xlabel="Arena count",ylabel="Total measured barrier phases (ms)",xticks=[1,2,4])
     ax.grid(alpha=.3);fig.tight_layout();fig.savefig(OUT/"barrier_overhead.png",dpi=150);plt.close(fig)
+    learning=[]
+    for run_id in (8143,8144,8145):
+        root=RUNS/f"Run_{run_id}"
+        s=json.loads((root/"run_summary.json").read_text())
+        cfg=json.loads((root/"manifest.json").read_text())
+        if not s["Complete"] or s["ErrorCount"] or s["GlobalQUpdates"]!=s["ExecutedActions"]:
+            raise ValueError(f"training incomplete: {run_id}")
+        episode_rows=rows(next(root.glob("Arena_*/episode_summary.csv")))
+        for row in episode_rows:
+            learning.append(dict(run_id=run_id,training_seed=cfg["scenario_seed"],
+                                 episode=int(row["EpisodeId"]),episode_seed=int(row["EpisodeSeed"]),
+                                 outcome=row["FinishReason"].split("::")[-1],reward=float(row["TotalReward"]),
+                                 simulated_duration_seconds=float(row["EpisodeDuration"]),
+                                 executed_actions=int(row["ExecutedActions"])))
+    with (OUT/"medium_learning_pilot.csv").open("w",newline="") as target:
+        writer=csv.DictWriter(target,learning[0].keys());writer.writeheader();writer.writerows(learning)
+    fig,axes=plt.subplots(1,2,figsize=(10,4))
+    for run_id in (8143,8144,8145):
+        segment=[row for row in learning if row["run_id"]==run_id]
+        for ax,field in zip(axes,("reward","simulated_duration_seconds")):
+            ax.plot([row["episode"] for row in segment],[row[field] for row in segment],"o-",label=str(run_id))
+    axes[0].set(xlabel="Training episode",ylabel="Episode reward")
+    axes[1].set(xlabel="Training episode",ylabel="Simulated duration (s)")
+    for ax in axes:ax.grid(alpha=.3);ax.legend()
+    fig.tight_layout();fig.savefig(OUT/"medium_learning_pilot.png",dpi=150);plt.close(fig)
+    evaluations=[]
+    for run_id,model in ((8150,"untrained"),(8151,"8143"),(8152,"8144"),(8153,"8145")):
+        root=RUNS/f"Run_{run_id}"
+        s=json.loads((root/"run_summary.json").read_text())
+        episode_rows=rows(next(root.glob("Arena_*/episode_summary.csv")))
+        if (not s["Complete"] or s["ErrorCount"] or s["GlobalQUpdates"]!=0 or
+                s["InitialQHashSHA1"]!=s["FinalQHashSHA1"] or len(episode_rows)!=5):
+            raise ValueError(f"frozen evaluation invalid: {run_id}")
+        evaluations.append(dict(run_id=run_id,model=model,episodes=5,
+                                episode_seeds=json.dumps([int(row["EpisodeSeed"]) for row in episode_rows]),
+                                goals=s["GoalReached"],deaths=s["BotKilledByDrone"],
+                                mean_reward=mean(float(row["TotalReward"]) for row in episode_rows),
+                                mean_simulated_duration=mean(float(row["EpisodeDuration"]) for row in episode_rows),
+                                executed_actions=s["ExecutedActions"],
+                                toward_goal=sum(int(row["TowardGoalCount"]) for row in episode_rows),
+                                toward_cover=sum(int(row["TowardCoverCount"]) for row in episode_rows),
+                                random_move=sum(int(row["RandomMoveCount"]) for row in episode_rows),
+                                q_hash=s["FinalQHashSHA1"]))
+    if len({row["episode_seeds"] for row in evaluations})!=1:
+        raise ValueError("holdout seed mismatch")
+    with (OUT/"medium_frozen_evaluation.csv").open("w",newline="") as target:
+        writer=csv.DictWriter(target,evaluations[0].keys());writer.writeheader();writer.writerows(evaluations)
     print(OUT)
 
 

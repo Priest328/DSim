@@ -112,6 +112,29 @@ bool FDSimSynchronizedQCoreTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Episode barrier applied"), EpisodeCore.Synchronize(5.0));
 	TestEqual(TEXT("Two episode transitions applied"), EpisodeCore.GetAppliedTransitions(), int64(2));
 	TestFalse(TEXT("No empty second episode barrier"), EpisodeCore.CanSynchronize());
+	FDSimSynchronizedQCore TwoEpisodeCore;
+	TestTrue(TEXT("Two-episode interval configured"), TwoEpisodeCore.ConfigureEpisodes({0, 1}, 2, 0.5f, 0.95f));
+	for (int32 Episode = 1; Episode <= 3; ++Episode)
+	{
+		for (int32 Pair = 0; Pair < 2; ++Pair)
+		{
+			FDSimSyncQTransition T;
+			T.PairIndex = Pair; T.EpisodeId = Episode; T.StepIndex = 0;
+			T.State = 70 + Episode; T.NextState = 71 + Episode;
+			T.Action = EBotAction::TowardGoal; T.Reward = 1.0f; T.bTerminal = true;
+			TestTrue(TEXT("Interval transition recorded"), TwoEpisodeCore.Record(T, Episode * 10.0 + Pair));
+			TestTrue(TEXT("Interval episode completed"), TwoEpisodeCore.CompleteEpisode(Pair, Episode, Episode * 10.0 + Pair + 0.5));
+			if (Episode == 1) TestFalse(TEXT("Collector continues below episode quota"), TwoEpisodeCore.IsBlocked(Pair));
+			if (Episode == 2) TestTrue(TEXT("Collector blocks at episode quota"), TwoEpisodeCore.IsBlocked(Pair));
+		}
+		if (Episode == 1) TestFalse(TEXT("No early episode barrier"), TwoEpisodeCore.CanSynchronize());
+		if (Episode == 2) TestTrue(TEXT("Full episode barrier applied"), TwoEpisodeCore.Synchronize(25.0));
+	}
+	for (int32 Pair = 0; Pair < 2; ++Pair)
+		TestTrue(TEXT("Collector finished with partial episode interval"), TwoEpisodeCore.FinishCollector(Pair, 35.0));
+	TestTrue(TEXT("Final partial episode barrier ready"), TwoEpisodeCore.CanSynchronize());
+	TestTrue(TEXT("Final partial episode barrier applied"), TwoEpisodeCore.Synchronize(36.0));
+	TestEqual(TEXT("All interval transitions committed once"), TwoEpisodeCore.GetAppliedTransitions(), int64(6));
 	FDSimSynchronizedQCore NaturalBoundaryCore;
 	TestTrue(TEXT("Natural-boundary core configured"), NaturalBoundaryCore.ConfigureEpisodes({0}, 1, 0.5f, 0.95f));
 	FDSimSyncQTransition Pending;
