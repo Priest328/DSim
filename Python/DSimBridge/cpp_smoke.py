@@ -33,6 +33,8 @@ def main() -> None:
     parser.add_argument("--pair-limit", type=int, default=1)
     parser.add_argument("--difficulty", choices=("Easy", "Medium", "Hard", "CoverTest"))
     parser.add_argument("--difficulty-pairs", default="0")
+    parser.add_argument("--drone-offset-x", type=float, help="Opt-in Medium drone spawn X offset in cm")
+    parser.add_argument("--intermediate-threat", action="store_true", help="Opt-in one-arena Medium control with 3800/7000 cm goals and active drone")
     parser.add_argument("--scenario-seed", type=int, default=5000)
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--nav-audit", action="store_true")
@@ -79,6 +81,7 @@ def main() -> None:
     parser.add_argument('--shared-q-alpha', type=float, default=0.3)
     parser.add_argument('--shared-q-gamma', type=float, default=0.95)
     parser.add_argument('--shared-q-epsilon', type=float, default=0.2)
+    parser.add_argument('--shared-q-state-version', type=int, choices=(1, 2), default=1)
     parser.add_argument('--shared-q-evaluation-checkpoint', type=Path)
     parser.add_argument('--shared-q-total-actions', type=int, help='Exact accepted-action budget across shared-Q collectors')
     parser.add_argument('--deterministic-bt-service', action='store_true', help='Opt-in fixed RL decision-service interval')
@@ -88,6 +91,12 @@ def main() -> None:
     parser.add_argument("--disable-performance-monitoring", action="store_true")
     parser.add_argument("--exact-episode-limit", action="store_true")
     args = parser.parse_args()
+    if args.drone_offset_x is not None and (args.difficulty != 'Medium' or not math.isfinite(args.drone_offset_x) or not -5000 <= args.drone_offset_x <= 5000):
+        parser.error('Drone offset requires Medium and a finite -5000..5000 cm value')
+    if args.intermediate_threat and (args.difficulty != 'Medium' or args.benchmark_arenas != 1 or args.drone_offset_x is not None or args.goal_only or args.fixed_simulation_fps is not None):
+        parser.error('Intermediate threat requires one Medium arena, standard clock and no other spawn override')
+    if args.shared_q_state_version == 2 and (not args.shared_q or args.fixed_simulation_fps is not None):
+        parser.error('Threat-aware shared-Q state requires ordinary shared Q; hybrid clock is not validated')
     hybrid_pilot = args.hybrid_goalonly_pilot or args.hybrid_goalonly_two_arena_pilot or args.hybrid_goalonly_four_arena_pilot
     if sum((args.hybrid_goalonly_pilot, args.hybrid_goalonly_two_arena_pilot,
             args.hybrid_goalonly_four_arena_pilot)) > 1:
@@ -190,6 +199,7 @@ def main() -> None:
         command.append('-DSimFixedTrainingPilot')
     if args.shared_q:
         command.extend(('-DSimSharedQLearner',
+                        f'-DSimSharedQStateVersion={args.shared_q_state_version}',
                         f'-DSimSyncTransitions={args.sync_transitions}' if args.sync_transitions else f'-DSimSyncEpisodes={args.sync_episodes}',
                         f'-DSimSharedQAlpha={args.shared_q_alpha}',
                         f'-DSimSharedQGamma={args.shared_q_gamma}',
@@ -220,6 +230,10 @@ def main() -> None:
     if args.difficulty:
         command.extend((f"-DSimDifficulty={args.difficulty}",
                         f"-DSimDifficultyPairs={args.difficulty_pairs}"))
+    if args.drone_offset_x is not None:
+        command.append(f'-DSimDifficultyDroneOffsetX={args.drone_offset_x}')
+    if args.intermediate_threat:
+        command.append('-DSimIntermediateThreat')
     if args.nav_audit:
         command.append("-DSimDroneNavAudit")
     if not args.save_training:
@@ -318,6 +332,9 @@ def main() -> None:
         "fixed_timeout_probe": args.fixed_timeout_probe,
         "fixed_training_pilot": args.fixed_training_pilot,
         "shared_q": args.shared_q,
+        "shared_q_state_version": args.shared_q_state_version if args.shared_q else None,
+        "drone_offset_x_cm": args.drone_offset_x,
+        "intermediate_threat": args.intermediate_threat,
         "hybrid_goalonly_pilot": args.hybrid_goalonly_pilot,
         "hybrid_goalonly_two_arena_pilot": args.hybrid_goalonly_two_arena_pilot,
         "hybrid_goalonly_four_arena_pilot": args.hybrid_goalonly_four_arena_pilot,

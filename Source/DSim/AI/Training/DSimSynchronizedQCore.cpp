@@ -49,11 +49,42 @@ bool FDSimSynchronizedQCore::ConfigureEpisodes(const TArray<int32>& PairIndices,
 	return true;
 }
 
-bool FDSimSynchronizedQCore::StateFromObservation(const FDSimObservation& Observation, int32& OutState)
+bool FDSimSynchronizedQCore::StateFromObservation(const FDSimObservation& Observation, int32& OutState, int32 StateVersion)
 {
+	if (StateVersion != 1 && StateVersion != 2) return false;
 	if ((Observation.SchemaVersion != 1 && Observation.SchemaVersion != 2) ||
 		Observation.Values.Num() != (Observation.SchemaVersion == 2 ? 13 : 7)) return false;
 	for (float Value : Observation.Values) if (!FMath::IsFinite(Value)) return false;
+	if (StateVersion == 2)
+	{
+		if (Observation.SchemaVersion != 2) return false;
+		const float GoalX = Observation.Values[0], GoalY = Observation.Values[1];
+		const float DroneX = Observation.Values[2], DroneY = Observation.Values[3];
+		const float GoalDistanceCm = FVector2D(GoalX, GoalY).Size() * 10000.0f;
+		const float DroneDistanceCm = FVector2D(DroneX, DroneY).Size() * 10000.0f;
+		const int32 GoalDistanceBin = FMath::Clamp(FMath::FloorToInt(GoalDistanceCm / 2000.0f), 0, 7);
+		int32 DroneDistanceBin = 0;
+		if (Observation.Values[6] > 0.5f)
+		{
+			const float Thresholds[] = {500.f, 1000.f, 2000.f, 3000.f, 5000.f, 8000.f};
+			DroneDistanceBin = 7;
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Thresholds); ++Index)
+				if (DroneDistanceCm < Thresholds[Index]) { DroneDistanceBin = Index + 1; break; }
+		}
+		auto Sector = [](float Y, float X) -> int32
+		{
+			const float Angle = FMath::Atan2(Y, X) + PI;
+			return FMath::Clamp(FMath::FloorToInt(Angle * (8.0f / (2.0f * PI))), 0, 7);
+		};
+		const int32 GoalSector = Sector(GoalY, GoalX);
+		const int32 DroneSector = Observation.Values[6] > 0.5f ? Sector(DroneY, DroneX) : GoalSector;
+		const int32 RelativeDroneSector = (DroneSector - GoalSector + 8) % 8;
+		const int32 CoverAvailable = Observation.Values[10] > 0.5f ? 1 : 0;
+		const int32 CoverBetween = Observation.Values[12] > 0.5f ? 1 : 0;
+		OutState = (((((GoalDistanceBin * 8 + GoalSector) * 8 + DroneDistanceBin) * 8 +
+			RelativeDroneSector) * 2 + CoverAvailable) * 2 + CoverBetween);
+		return true;
+	}
 	// 100 cm bins of the relative goal vector. Cover availability is an observable bit.
 	const int32 X = FMath::Clamp(FMath::RoundToInt(Observation.Values[0] * 100.0f), -16384, 16383) + 16384;
 	const int32 Y = FMath::Clamp(FMath::RoundToInt(Observation.Values[1] * 100.0f), -16384, 16383) + 16384;

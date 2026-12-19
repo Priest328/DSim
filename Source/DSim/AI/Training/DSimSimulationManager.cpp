@@ -276,6 +276,9 @@ void ADSimSimulationManager::BeginPlay()
 	bSharedQLearner = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner"));
 	if (bSharedQLearner)
 	{
+		FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQStateVersion="), SharedQStateVersion);
+		if (SharedQStateVersion != 1 && SharedQStateVersion != 2)
+			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid state representation version %d"), SharedQStateVersion);
 		bSharedQScriptedControl = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQScriptedTowardGoal"));
 		bSharedQEvaluationOnly = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEvaluationCheckpoint="), SharedQEvaluationCheckpoint);
 		if (bSharedQScriptedControl && bSharedQEvaluationOnly)
@@ -1029,7 +1032,7 @@ bool ADSimSimulationManager::SelectSynchronizedAction(int32 PairIndex, const FDS
 {
 	if (!bSharedQLearner || !SharedQStreams.Contains(PairIndex)) return false;
 	int32 State = 0;
-	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, State))
+	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, State, SharedQStateVersion))
 	{
 		RecordPerformanceError(PairIndex, TEXT("SharedQObservation"), TEXT("Nonfinite or invalid schema"));
 		return false;
@@ -1071,8 +1074,8 @@ void ADSimSimulationManager::RecordSynchronizedTransition(const FDSimStepResult&
 		Result.Id.EpisodeId != PairRuntimes[PairIndex].CurrentEpisodeId || Result.bAborted ||
 		!FMath::IsFinite(AttributedUnassignedReward) ||
 		DecisionPolicyVersion != GetSynchronizedPolicyVersion(PairIndex) ||
-		!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, State) ||
-		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextState))
+		!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, State, SharedQStateVersion) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextState, SharedQStateVersion))
 		UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid/stale transition pair=%d episode=%d step=%d"), PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex);
 	FDSimSyncQTransition Transition;
 	Transition.PairIndex = PairIndex;
@@ -1144,6 +1147,7 @@ bool ADSimSimulationManager::WriteSharedQCheckpoint()
 {
 	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetNumberField(TEXT("SchemaVersion"), 1);
+	Root->SetNumberField(TEXT("StateRepresentationVersion"), SharedQStateVersion);
 	Root->SetNumberField(TEXT("RunId"), RunId);
 	Root->SetNumberField(TEXT("PolicyVersion"), SharedQ.GetPolicyVersion());
 	Root->SetNumberField(TEXT("AppliedTransitions"), static_cast<double>(SharedQ.GetAppliedTransitions()));
@@ -1228,6 +1232,9 @@ bool ADSimSimulationManager::LoadSharedQCheckpoint(const FString& Path)
 		!Root->TryGetNumberField(TEXT("PolicyVersion"), Version) ||
 		!Root->TryGetNumberField(TEXT("AppliedTransitions"), Updates) ||
 		!Root->TryGetArrayField(TEXT("QEntries"), Entries) || !Entries) return false;
+	double StoredStateVersion = 1;
+	Root->TryGetNumberField(TEXT("StateRepresentationVersion"), StoredStateVersion);
+	if (StoredStateVersion != SharedQStateVersion) return false;
 	TMap<int32, TArray<float>> Table;
 	for (const TSharedPtr<FJsonValue>& Item : *Entries)
 	{
@@ -1470,6 +1477,18 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 	}
 	if (bScenarioDroneOffsetOverride) DroneOffset.X = ScenarioDroneOffsetX;
 	const FVector BotLocation = Config.Bot->GetActorLocation();
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimIntermediateThreat")))
+	{
+		if (!ScenarioDifficulty.Equals(TEXT("Medium"), ESearchCase::IgnoreCase) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")) || BenchmarkArenaCount != 1)
+			UE_LOG(LogTemp, Fatal, TEXT("[IntermediateThreat] Requires one Medium arena and an active drone"));
+		// The first 3800/5200 cm diagnostic had an untrained success ceiling;
+		// keep a short route and use a longer interception route without changing rewards.
+		const float GoalDistance = (Runtime.EpisodeScenarioSeed & 1) ? 7000.0f : 3800.0f;
+		GoalOffset = FVector(BotLocation.X + GoalDistance, BotLocation.Y,
+			Runtime.GoalSnapshot.InitialTransform.GetLocation().Z) - Runtime.GoalSnapshot.InitialTransform.GetLocation();
+		DroneOffset = FVector(-1500.0f, 0.0f, 0.0f);
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation")))
 	{
 		FString ScriptedGoalOnlyPolicy;
@@ -1507,7 +1526,8 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 			*GoalLocation.ToString(), PairIndex, Runtime.CurrentEpisodeId);
 		return;
 	}
-	if (ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase))
+	if (ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase) ||
+		FParse::Param(FCommandLine::Get(), TEXT("DSimIntermediateThreat")))
 	{
 		UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 		FNavLocation BotNav;
@@ -1526,7 +1546,7 @@ void ADSimSimulationManager::ApplyScenarioDifficulty(int32 PairIndex)
 			}
 		}
 		if (!bReachableCover)
-			UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] Rejected CoverTest: no nearby reachable cover for pair %d episode %d"),
+			UE_LOG(LogTemp, Fatal, TEXT("[ScenarioDifficulty] No nearby reachable cover for pair %d episode %d"),
 				PairIndex, Runtime.CurrentEpisodeId);
 	}
 	if (!Runtime.GoalSnapshot.Actor->SetActorLocation(GoalLocation, false, nullptr, ETeleportType::TeleportPhysics))
@@ -2128,7 +2148,8 @@ void ADSimSimulationManager::AppendEpisodeSummary(
 		Csv += Header;
 	}
 
-	const FString StateModeString = bSharedQLearner ? TEXT("SharedQ_V2_GoalXY_CoverBit_100cm")
+	const FString StateModeString = bSharedQLearner ? (SharedQStateVersion == 2 ?
+		TEXT("SharedQ_ThreatAware_v2") : TEXT("SharedQ_V2_GoalXY_CoverBit_100cm"))
 		: UEnum::GetValueAsString(Summary.StateRepresentationMode);
 	const FString FinishReasonString = UEnum::GetValueAsString(FinishReason);
 
@@ -2340,9 +2361,11 @@ void ADSimSimulationManager::WriteRunSummary()
 	Json->SetNumberField(TEXT("WallSeconds"), WallSeconds);
 	Json->SetNumberField(TEXT("CompletedEpisodes"), Episodes);
 	Json->SetNumberField(TEXT("ExecutedActions"), static_cast<double>(Actions));
+	Json->SetBoolField(TEXT("IntermediateThreat"), FParse::Param(FCommandLine::Get(), TEXT("DSimIntermediateThreat")));
 	if (bSharedQLearner)
 	{
 		Json->SetBoolField(TEXT("SynchronizedQ"), true);
+		Json->SetNumberField(TEXT("SynchronizedQStateVersion"), SharedQStateVersion);
 		Json->SetBoolField(TEXT("SynchronizedQEvaluationOnly"), bSharedQEvaluationOnly);
 		Json->SetStringField(TEXT("SynchronizationMode"), bSharedQEpisodeBarrier ? TEXT("episodes") : TEXT("transitions"));
 		Json->SetNumberField(TEXT("SynchronizationIntervalPerArena"), SharedQInterval);

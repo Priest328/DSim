@@ -233,6 +233,7 @@ private:
 	FString SharedQEvaluationCheckpoint;
 	bool bSharedQEpisodeBarrier = false;
 	int32 SharedQInterval = 0;
+	int32 SharedQStateVersion = 1;
 	TArray<int32> SharedQActionBudgets;
 	float SharedQAlpha = 0.3f;
 	float SharedQGamma = 0.95f;
