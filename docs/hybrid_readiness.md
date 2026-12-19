@@ -1,5 +1,11 @@
 # Phase 6B.3: shared-Q and hybrid readiness
 
+## Phase 7A.2 physical-mode update
+
+Run_8246 passed the current-source real-hit shared-Q contract: 10 accepted/finalized/committed transitions, zero unattributed reward, one `DroneCrashed`, no StateTree errors. Paced/uncapped wall and cover collision pairs matched under controlled one-arena scripted probes; the opt-in observation now reflects physical `ECC_Visibility` cover blocking. The physical collision envelope and autonomous Medium navigation have not been validated, and no multi-arena physical Hybrid experiment was run. **Medium Hybrid remains NOT READY**; prior GoalOnly readiness is unchanged. See [collision validation](drone_collision_validation.md).
+
+The later Hornbeam audit found that the sampled low trunk did not block Visibility or WorldStatic traces while the canopy did. This independently blocks any Medium Hybrid readiness claim until the collision asset is reviewed and a versioned scenario is validated.
+
 ## Phase 7A.1 collision gate
 
 Final-source Run_8218 exercised an actual swept drone/environment hit, one natural `DroneCrashed`, 10 committed Q updates and zero unattributed reward under the opt-in physical mode; the independent shared-Q contract passed. This closes only the narrow wall-contact attribution check. The legacy BP root overlaps WorldStatic, and complete Medium attack, cover, floor and navigation checks remain incomplete. Fixed-step wall probes 8216/8217 contained inactive-drone StateTree errors. **Medium hybrid remains NOT READY**; GoalOnly findings are unchanged. See [collision validation](drone_collision_validation.md).

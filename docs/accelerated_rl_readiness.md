@@ -1,5 +1,11 @@
 # Accelerated fixed-step RL readiness (Phase 6A.3)
 
+## Phase 7A.2 physical-mode update
+
+Controlled wall and actual `BP_Cover` collision probes matched between fixed 60 Hz paced and uncapped execution (Runs 8244/8245 and 8240/8241): 1536 aligned steps, no first trajectory divergence, matching collision/terminal events and 50/50 scripted actions in each pair. The opt-in StateTree startup correction removed inactive-drone initialization errors in these probes. Direct AttackDive tests also passed for stale impact, exposed bot, wall, BP cover and movement out of cover. These are isolated one-seed contracts. Physical hull coverage, trunk/branch primitives, autonomous avoidance, reset overlap and repeated full Medium trajectories remain open. **Accelerated Medium RL remains NOT READY.** See [collision validation](drone_collision_validation.md).
+
+Later Hornbeam section traces found no blocking hit at 15% of tree height on either Visibility or WorldStatic, despite a simple collision box entry; the canopy at 80% blocked. This is a concrete tactical-geometry blocker, not just missing coverage. The accelerated Medium decision remains **NOT READY**.
+
 ## Phase 7A.1 collision gate
 
 The BP drone root overlaps WorldStatic in legacy mode, so a swept actor move can pass through a solid wall. An opt-in blocking response and physical-hit diagnostic path have been added; a real wall hit and `DroneCrashed` with exact shared-Q accounting were observed in final-source Run_8218. Fixed-step paced/uncapped wall probes in Runs 8216/8217 matched at frame 305, but their logs include inactive-drone StateTree errors and preceded the last blocking-hit guard. Real cover/floor and attack cases remain open. **Accelerated Medium RL remains NOT READY.** See [collision validation](drone_collision_validation.md).
