@@ -1,5 +1,9 @@
 # Phase 6B.3: shared-Q and hybrid readiness
 
+## Phase 6C.2 decision (latest)
+
+Repeated fixed-step GoalOnly scripted controls at 1/2/4 arenas (five independent post-warm-up seeds each, 120 accepted actions per Run) measured higher useful throughput, with mean paired active-wall ratios 1.799 and 3.330 for two and four arenas. Arena-tick and terminal workloads differed; this is not pure computational speedup or saturation. Shared-Q paced/uncapped technical contracts passed at 1/2/4 arenas, but equal total episode budgets produced 63/45/49 transitions, preventing a learning-efficiency comparison. A `sync-episodes=2` deadlock was reproduced in Run 8130 and fixed; Run 8131 verified the final partial barrier. An exploratory nonaccelerated Medium pilot and frozen holdout produced 0 successes and no natural DroneCrashed; the current Q state omits drone features. **GoalOnly hybrid remains technically validated. Medium hybrid, accelerated PPO and a claim of improved RL learning remain NOT READY.** See [scaling analysis](hybrid_scaling_analysis.md).
+
 ## Phase 6C.1 decision (latest)
 
 A four-arena GoalOnly fixed-step/episode-barrier mode is now narrowly gated and passed a 4×1 correctness pair plus five paired 4×3 training seeds. All paired transition and canonical Q-update contracts, numerical Q tolerance and frozen holdout checks passed; exact Q hashes differed in the five longer pairs. Mean active paced/uncapped ratio was 16.77, but this is clock pacing, not a 1/2/4 parallel scaling result. A separate scripted 120-action 1/2/4 control changed terminal distributions and world-step work; it does not establish computational speedup. Current-source natural DroneCrashed attribution is still unverified, so Medium hybrid and PPO remain **NOT READY**. Four-arena GoalOnly is ready only for further controlled correctness research, not a learning-quality claim. Full raw evidence: [four-arena validation](four_arena_hybrid_validation.md).

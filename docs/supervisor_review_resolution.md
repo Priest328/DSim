@@ -36,3 +36,12 @@ Phase 6A.3 updates the earlier status: timeout Runs 6455–6458 verify the corre
 | Equal-work parallel scaling | Scripted fixed-step Runs 8032/8033/8034 completed 120 actions at 1/2/4 arenas. World-step work and terminal outcomes differed; only one repetition per arena count. | Partially resolved instrumentation; computational speedup, saturation and N* remain unproven. |
 | Adaptive learning quality | GoalOnly frozen holdout remained at 3/3 success for all paired models. | Unresolved; success ceiling prevents a learning-quality conclusion. |
 | Medium crash reward attribution | Current-source Run 7960 ended BotKilledByDrone; historical Run 6840 is another source revision. | Unresolved DroneCrashed runtime gate. |
+
+## Phase 6C.2 update (2026-12-19)
+
+| Review concern | New evidence | Status |
+| --- | --- | --- |
+| Low-utilization scaling claim | Five post-warm-up fixed-action scripted repetitions per 1/2/4 arenas, Runs 8103–8117, measured paired active-wall ratios 1.799 and 3.330 with seed-level CIs. Per-arena active ticks and terminal outcomes vary; 4-arena CPU samples are sparse. [Scaling analysis](hybrid_scaling_analysis.md). | Useful GoalOnly action throughput increases in the tested range; pure computational speedup, saturation and global N* remain unproven. |
+| Shared-Q synchronization overhead | Runs 8120–8125 separate core update, checkpoint write, policy distribution/scheduling and collector wait. Run 8130 reproduced an interval-two scheduling deadlock; fix and Run 8131 passed a final partial barrier. | Partial-barrier correctness resolved for the tested configuration; equal-transition shared-Q scaling remains unmeasured. |
+| Adaptive Medium learning | Nonaccelerated Runs 8143–8145 and frozen holdout 8150–8153: no GoalReached, zero evaluation updates; the shared-Q state key omits drone features. | Unresolved learning-quality claim. Short training is exploratory and not a balanced transition budget. |
+| DroneCrashed runtime attribution | Current-source Medium controls yielded bot deaths, no natural DroneCrashed. | Unresolved; Medium hybrid and accelerated PPO remain disabled. |

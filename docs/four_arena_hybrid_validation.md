@@ -1,5 +1,9 @@
 # Phase 6C.1 — four-arena accelerated shared Q validation
 
+## Phase 6C.2 follow-up
+
+Five post-warm-up scripted 120-action repetitions per 1/2/4 arenas, per-arena tick instrumentation, full shared-Q barrier-phase timings, a partial-barrier scheduling fix and an exploratory **nonaccelerated** Medium frozen-policy control are documented in [hybrid_scaling_analysis.md](hybrid_scaling_analysis.md). The earlier single 1/2/4 control below remains descriptive; new evidence supports higher GoalOnly action throughput but still does not establish equal physics work, saturation or better learning.
+
 ## Configuration and provenance
 
 Branch `experiment/reliability-validation`. The shared-Q training Runs 8000/8001 and 8010–8019 used clean source SHA `6577691f56f6e0eabb9e265d94f6c8e8b3d5d89c`; map SHA-256 `7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772`. Four configured, physically distinct map pairs passed the existing geometry/reference/path audit; each had 46 covers. The runtime flag `--hybrid-goalonly-four-arena-pilot` requires exactly four arenas, GoalOnly, Reward/Observation v2, stable-cover, fresh shared Q, seeded RNG, fixed 60 Hz, deterministic BT/timer/navigation controls, and a one-episode barrier. Medium/PPO accelerated training remain rejected.
