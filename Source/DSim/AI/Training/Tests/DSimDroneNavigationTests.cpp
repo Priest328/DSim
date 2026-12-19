@@ -11,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsSettings.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -191,18 +192,40 @@ bool FDSimRuntimeCoverGeometryTest::RunTest(const FString&)
 		if (!bLoggedHornbeamShape && Cover->MeshComp->GetStaticMesh())
 		{
 			const UBodySetup* Body = Cover->MeshComp->GetStaticMesh()->GetBodySetup();
-			UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamShape] actor=%s mesh=%s bounds_center=%s bounds_extent=%s collision_trace=%d box=%d capsule=%d sphere=%d convex=%d"),
+			UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamShape] actor=%s mesh=%s bounds_center=%s bounds_extent=%s collision_trace=%d resolved_trace=%d project_default=%d collision_enabled=%d visibility_response=%d static_response=%d physics_state=%d box=%d capsule=%d sphere=%d convex=%d"),
 				*GetNameSafe(Cover), *Cover->MeshComp->GetStaticMesh()->GetPathName(), *Bounds.Origin.ToString(),
 				*Bounds.BoxExtent.ToString(), Body ? static_cast<int32>(Body->CollisionTraceFlag) : -1,
+				Body ? static_cast<int32>(Body->CollisionTraceFlag == CTF_UseDefault
+					? UPhysicsSettings::Get()->DefaultShapeComplexity : Body->CollisionTraceFlag) : -1,
+				static_cast<int32>(UPhysicsSettings::Get()->DefaultShapeComplexity),
+				static_cast<int32>(Cover->MeshComp->GetCollisionEnabled()),
+				static_cast<int32>(Cover->MeshComp->GetCollisionResponseToChannel(ECC_Visibility)),
+				static_cast<int32>(Cover->MeshComp->GetCollisionResponseToChannel(ECC_WorldStatic)),
+				Cover->MeshComp->IsPhysicsStateCreated() ? 1 : 0,
 				Body ? Body->AggGeom.BoxElems.Num() : -1, Body ? Body->AggGeom.SphylElems.Num() : -1,
 				Body ? Body->AggGeom.SphereElems.Num() : -1, Body ? Body->AggGeom.ConvexElems.Num() : -1);
 			if (Body)
 			{
 				for (const FKBoxElem& Elem : Body->AggGeom.BoxElems)
+				{
+					const FVector BoxWorldCenter = Cover->MeshComp->GetComponentTransform().TransformPosition(Elem.Center);
 					UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamBox] local_center=%s world_center=%s rotation=%s size=(%.3f,%.3f,%.3f) component_scale=%s"),
-						*Elem.Center.ToString(), *Cover->MeshComp->GetComponentTransform().TransformPosition(Elem.Center).ToString(),
+						*Elem.Center.ToString(), *BoxWorldCenter.ToString(),
 						*Elem.Rotation.ToString(), Elem.X, Elem.Y, Elem.Z,
 						*Cover->MeshComp->GetComponentScale().ToString());
+					FCollisionQueryParams SimpleParams;
+					SimpleParams.bTraceComplex = false;
+					FCollisionQueryParams ComplexParams;
+					ComplexParams.bTraceComplex = true;
+					const FVector BoxStart = BoxWorldCenter - FVector(Elem.X + 100, 0, 0);
+					const FVector BoxEnd = BoxWorldCenter + FVector(Elem.X + 100, 0, 0);
+					FHitResult SimpleHit, ComplexHit;
+					const bool bSimple = Cover->MeshComp->LineTraceComponent(SimpleHit, BoxStart, BoxEnd, SimpleParams);
+					const bool bComplex = Cover->MeshComp->LineTraceComponent(ComplexHit, BoxStart, BoxEnd, ComplexParams);
+					UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamBoxTrace] start=%s end=%s simple=%d simple_hit=%s complex=%d complex_hit=%s"),
+						*BoxStart.ToString(), *BoxEnd.ToString(), bSimple ? 1 : 0, *SimpleHit.ImpactPoint.ToString(),
+						bComplex ? 1 : 0, *ComplexHit.ImpactPoint.ToString());
+				}
 				for (const FKSphereElem& Elem : Body->AggGeom.SphereElems)
 					UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamSphere] center=%s radius=%.3f"),
 						*Elem.Center.ToString(), Elem.Radius);
@@ -216,12 +239,35 @@ bool FDSimRuntimeCoverGeometryTest::RunTest(const FString&)
 				World->LineTraceSingleByChannel(SectionHit, LowStart, LowEnd, ECC_Visibility);
 				FHitResult StaticHit;
 				World->LineTraceSingleByChannel(StaticHit, LowStart, LowEnd, ECC_WorldStatic);
+				FCollisionQueryParams WorldSimpleParams;
+				WorldSimpleParams.bTraceComplex = false;
+				FCollisionQueryParams WorldComplexParams;
+				WorldComplexParams.bTraceComplex = true;
+				FHitResult WorldSimpleHit, WorldComplexHit;
+				const bool bWorldSimple = World->LineTraceSingleByChannel(WorldSimpleHit, LowStart, LowEnd,
+					ECC_Visibility, WorldSimpleParams);
+				const bool bWorldComplex = World->LineTraceSingleByChannel(WorldComplexHit, LowStart, LowEnd,
+					ECC_Visibility, WorldComplexParams);
+				FCollisionQueryParams DirectSimpleParams;
+				DirectSimpleParams.bTraceComplex = false;
+				FCollisionQueryParams DirectComplexParams;
+				DirectComplexParams.bTraceComplex = true;
+				FHitResult DirectSimpleHit, DirectComplexHit;
+				const bool bDirectSimple = Cover->MeshComp->LineTraceComponent(DirectSimpleHit, LowStart, LowEnd, DirectSimpleParams);
+				const bool bDirectComplex = Cover->MeshComp->LineTraceComponent(DirectComplexHit, LowStart, LowEnd, DirectComplexParams);
 				UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamSection] height_fraction=%.2f start=%s end=%s hit=%s component=%s blocking=%d"),
 					HeightFraction, *LowStart.ToString(), *LowEnd.ToString(), *GetNameSafe(SectionHit.GetActor()),
 					*GetNameSafe(SectionHit.GetComponent()), SectionHit.bBlockingHit ? 1 : 0);
 				UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamWorldStatic] height_fraction=%.2f hit=%s component=%s blocking=%d"),
 					HeightFraction, *GetNameSafe(StaticHit.GetActor()), *GetNameSafe(StaticHit.GetComponent()),
 					StaticHit.bBlockingHit ? 1 : 0);
+				UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamDirect] height_fraction=%.2f simple=%d simple_impact=%s complex=%d complex_impact=%s"),
+					HeightFraction, bDirectSimple ? 1 : 0, *DirectSimpleHit.ImpactPoint.ToString(),
+					bDirectComplex ? 1 : 0, *DirectComplexHit.ImpactPoint.ToString());
+				UE_LOG(LogTemp, Display, TEXT("[RuntimeHornbeamWorldModes] height_fraction=%.2f simple=%d simple_actor=%s simple_component=%s complex=%d complex_actor=%s"),
+					HeightFraction, bWorldSimple ? 1 : 0, *GetNameSafe(WorldSimpleHit.GetActor()),
+					*GetNameSafe(WorldSimpleHit.GetComponent()), bWorldComplex ? 1 : 0,
+					*GetNameSafe(WorldComplexHit.GetActor()));
 			}
 			bLoggedHornbeamShape = true;
 		}
@@ -238,6 +284,49 @@ bool FDSimRuntimeCoverGeometryTest::RunTest(const FString&)
 		}
 	}
 	TestTrue(TEXT("At least one cover physically blocks ECC_Visibility"), BlockingCovers > 0);
+	Covers.Sort([](const ADSimCoverActor& A, const ADSimCoverActor& B)
+	{
+		return A.GetActorLocation().Y < B.GetActorLocation().Y;
+	});
+	for (int32 Sample = 0; Sample < 4 && !Covers.IsEmpty(); ++Sample)
+	{
+		ADSimCoverActor* Cover = Covers[(Sample * (Covers.Num() - 1)) / 3];
+		if (!Cover || !Cover->MeshComp || !Cover->MeshComp->GetStaticMesh()) continue;
+		const UBodySetup* Body = Cover->MeshComp->GetStaticMesh()->GetBodySetup();
+		if (!Body || Body->AggGeom.BoxElems.IsEmpty()) continue;
+		const FKBoxElem& Box = Body->AggGeom.BoxElems[0];
+		const FTransform Transform = Cover->MeshComp->GetComponentTransform();
+		const FVector Center = Transform.TransformPosition(Box.Center);
+		for (const float HeightFraction : {-0.3f, 0.0f, 0.3f})
+		{
+			const FVector AtHeight = Center + Transform.TransformVectorNoScale(FVector(0, 0, Box.Z * HeightFraction));
+			for (int32 Axis = 0; Axis < 2; ++Axis)
+			{
+				const FVector LocalDirection = Axis == 0 ? FVector::ForwardVector : FVector::RightVector;
+				const FVector Direction = Transform.TransformVectorNoScale(LocalDirection).GetSafeNormal();
+				const float HalfLength = (Axis == 0 ? Box.X : Box.Y) * 0.5f;
+				const FVector Start = AtHeight - Direction * (HalfLength + 150.0f);
+				const FVector End = AtHeight + Direction * (HalfLength + 150.0f);
+				FCollisionQueryParams Params; Params.bTraceComplex = false;
+				FHitResult DirectHit, WorldHit;
+				const bool bDirect = Cover->MeshComp->LineTraceComponent(DirectHit, Start, End, Params);
+				const bool bWorld = World->LineTraceSingleByChannel(WorldHit, Start, End, ECC_Visibility, Params);
+				UE_LOG(LogTemp, Display, TEXT("[HornbeamSample] sample=%d actor=%s axis=%d height=%.2f start=%s end=%s direct_simple=%d world_simple=%d world_actor=%s"),
+					Sample, *GetNameSafe(Cover), Axis, HeightFraction, *Start.ToString(), *End.ToString(),
+					bDirect ? 1 : 0, bWorld ? 1 : 0, *GetNameSafe(WorldHit.GetActor()));
+				TestTrue(FString::Printf(TEXT("Hornbeam sample %d trunk simple collision axis %d height %.2f"),
+					Sample, Axis, HeightFraction), bDirect);
+			}
+		}
+		const FVector Outside = Center + Transform.TransformVectorNoScale(FVector(0, Box.Y * 0.5f + 150.f, -Box.Z * 0.3f));
+		FCollisionQueryParams Params; Params.bTraceComplex = false;
+		FHitResult OutsideHit;
+		const bool bOutside = Cover->MeshComp->LineTraceComponent(OutsideHit,
+			Outside - FVector(100, 0, 0), Outside + FVector(100, 0, 0), Params);
+		UE_LOG(LogTemp, Display, TEXT("[HornbeamOutside] sample=%d actor=%s start=%s direct_simple=%d"),
+			Sample, *GetNameSafe(Cover), *Outside.ToString(), bOutside ? 1 : 0);
+		TestFalse(FString::Printf(TEXT("Hornbeam sample %d no oversized low collision"), Sample), bOutside);
+	}
 	UNavigationSystemV1* Navigation = UNavigationSystemV1::GetCurrent(World);
 	if (!TestNotNull(TEXT("Runtime navigation system"), Navigation)) return false;
 	for (TActorIterator<ADSimCharacter> Bot(World); Bot; ++Bot)
@@ -336,7 +425,9 @@ bool FDSimDroneRuntimeMapCollisionTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("Arena zero drone"), Drone)) return false;
 	AActor* Obstacle = nullptr;
 	UPrimitiveComponent* Geometry = nullptr;
-	if (Category.Equals(TEXT("Cover"), ESearchCase::IgnoreCase))
+	const bool bTrunk = Category.Equals(TEXT("Trunk"), ESearchCase::IgnoreCase);
+	const bool bFloor = Category.Equals(TEXT("Floor"), ESearchCase::IgnoreCase);
+	if (Category.Equals(TEXT("Cover"), ESearchCase::IgnoreCase) || bTrunk)
 	{
 		for (TActorIterator<ADSimCoverActor> It(World); It; ++It)
 		{
@@ -344,7 +435,7 @@ bool FDSimDroneRuntimeMapCollisionTest::RunTest(const FString&)
 			{ Obstacle = *It; Geometry = It->MeshComp; break; }
 		}
 	}
-	else if (Category.Equals(TEXT("Floor"), ESearchCase::IgnoreCase))
+	else if (bFloor)
 	{
 		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
 		{
@@ -354,13 +445,16 @@ bool FDSimDroneRuntimeMapCollisionTest::RunTest(const FString&)
 	}
 	else { AddError(TEXT("Unsupported map-collision category")); return false; }
 	if (!TestNotNull(TEXT("Map obstacle"), Obstacle) || !TestNotNull(TEXT("Map geometry"), Geometry)) return false;
-	const FVector Center = Geometry->Bounds.Origin;
+	const FVector Center = bTrunk
+		? Geometry->Bounds.Origin - FVector(0, 0, Geometry->Bounds.BoxExtent.Z * 0.7f)
+		: Geometry->Bounds.Origin;
 	const FVector Extent = Geometry->Bounds.BoxExtent;
-	const FVector Start = Category.Equals(TEXT("Floor"), ESearchCase::IgnoreCase)
+	const FVector Start = bFloor
 		? Center + FVector(0, 0, Extent.Z + 500) : Center - FVector(Extent.X + 200, 0, 0);
-	const FVector End = Category.Equals(TEXT("Floor"), ESearchCase::IgnoreCase)
+	const FVector End = bFloor
 		? Center - FVector(0, 0, Extent.Z + 500) : Center + FVector(Extent.X + 200, 0, 0);
 	FCollisionQueryParams Params;
+	Params.bTraceComplex = false; // The drone's navigation, perception and attack queries use simple collision.
 	Params.AddIgnoredActor(Drone);
 	FHitResult Trace;
 	World->LineTraceSingleByChannel(Trace, Start, End, ECC_Visibility, Params);
@@ -369,7 +463,7 @@ bool FDSimDroneRuntimeMapCollisionTest::RunTest(const FString&)
 		*GetNameSafe(Trace.GetComponent()), Trace.bBlockingHit ? 1 : 0);
 	// Nearby Hornbeams overlap bounds. Use the actual first hit, but require the requested map category.
 	const bool bExpectedTrace = Trace.bBlockingHit &&
-		(Category.Equals(TEXT("Floor"), ESearchCase::IgnoreCase)
+		(bFloor
 			? Trace.GetActor() && Trace.GetActor()->IsA<AStaticMeshActor>()
 			: Trace.GetActor() && Trace.GetActor()->IsA<ADSimCoverActor>());
 	if (!TestTrue(TEXT("Trace hits requested map category"), bExpectedTrace)) return false;
@@ -383,7 +477,7 @@ bool FDSimDroneRuntimeMapCollisionTest::RunTest(const FString&)
 		*GetNameSafe(Sweep.GetActor()), *GetNameSafe(Sweep.GetComponent()), Sweep.bBlockingHit ? 1 : 0,
 		Sweep.bStartPenetrating ? 1 : 0, *Sweep.ImpactNormal.ToString());
 	const bool bExpectedSweep = Sweep.bBlockingHit && !Sweep.bStartPenetrating &&
-		(Category.Equals(TEXT("Floor"), ESearchCase::IgnoreCase)
+		(bFloor
 			? Sweep.GetActor() && Sweep.GetActor()->IsA<AStaticMeshActor>()
 			: Sweep.GetActor() && Sweep.GetActor()->IsA<ADSimCoverActor>());
 	return TestTrue(TEXT("Swept drone blocked by requested map category"), bExpectedSweep);
@@ -411,6 +505,8 @@ bool FDSimDroneRuntimeAttackIntegrityTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("Arena zero drone"), Drone)) return false;
 	ADSimCharacter* Bot = Cast<ADSimCharacter>(Drone->GetTargetBot());
 	if (!TestNotNull(TEXT("Target bot"), Bot)) return false;
+	const FVector OriginalBotLocation = Bot->GetActorLocation();
+	const FVector OriginalDroneLocation = Drone->GetActorLocation();
 	Drone->StopAutopilotLogic();
 	// An empty diagnostic volume avoids the map's Hornbeam canopy intercepting the initial dive path.
 	const FVector BotStart(-100000, 0, 10000);
@@ -450,14 +546,18 @@ bool FDSimDroneRuntimeAttackIntegrityTest::RunTest(const FString&)
 		Wall->SetActorLocation(BotStart - FVector(30, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	else if (Mode.Equals(TEXT("CoverBlocked"), ESearchCase::IgnoreCase) ||
+		Mode.Equals(TEXT("TrunkBlocked"), ESearchCase::IgnoreCase) ||
 		Mode.Equals(TEXT("CoverExit"), ESearchCase::IgnoreCase))
 	{
 		bool bFound = false;
 		const bool bExit = Mode.Equals(TEXT("CoverExit"), ESearchCase::IgnoreCase);
+		const bool bTrunk = Mode.Equals(TEXT("TrunkBlocked"), ESearchCase::IgnoreCase);
 		for (TActorIterator<ADSimCoverActor> It(World); It && !bFound; ++It)
 		{
 			if (!It->MeshComp) continue;
-			const FVector Center = It->MeshComp->Bounds.Origin;
+			const FVector Center = bTrunk
+				? It->MeshComp->Bounds.Origin - FVector(0, 0, It->MeshComp->Bounds.BoxExtent.Z * 0.7f)
+				: It->MeshComp->Bounds.Origin;
 			const FVector Extent = It->MeshComp->Bounds.BoxExtent;
 			const FVector A = Center - FVector(Extent.X + 200, 0, 0);
 			const FVector B = Center + FVector(Extent.X + 200, 0, 0);
@@ -513,7 +613,8 @@ bool FDSimDroneRuntimeAttackIntegrityTest::RunTest(const FString&)
 		UE_LOG(LogTemp, Display, TEXT("[DroneAttackObservation] mode=%s cover_between=%g visibility_blocked=%d observation_count=%d"),
 			*Mode, Observation.Values.IsValidIndex(12) ? Observation.Values[12] : -1.0f,
 			CurrentLOS.bBlockingHit && CurrentLOS.GetActor() != Bot ? 1 : 0, Observation.Values.Num());
-		if (Mode.Equals(TEXT("CoverBlocked"), ESearchCase::IgnoreCase))
+		if (Mode.Equals(TEXT("CoverBlocked"), ESearchCase::IgnoreCase) ||
+			Mode.Equals(TEXT("TrunkBlocked"), ESearchCase::IgnoreCase))
 			TestTrue(TEXT("Physical cover_between marks blocked cover"), Observation.Values.IsValidIndex(12) && Observation.Values[12] > 0.5f);
 		if (Mode.Equals(TEXT("CoverExit"), ESearchCase::IgnoreCase))
 			TestTrue(TEXT("Physical cover_between clears after leaving cover"), Observation.Values.IsValidIndex(12) && Observation.Values[12] < 0.5f);
@@ -524,10 +625,18 @@ bool FDSimDroneRuntimeAttackIntegrityTest::RunTest(const FString&)
 		*GetNameSafe(CurrentLOS.GetActor()), *GetNameSafe(CurrentLOS.GetComponent()), CurrentLOS.bBlockingHit ? 1 : 0,
 		static_cast<int32>(Result));
 	if (Wall) Wall->Destroy();
+	if (Result != EDroneAttackDiveResult::Impact)
+	{
+		// Remove the diagnostic proximity before the next world tick can deliver a new overlap.
+		Bot->SetActorLocation(OriginalBotLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		Drone->SetActorLocation(OriginalDroneLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		Drone->AbortAttackDive();
+	}
 	const EDroneAttackDiveResult Expected = (Mode.Equals(TEXT("Exposed"), ESearchCase::IgnoreCase) ||
 		Mode.Equals(TEXT("CoverExit"), ESearchCase::IgnoreCase))
 		? EDroneAttackDiveResult::Impact : Mode.Equals(TEXT("Blocked"), ESearchCase::IgnoreCase)
 			|| Mode.Equals(TEXT("CoverBlocked"), ESearchCase::IgnoreCase)
+			|| Mode.Equals(TEXT("TrunkBlocked"), ESearchCase::IgnoreCase)
 			? EDroneAttackDiveResult::Blocked : EDroneAttackDiveResult::Failed;
 	return TestTrue(TEXT("Attack result matches current physical situation"), Result == Expected);
 }

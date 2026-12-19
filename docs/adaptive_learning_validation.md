@@ -67,3 +67,6 @@ uv run --with-requirements Python/DSimBridge/requirements.txt python Python/DSim
 ```
 
 Наступні гейти перед Phase 7B: фізично перевірити cover LoS і дієвість маршруту в проміжній сцені; відтворити природний `DroneCrashed` на поточному коді; зробити незалежні training seeds і набагато ширший frozen holdout після фіксації сценарію. Не змішувати покращення представлення стану з більшим бюджетом навчання. Прискорений Medium і PPO залишаються поза сферою цього пілота.
+# Phase 7A.3 environment update
+
+The opt-in physical collision path now produced a current-source natural `DroneCrashed` against the real lower Hornbeam trunk (Run_8250); the earlier statement that no current-source event was observed describes the older pilot only. This is collision/terminal evidence, not learning improvement. Autonomous Medium flight and policy quality remain unverified; Phase 7B remains gated. [Collision root cause](hornbeam_collision_root_cause.md).
