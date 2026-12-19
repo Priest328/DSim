@@ -58,9 +58,10 @@ ADSimDronePawn::ADSimDronePawn()
 void ADSimDronePawn::PreInitializeComponents()
 {
 	// StateTreeComponent defaults to auto-starting in its BeginPlay, before
-	// SimulationManager assigns the pair target and starts the episode. Shared-Q
-	// runs explicitly let the manager start only participating drones.
-	if (FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) && IsValid(StateTreeComponent))
+	// SimulationManager assigns the pair target and starts the episode. Opt-in
+	// physical probes also let the manager start only participating drones.
+	if ((FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision"))) && IsValid(StateTreeComponent))
 	{
 		StateTreeComponent->SetStartLogicAutomatically(false);
 	}
@@ -373,7 +374,9 @@ void ADSimDronePawn::DroneExplode()
 		SimulationManager->NotifyDroneCrashed(this);
 	}
 	else if (bPhysicalCollision && !bTargetDamaged)
-		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalExplosion] arena=%d no_target=1 no_blocking_contact=1"), ArenaId);
+		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalExplosion] arena=%d no_target=1 no_blocking_contact=1 target_distance=%.3f sphere_radius=%.3f overlap_count=%d"),
+			ArenaId, IsValid(TargetBotActor) ? FVector::Dist(GetActorLocation(), TargetBotActor->GetActorLocation()) : -1.0f,
+			ExplodeSphereComponent->GetScaledSphereRadius(), OverlappingActors.Num());
 }
 
 void ADSimDronePawn::StopLogic()
@@ -610,6 +613,7 @@ void ADSimDronePawn::MoveAutopilotTowardsSafeTarget(float DeltaTime)
 
 bool ADSimDronePawn::TryPrepareAttackDive()
 {
+	const bool bPhysicalAudit = FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision"));
 	if (bAttackDiveActive)
 	{
 		return true;
@@ -617,6 +621,7 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 
 	if (!HasValidTargetBot() || !GetWorld())
 	{
+		if (bPhysicalAudit) UE_LOG(LogTemp, Display, TEXT("[AttackPrepareFail] reason=invalid_target"));
 		return false;
 	}
 
@@ -624,6 +629,7 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 
 	if (CurrentTime - LastAttackTime < AttackCooldown)
 	{
+		if (bPhysicalAudit) UE_LOG(LogTemp, Display, TEXT("[AttackPrepareFail] reason=cooldown elapsed=%.3f"), CurrentTime - LastAttackTime);
 		return false;
 	}
 
@@ -631,6 +637,7 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 
 	if (DistanceToBot > AttackDiveStartRange)
 	{
+		if (bPhysicalAudit) UE_LOG(LogTemp, Display, TEXT("[AttackPrepareFail] reason=range distance=%.3f"), DistanceToBot);
 		return false;
 	}
 
@@ -643,11 +650,13 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 
 	if (!bHasLineOfSight)
 	{
+		if (bPhysicalAudit) UE_LOG(LogTemp, Display, TEXT("[AttackPrepareFail] reason=perception_los"));
 		return false;
 	}
 
 	if (!IsValid(DroneFlightNavigationComponent))
 	{
+		if (bPhysicalAudit) UE_LOG(LogTemp, Display, TEXT("[AttackPrepareFail] reason=no_navigation"));
 		return false;
 	}
 
@@ -662,6 +671,7 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 
 	if (!bFoundAttackTarget)
 	{
+		if (bPhysicalAudit) UE_LOG(LogTemp, Display, TEXT("[AttackPrepareFail] reason=no_impact_target"));
 		return false;
 	}
 
@@ -675,6 +685,8 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 
 	if (!bPathClear)
 	{
+		if (bPhysicalAudit) UE_LOG(LogTemp, Display, TEXT("[AttackPrepareFail] reason=path_blocked actor=%s component=%s impact=%s"),
+			*GetNameSafe(BlockingHit.GetActor()), *GetNameSafe(BlockingHit.GetComponent()), *NewAttackTarget.ToString());
 		// Наприклад, дерево між дроном і ботом — не починаємо піке.
 		return false;
 	}

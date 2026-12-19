@@ -246,6 +246,18 @@ FDSimObservation UDSimBotAgentComponent::Observe() const
 				}
 			}
 		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) && IsValid(Drone) && GetWorld())
+		{
+			// The physical attack mode uses ECC_Visibility. Match cover_between to that same
+			// current ray rather than the legacy 2D nearest-cover projection.
+			FCollisionQueryParams Params;
+			Params.AddIgnoredActor(GetOwner());
+			Params.AddIgnoredActor(Drone);
+			FHitResult Hit;
+			const bool bBlocked = GetWorld()->LineTraceSingleByChannel(Hit, Position,
+				Drone->GetActorLocation(), ECC_Visibility, Params);
+			bCoverBetween = bBlocked && IsValid(Hit.GetActor()) && Hit.GetActor()->IsA<ADSimCoverActor>() ? 1.0f : 0.0f;
+		}
 		Result.Values.Append({static_cast<float>(CoverDelta.X / 10000.0), static_cast<float>(CoverDelta.Y / 10000.0),
 			NearestCover ? NearestDistance / 10000.0f : 0.0f, NearestCover ? 1.0f : 0.0f,
 			IsValid(Drone) ? static_cast<float>(FVector::Dist2D(Position, Drone->GetActorLocation()) / 10000.0) : 0.0f,

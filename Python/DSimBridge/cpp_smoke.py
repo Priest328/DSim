@@ -41,6 +41,8 @@ def main() -> None:
     parser.add_argument("--drone-physical-collision", action="store_true", help="Diagnostic opt-in root blocking against WorldStatic")
     parser.add_argument("--drone-collision-trace", action="store_true", help="Log requested/applied swept drone motion and contacts")
     parser.add_argument("--drone-crash-probe", action="store_true", help="Run the opt-in physical tagged-wall contact automation in the game world")
+    parser.add_argument("--drone-map-probe", choices=("Cover", "Floor"), help="Run actual map-actor collision probe")
+    parser.add_argument("--drone-attack-probe", choices=("Stale", "Blocked", "CoverBlocked", "CoverExit", "Exposed"), help="Run opt-in attack dive integrity probe")
     parser.add_argument("--episodes", type=int, default=1)
     parser.add_argument("--time-scale", type=float, default=10.0)
     parser.add_argument("--save-training", action="store_true")
@@ -101,6 +103,12 @@ def main() -> None:
         parser.error('Crash probe requires one shared-Q episode or a one-arena fixed-60-Hz scripted action budget')
     if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
+    if args.drone_map_probe and (not args.drone_physical_collision or args.drone_crash_probe or
+                                 args.benchmark_arenas != 1 or args.episodes != 1 or args.fixed_actions is None):
+        parser.error('Map collision probe requires one physical arena and a fixed-action diagnostic budget')
+    if args.drone_attack_probe and (not args.drone_physical_collision or args.drone_crash_probe or args.drone_map_probe or
+                                    args.benchmark_arenas != 1 or args.episodes != 1 or args.fixed_actions is None):
+        parser.error('Attack probe requires one physical arena and a fixed-action diagnostic budget')
     if args.drone_offset_x is not None and (args.difficulty != 'Medium' or not math.isfinite(args.drone_offset_x) or not -5000 <= args.drone_offset_x <= 5000):
         parser.error('Drone offset requires Medium and a finite -5000..5000 cm value')
     if args.intermediate_threat and (args.difficulty != 'Medium' or args.benchmark_arenas != 1 or args.drone_offset_x is not None or args.goal_only or args.fixed_simulation_fps is not None):
@@ -195,6 +203,14 @@ def main() -> None:
         command = [part + ',Automation RunTests DSim.Drone.RuntimeCrashPath'
                    if part.startswith('-ExecCmds=') else part for part in command]
         command.append('-DSimPhysicalCrashProbe')
+    if args.drone_map_probe:
+        command = [part + ',Automation RunTests DSim.Drone.RuntimeMapCollision'
+                   if part.startswith('-ExecCmds=') else part for part in command]
+        command.append(f'-DSimMapCollisionProbe={args.drone_map_probe}')
+    if args.drone_attack_probe:
+        command = [part + ',Automation RunTests DSim.Drone.RuntimeAttackIntegrity'
+                   if part.startswith('-ExecCmds=') else part for part in command]
+        command.append(f'-DSimAttackProbe={args.drone_attack_probe}')
     if args.fixed_simulation_fps is not None:
         command.append(f'-DSimFixedSimulationFPS={args.fixed_simulation_fps}')
         if args.fixed_clock_mode == 'paced':
@@ -355,6 +371,8 @@ def main() -> None:
         "drone_physical_collision": args.drone_physical_collision,
         "drone_collision_trace": args.drone_collision_trace,
         "drone_crash_probe": args.drone_crash_probe,
+        "drone_map_probe": args.drone_map_probe,
+        "drone_attack_probe": args.drone_attack_probe,
         "intermediate_threat": args.intermediate_threat,
         "hybrid_goalonly_pilot": args.hybrid_goalonly_pilot,
         "hybrid_goalonly_two_arena_pilot": args.hybrid_goalonly_two_arena_pilot,
@@ -428,6 +446,14 @@ def main() -> None:
             time.sleep(1)
         else:
             raise TimeoutError(f"C++ smoke produced {finished}/{expected_pairs} pair summaries")
+        if args.drone_crash_probe or args.drone_map_probe or args.drone_attack_probe:
+            expected_test = ('RuntimeCrashPath' if args.drone_crash_probe else
+                             'RuntimeMapCollision' if args.drone_map_probe else 'RuntimeAttackIntegrity')
+            automation_log = ROOT / 'Saved' / 'Logs' / f'DSim_Cpp_{args.run_id:03d}.log'
+            log_text = automation_log.read_text(encoding='utf-8', errors='replace') if automation_log.exists() else ''
+            if f'Test Completed. Result={{Success}} Name={{{expected_test}}}' not in log_text or \
+                    f'Test Completed. Result={{Fail}} Name={{{expected_test}}}' in log_text:
+                raise RuntimeError(f'Physical drone automation did not pass: {expected_test}; inspect {automation_log}')
     except Exception as error:
         log_path = ROOT / "Saved/Logs" / f"DSim_Cpp_{args.run_id:03d}.log"
         tail = ""
