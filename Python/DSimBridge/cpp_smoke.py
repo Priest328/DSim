@@ -40,6 +40,8 @@ def main() -> None:
     parser.add_argument("--nav-audit", action="store_true")
     parser.add_argument("--drone-physical-collision", action="store_true", help="Diagnostic opt-in root blocking against WorldStatic")
     parser.add_argument("--drone-collision-trace", action="store_true", help="Log requested/applied swept drone motion and contacts")
+    parser.add_argument("--autonomous-hornbeam-probe", action="store_true", help="Opt-in real-trunk spawn for a StateTree-controlled drone")
+    parser.add_argument("--drone-local-avoidance-probe", action="store_true", help="Opt-in nearby swept detour candidates for the real-trunk probe")
     parser.add_argument("--drone-crash-probe", action="store_true", help="Run the opt-in physical tagged-wall contact automation in the game world")
     parser.add_argument("--drone-map-probe", choices=("Cover", "Trunk", "Floor"), help="Run actual map-actor collision probe")
     parser.add_argument("--drone-attack-probe", choices=("Stale", "Blocked", "CoverBlocked", "TrunkBlocked", "CoverExit", "Exposed"), help="Run opt-in attack dive integrity probe")
@@ -103,6 +105,12 @@ def main() -> None:
         parser.error('Crash probe requires one shared-Q episode or a one-arena fixed-60-Hz scripted action budget')
     if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
+    if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or args.benchmark_arenas != 1 or
+                                           args.difficulty != 'Medium' or args.drone_crash_probe or args.drone_map_probe or
+                                           args.drone_attack_probe or args.fixed_actions is None):
+        parser.error('Autonomous Hornbeam probe requires one physical Medium arena and a fixed-action diagnostic budget')
+    if args.drone_local_avoidance_probe and not args.autonomous_hornbeam_probe:
+        parser.error('Local avoidance probe requires the autonomous Hornbeam probe')
     if args.drone_map_probe and (not args.drone_physical_collision or args.drone_crash_probe or
                                  args.benchmark_arenas != 1 or args.episodes != 1 or args.fixed_actions is None):
         parser.error('Map collision probe requires one physical arena and a fixed-action diagnostic budget')
@@ -270,6 +278,10 @@ def main() -> None:
         command.append('-DSimDronePhysicalCollision')
     if args.drone_collision_trace:
         command.append('-DSimDroneCollisionTrace')
+    if args.autonomous_hornbeam_probe:
+        command.append('-DSimAutonomousHornbeamProbe')
+    if args.drone_local_avoidance_probe:
+        command.append('-DSimDroneLocalAvoidanceProbe')
     if not args.save_training:
         command.append("-DSimSkipTrainingSave")
     if args.double_q:
@@ -370,6 +382,8 @@ def main() -> None:
         "drone_offset_x_cm": args.drone_offset_x,
         "drone_physical_collision": args.drone_physical_collision,
         "drone_collision_trace": args.drone_collision_trace,
+        "autonomous_hornbeam_probe": args.autonomous_hornbeam_probe,
+        "drone_local_avoidance_probe": args.drone_local_avoidance_probe,
         "drone_crash_probe": args.drone_crash_probe,
         "drone_map_probe": args.drone_map_probe,
         "drone_attack_probe": args.drone_attack_probe,

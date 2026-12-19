@@ -6,6 +6,11 @@
 #include "Components/StateTreeComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PhysicsEngine/PhysicsSettings.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BrainComponent.h"
 #include "DSim/AI/DSimCharacterAIController.h"
@@ -733,6 +738,57 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	ResetActorFromSnapshot(Runtime.BotSnapshot);
 	ResetActorFromSnapshot(Runtime.GoalSnapshot);
 	ApplyScenarioDifficulty(PairIndex);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousHornbeamProbe")))
+	{
+		if (PairIndex != 0 || !FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) ||
+			!IsValid(Config.Drone) || !IsValid(Config.Bot))
+			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] requires pair zero and physical collision"));
+		ADSimCoverActor* Tree = nullptr;
+		for (TActorIterator<ADSimCoverActor> It(GetWorld()); It; ++It)
+			if (It->GetName() == TEXT("BP_Cover_C_0")) { Tree = *It; break; }
+		const UBodySetup* Body = Tree && Tree->MeshComp && Tree->MeshComp->GetStaticMesh()
+			? Tree->MeshComp->GetStaticMesh()->GetBodySetup() : nullptr;
+		if (!Body || Body->AggGeom.BoxElems.IsEmpty())
+			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] expected real Hornbeam trunk box not found"));
+		const FVector Center = Tree->MeshComp->GetComponentTransform().TransformPosition(Body->AggGeom.BoxElems[0].Center);
+		const FVector DroneStart(Center.X - 800.f, Center.Y, Center.Z - 100.f);
+		const FVector BotStart(Center.X + 800.f, Center.Y, Runtime.BotSnapshot.InitialTransform.GetLocation().Z);
+		const UBoxComponent* RootBox = Cast<UBoxComponent>(Config.Drone->GetRootComponent());
+		const UCapsuleComponent* BotCapsule = Config.Bot->GetCapsuleComponent();
+		if (!RootBox || !BotCapsule || GetWorld()->OverlapBlockingTestByChannel(DroneStart, Config.Drone->GetActorQuat(), ECC_WorldStatic,
+			FCollisionShape::MakeBox(RootBox->GetScaledBoxExtent())))
+			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] proposed drone start overlaps blocking geometry"));
+		if (GetWorld()->OverlapBlockingTestByChannel(BotStart, Config.Bot->GetActorQuat(), ECC_WorldStatic,
+			FCollisionShape::MakeCapsule(BotCapsule->GetScaledCapsuleRadius(), BotCapsule->GetScaledCapsuleHalfHeight())))
+			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] proposed bot start overlaps blocking geometry"));
+		if (!Config.Drone->SetActorLocation(DroneStart, false, nullptr, ETeleportType::TeleportPhysics) ||
+			!Config.Bot->SetActorLocation(BotStart, false, nullptr, ETeleportType::TeleportPhysics))
+			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] failed to place bot or drone"));
+		if (!IsValid(Runtime.GoalSnapshot.Actor))
+			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] goal snapshot missing"));
+		{
+			const FVector GoalStart = Runtime.GoalSnapshot.InitialTransform.GetLocation();
+			const FVector ProbeGoal(GoalStart.X, Center.Y, GoalStart.Z);
+			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+			FNavLocation BotNav, GoalNav;
+			const bool bProjected = Nav && Nav->ProjectPointToNavigation(BotStart, BotNav, FVector(300, 300, 500)) &&
+				Nav->ProjectPointToNavigation(ProbeGoal, GoalNav, FVector(300, 300, 500));
+			UNavigationPath* Path = bProjected ? UNavigationSystemV1::FindPathToLocationSynchronously(
+				GetWorld(), BotNav.Location, GoalNav.Location) : nullptr;
+			if (!Path || !Path->IsValid() || Path->IsPartial())
+				UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] aligned bot-goal path is unreachable"));
+			Runtime.GoalSnapshot.Actor->SetActorLocation(ProbeGoal, false, nullptr, ETeleportType::TeleportPhysics);
+			if (ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Config.Bot->GetController()))
+			{
+				if (UBlackboardComponent* Blackboard = Controller->GetBlackboardComponent())
+					Blackboard->SetValueAsVector(AIBlackboardKeys::GoalLocation, ProbeGoal);
+				if (IsValid(Controller->RLComp)) Controller->RLComp->SetGoalPosition(ProbeGoal);
+			}
+		}
+		UE_LOG(LogTemp, Display, TEXT("[AutonomousHornbeamProbe] episode=%d tree=%s trunk=%s drone_start=%s bot_start=%s goal=%s"),
+			Runtime.CurrentEpisodeId, *GetNameSafe(Tree), *Center.ToString(), *DroneStart.ToString(), *BotStart.ToString(),
+			Runtime.GoalSnapshot.Actor ? *Runtime.GoalSnapshot.Actor->GetActorLocation().ToString() : TEXT("none"));
+	}
 	if (bUseScenarioSeed && ScenarioJitter > 0.0f && IsValid(Config.Drone) &&
 		(ScenarioDifficulty.IsEmpty() || ScenarioDifficultyPairs.Contains(PairIndex)))
 	{

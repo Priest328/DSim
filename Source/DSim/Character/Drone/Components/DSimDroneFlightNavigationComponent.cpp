@@ -151,6 +151,14 @@ TArray<FDroneFlightCandidate> UDSimDroneFlightNavigationComponent::GenerateAvoid
 	RawLocations.Add(DesiredTarget + FVector::UpVector * AvoidanceVerticalOffset);
 	RawLocations.Add(DesiredTarget + Right * AvoidanceSideOffset + FVector::UpVector * AvoidanceVerticalOffset);
 	RawLocations.Add(DesiredTarget - Right * AvoidanceSideOffset + FVector::UpVector * AvoidanceVerticalOffset);
+	// Opt-in physical-flight diagnostic: far-target offsets can all intersect the same nearby trunk.
+	// A short, clear lateral leg lets the normal sweep planner re-evaluate after moving around it.
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDroneLocalAvoidanceProbe")))
+	{
+		const FVector NearForward = Direction * FMath::Max(DroneRadius * 2.0f, AvoidanceSideOffset * 0.5f);
+		RawLocations.Add(From + NearForward + Right * AvoidanceSideOffset);
+		RawLocations.Add(From + NearForward - Right * AvoidanceSideOffset);
+	}
 
 	for (const FVector& RawLocation : RawLocations)
 	{

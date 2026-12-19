@@ -64,6 +64,12 @@ class FixedClockContractTests(unittest.TestCase):
     def test_training_pilot_requires_explicit_fixed_clock(self):
         self._rejects("--fixed-training-pilot", "--time-scale", "1")
 
+    def test_local_avoidance_requires_controlled_hornbeam_probe(self):
+        self._rejects("--drone-local-avoidance-probe", "--time-scale", "1")
+
+    def test_hornbeam_probe_requires_physical_collision(self):
+        self._rejects("--autonomous-hornbeam-probe", "--time-scale", "1")
+
 
 if __name__ == "__main__":
     unittest.main()
