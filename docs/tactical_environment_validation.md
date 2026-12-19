@@ -1,5 +1,9 @@
 # Tactical environment validation status
 
+**Latest status (Phase 7A.4):** the Hornbeam lower trunk blocks simple collision and a controlled real drone sweep; see [root cause](hornbeam_collision_root_cause.md). Autonomous StateTree pursuit and reset evidence is in [autonomous validation](autonomous_drone_validation.md). Autonomous protected-bot attack/reacquisition remains unverified.
+
+Runs 8260/8261 demonstrate the real trunk's tactical effect on an autonomous drone: the default local planner stopped rather than crossing it; a separately gated near-detour candidate allowed the drone to pass around it. The bot goal was aligned only in this diagnostic runtime, with a checked NavMesh path. This is obstacle avoidance evidence for one instance, not proof that every cover protects a bot from attack.
+
 The Phase 7A.1 editor audit and runtime wall probe are recorded in [drone collision validation](drone_collision_validation.md). The current integrated map contains physical cover meshes and floors, but no separately identifiable wall or tree-trunk class. Cover actors block WorldStatic and Visibility according to component settings; this is configuration evidence, not a complete runtime trace matrix. The existing `DSim.Map.RuntimeCoverGeometry` test checks cover Visibility and reachable NavMesh paths. Direct drone attack tests for exposed, covered, tree-obscured, wall-obscured and partly exposed bot positions are still required. The opt-in physical collision mode must not be used as evidence that Medium RL is ready.
 
 ## Phase 7A.2 update

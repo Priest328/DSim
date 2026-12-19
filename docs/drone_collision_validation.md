@@ -1,5 +1,9 @@
 # Drone collision validation (Phase 7A.1)
 
+**Latest status (Phase 7A.4):** the lower Hornbeam trunk has functioning simple collision; the former failure used an implicit complex ray. The opt-in physical StateTree startup avoids the early target-unassigned error. Short autonomous and reset results are in [autonomous validation](autonomous_drone_validation.md). Long Medium training remains gated.
+
+Controlled autonomous tree approach Runs 8260–8262 exposed a separate planner defect: far-target offsets left all five straight sweep candidates blocked. An opt-in pair of near lateral candidates produced a real detour without disabling collision. Fixed 60 Hz paced/uncapped detour traces agreed within 0.0015 cm drone-position tolerance over 631 aligned steps. The correction is probe-only; it is not yet a general Medium navigation policy.
+
 ## Source and scene
 
 Baseline: `f371eb075956b8f6f464bec1f16bb6d341b8590b`, branch `experiment/reliability-validation`; probes use local source changes documented by `git diff`. UE 5.8 Development, `L_TestMap` SHA-256 `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`. Raw editor asset audit: `Saved/phase7a1_asset_audit.json`; commandlet log: `Saved/Logs/Phase7A1_asset_audit_runner.log`.

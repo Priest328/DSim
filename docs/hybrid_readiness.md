@@ -1,5 +1,9 @@
 # Phase 6B.3: shared-Q and hybrid readiness
 
+**Latest gate (Phase 7A.4):** opt-in physical-mode automation starts only manager-configured drones and has no StateTree initialization errors; default no-flag map automation still does. Three natural `GoalReached` resets and autonomous movement/attack attempts were observed in Run_8255, but autonomous tree collision, cover-protected attack and crash/death resets remain unverified. **Medium Hybrid NOT READY.** See [autonomous validation](autonomous_drone_validation.md).
+
+Runs 8260–8262 now provide a controlled real-tree approach: uncorrected planner `no_route`, opt-in near-candidate detour, and a matched paced/uncapped 20-action trajectory. A successful detour in one geometry does not close the remaining reset, autonomous attack and multi-arena terminal gates. **Medium Hybrid remains NOT READY.**
+
 ## Phase 7A.2 physical-mode update
 
 Run_8246 passed the current-source real-hit shared-Q contract: 10 accepted/finalized/committed transitions, zero unattributed reward, one `DroneCrashed`, no StateTree errors. Paced/uncapped wall and cover collision pairs matched under controlled one-arena scripted probes; the opt-in observation now reflects physical `ECC_Visibility` cover blocking. The physical collision envelope and autonomous Medium navigation have not been validated, and no multi-arena physical Hybrid experiment was run. **Medium Hybrid remains NOT READY**; prior GoalOnly readiness is unchanged. See [collision validation](drone_collision_validation.md).
