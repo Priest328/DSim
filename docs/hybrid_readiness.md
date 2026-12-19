@@ -1,5 +1,7 @@
 # Phase 6B.3: shared-Q and hybrid readiness
 
+**Tactical Goal V2 pilot:** ordinary-clock navigation now reaches the opt-in 3000 cm goal, but an empty frozen shared-Q v1 table already reached 3/3 goals while the short trained table reached 1/3. The versioned scene is not qualified for learning comparisons; accelerated Medium and multi-arena Medium Hybrid remain **NOT READY**. See [pilot evidence](tactical_learning_pilot.md).
+
 **Phase 7A.6 decision:** a single controlled Hornbeam route now passes exposure/cover/reacquisition under fixed60 paced and uncapped, with 40 aligned transitions and a natural but missed attack. The ordinary-clock diagnostic timed out at 65 simulated seconds. Multi-arena Medium natural terminal attribution and broader accelerated equivalence are still unverified; Medium Hybrid remains **NOT READY**. GoalOnly hybrid results are unaffected. See [final tactical training gate](final_tactical_training_gate.md).
 
 **Phase 7A.5 decision:** ordinary and physical-mode StateTree startup now pass without initialization errors. Run_8279 verified two-arena ordinary-clock shared-Q GoalReached accounting, 120 exact updates and no unattributed reward; other two-arena natural terminal types remain unobserved. Medium Hybrid remains **NOT READY**. GoalOnly findings remain valid. See [Medium readiness](medium_environment_readiness.md).

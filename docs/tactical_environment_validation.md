@@ -1,5 +1,7 @@
 # Tactical environment validation status
 
+**Tactical Goal V2:** opt-in local goals now follow a complete NavMesh path and reject blocking targets. Real runtime goal reaches are in Runs 8290/8291 and ordinary-clock Runs 8310/8311. The frozen empty shared-Q policy also reached 3/3, and autonomous attacks produced no confirmed hit; therefore this route is a valid navigation control, not a qualified learning scenario. See [tactical pilot](tactical_learning_pilot.md).
+
 **Phase 7A.6 update:** Runs 8283/8284/8286 demonstrate a diagnostic exposed, real cover LoS block, then exposed route. The initial local `TowardGoal` waypoint was inside the Hornbeam, explaining prior MoveTo failure. The new cover point is opt-in and path/visibility checked; ordinary stable-cover behavior and the map are unchanged. Run_8285 naturally timed out despite the visibility/attack sequence. Details: [final tactical gate](final_tactical_training_gate.md).
 
 **Phase 7A.5 update:** autonomous StateTree Runs 8275/8276 observed real Hornbeam visibility blocked then clear and a later natural attack attempt/miss; no damage through cover. The exposed→cover→exposed control failed because the bot stopped near the tree (Runs 8272/8274) or a neighboring cover blocked the initial ray (Run 8273). See [Medium readiness](medium_environment_readiness.md).
