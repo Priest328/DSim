@@ -29,7 +29,8 @@ def select_boundary_checkpoints(run: Path, targets: tuple[int, ...]) -> dict:
         if updates and (not collector['LastTerminal'] or collector['LastEpisode'] != collector['CompletedEpisodes']):
             raise ValueError(f'Snapshot is not at an episode boundary: {path}')
         snapshots.append((updates, path, data, collector))
-    if not snapshots or any(a[0] >= b[0] for a, b in zip(snapshots, snapshots[1:])):
+    if not snapshots or any(a[0] > b[0] or a[2]['PolicyVersion'] >= b[2]['PolicyVersion']
+                            for a, b in zip(snapshots, snapshots[1:])):
         raise ValueError('Missing or unordered policy snapshots')
     selected = []
     previous_actual = 0

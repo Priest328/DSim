@@ -40,3 +40,12 @@ class BoundaryCheckpointTests(unittest.TestCase):
         path.write_text(json.dumps(data))
         with self.assertRaises(ValueError):
             select_boundary_checkpoints(self.run, (60, 120))
+
+    def test_allows_empty_episode_without_extra_q_update(self):
+        (self.run / 'shared_q_policy_v0004.json').write_text(json.dumps({
+            'AppliedTransitions': 137, 'PolicyVersion': 4, 'QHashSHA1': '137',
+            'Collectors': [{'CommittedUpdates': 137, 'ExecutedActions': 137,
+                            'LastTerminal': True, 'LastEpisode': 4,
+                            'CompletedEpisodes': 4, 'PolicyVersion': 4}]}))
+        index = select_boundary_checkpoints(self.run, (60, 120))
+        self.assertEqual([x['policy_version'] for x in index['snapshots']], [2, 3])
