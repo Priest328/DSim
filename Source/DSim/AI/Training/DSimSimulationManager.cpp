@@ -517,7 +517,7 @@ void ADSimSimulationManager::StartExperiment()
 		!SharedQActionBudgets.IsEmpty() || bFixedTimeoutProbe || bFixedTrainingPilot))
 		UE_LOG(LogTemp, Fatal, TEXT("[HybridPilot] Requires exactly one, two or four GoalOnly fixed-60-Hz shared-Q training arenas with one-episode barrier and deterministic timing controls"));
 	FString TacticalCheckpointTargets;
-	const bool bTacticalCheckpointProtocol = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEpisodeCheckpointTargets="), TacticalCheckpointTargets);
+	const bool bTacticalCheckpointProtocol = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEpisodeCheckpointTargets="), TacticalCheckpointTargets, false);
 	FString TacticalDifficulty, TacticalDifficultyPairs;
 	float TacticalGoalDistance = 0.f, TacticalLateralOffset = 0.f, TacticalBotSpeed = 0.f;
 	const auto HasFrozenTacticalValue = [](const TCHAR* Key, float Expected)
