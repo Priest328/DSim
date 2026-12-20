@@ -55,12 +55,14 @@ class HybridPilotGuardTests(unittest.TestCase):
                        attack_v2_turn_rate=180, attack_v2_duration=3,
                        attack_v2_aim_offset_z=-32, deterministic_bt_service=True,
                        quantize_fixed_timers=True, quantize_nav_block_detection=True,
-                       trace_fixed_steps=True, episodes=5)
+                       trace_fixed_steps=True, episodes=5, exact_episode_limit=False)
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**options)))
         boundary = options | {'shared_q_total_actions': None,
-                              'shared_q_episode_checkpoint_targets': (60, 120), 'episodes': 5}
+                              'shared_q_episode_checkpoint_targets': (60, 120), 'episodes': 5,
+                              'exact_episode_limit': True}
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**boundary)))
         for key, invalid in [('episodes', 3), ('shared_q_total_actions', 60),
+                             ('exact_episode_limit', False),
                              ('shared_q_episode_checkpoint_targets', (60, 100))]:
             self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(boundary | {key: invalid}))), key)
         for key, invalid in (("benchmark_arenas", 2), ("goal_only", True),
