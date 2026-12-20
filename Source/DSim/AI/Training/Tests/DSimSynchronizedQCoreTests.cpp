@@ -96,6 +96,23 @@ bool FDSimSynchronizedQCoreTest::RunTest(const FString& Parameters)
 	int32 State = 0;
 	TestTrue(TEXT("V2 state accepts finite observations"), FDSimSynchronizedQCore::StateFromObservation(Observation, State));
 	const int32 BaselineState = State;
+	int32 ProtectedV1 = INDEX_NONE, ExposedV2 = INDEX_NONE, ProtectedV2 = INDEX_NONE;
+	TestTrue(TEXT("Threat state accepts exposed observation"),
+		FDSimSynchronizedQCore::StateFromObservation(Observation, ExposedV2, 2));
+	Observation.Values[12] = 1.0f;
+	TestTrue(TEXT("V1 accepts protected observation"),
+		FDSimSynchronizedQCore::StateFromObservation(Observation, ProtectedV1, 1));
+	TestTrue(TEXT("V2 accepts protected observation"),
+		FDSimSynchronizedQCore::StateFromObservation(Observation, ProtectedV2, 2));
+	TestEqual(TEXT("V1 aliases protected and exposed observations"), ProtectedV1, BaselineState);
+	TestNotEqual(TEXT("V2 separates protected and exposed observations"), ProtectedV2, ExposedV2);
+	Observation.Values[9] = 0.25f;
+	int32 FartherCoverV2 = INDEX_NONE;
+	TestTrue(TEXT("V2 accepts changed cover distance"),
+		FDSimSynchronizedQCore::StateFromObservation(Observation, FartherCoverV2, 2));
+	TestEqual(TEXT("V2 omits cover destination distance"), FartherCoverV2, ProtectedV2);
+	Observation.Values[9] = 0.0f;
+	Observation.Values[12] = 0.0f;
 	Observation.Values[6] = 1.0f;
 	Observation.Values[2] = 0.02f;
 	int32 ThreatState = INDEX_NONE;

@@ -37,7 +37,7 @@ Fixed TowardGoal: 2/5 GoalReached (95% Wilson interval 0.118–0.769). CoverThen
 
 ## Bounded training and frozen development evaluation
 
-Runs 8440–8443 used two independent training seeds, state versions 1 and 2, the same **60 accepted-transition** budget, alpha 0.3, gamma 0.95 and epsilon 0.2. All four have 60 accepted/finalized/committed updates, complete summaries and passing independent `shared_q_contract.py` checks. Version 1 visited 49 and 41 state keys; threat-aware version 2 visited 27 and 19. Cover actions accounted for 47–53 of each 60 training transitions. State-version-2 cover self-loops occurred 21 and 19 times; this is a sparsity/aliasing warning, not proof of reward exploitation. No reward or state formula was changed.
+Runs 8440–8443 used two independent training seeds, state versions 1 and 2, the same **60 accepted-transition** budget, alpha 0.3, gamma 0.95 and epsilon 0.2. All four have 60 accepted/finalized/committed updates, complete summaries and passing independent `shared_q_contract.py` checks. Version 1 visited 49 and 41 state keys; threat-aware version 2 visited 27 and 19. **Correction from the original report:** `EBotAction::TowardGoal=1`, `TowardCover=2`, `RandomMove=3`. The actual per-run action counts were 47–53 goal, 2–6 cover and 5–7 random. Consecutive cover choices never exceeded two, and cover-state self-loops numbered 2, 3, 0 and 1, respectively. The earlier statement that 47–53 actions were TowardCover was a decoding error, not evidence of cover collapse. No reward or state formula was changed.
 
 | Training run | State version | Seed | Training episodes | Training outcomes | Final Q entries |
 | ---: | ---: | ---: | ---: | --- | ---: |
