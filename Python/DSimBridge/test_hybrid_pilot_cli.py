@@ -58,7 +58,7 @@ class HybridPilotGuardTests(unittest.TestCase):
                        trace_fixed_steps=True, episodes=5)
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**options)))
         boundary = options | {'shared_q_total_actions': None,
-                              'shared_q_episode_checkpoint_targets': (60, 120), 'episodes': 6}
+                              'shared_q_episode_checkpoint_targets': (60, 120), 'episodes': 5}
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**boundary)))
         for key, invalid in [('episodes', 3), ('shared_q_total_actions', 60),
                              ('shared_q_episode_checkpoint_targets', (60, 100))]:

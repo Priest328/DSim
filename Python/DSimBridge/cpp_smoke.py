@@ -33,7 +33,7 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
     budget_mode = (args.shared_q_total_actions is not None and
                    1 <= args.shared_q_total_actions <= 120 and not boundary_checkpoints)
     checkpoint_mode = (args.shared_q_total_actions is None and boundary_checkpoints and
-                       4 <= args.episodes <= 8)
+                       4 <= args.episodes <= 5)
     return (args.hybrid_tactical_medium_pilot and args.shared_q and
             args.benchmark_arenas == args.pair_limit == 1 and not args.goal_only and
             args.difficulty == 'Medium' and args.difficulty_pairs == '0' and

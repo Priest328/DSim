@@ -532,7 +532,7 @@ void ADSimSimulationManager::StartExperiment()
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficulty="), TacticalDifficulty) || TacticalDifficulty != TEXT("Medium") ||
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyPairs="), TacticalDifficultyPairs) || TacticalDifficultyPairs != TEXT("0") ||
 		(bTacticalCheckpointProtocol ? (TacticalCheckpointTargets != TEXT("60,120") ||
-			!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount < 4 || PairConfigs[0].EpisodesCount > 8) :
+			!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount < 4 || PairConfigs[0].EpisodesCount > 5) :
 			(SharedQActionBudgets.Num() != 1 || bTacticalCheckpointProtocol)) ||
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalGoalDistanceCm="), TacticalGoalDistance) ||
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalLateralOffsetCm="), TacticalLateralOffset) ||
