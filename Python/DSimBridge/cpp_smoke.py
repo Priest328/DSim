@@ -163,7 +163,10 @@ def main() -> None:
     if args.drone_crash_probe and (not args.drone_physical_collision or args.benchmark_arenas != 1 or args.episodes != 1 or
                                    not (args.shared_q and (args.fixed_simulation_fps is None or args.hybrid_goalonly_pilot) or fixed_collision_probe)):
         parser.error('Crash probe requires one shared-Q episode or a one-arena fixed-60-Hz scripted action budget')
-    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None:
+    bounded_tactical_thirty = (args.hybrid_tactical_medium_pilot and
+                               args.shared_q_episode_checkpoints == (10, 30) and
+                               valid_tactical_medium_fixed_pilot(args))
+    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
     if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or args.benchmark_arenas != 1 or
                                            args.difficulty != 'Medium' or args.drone_crash_probe or args.drone_map_probe or
