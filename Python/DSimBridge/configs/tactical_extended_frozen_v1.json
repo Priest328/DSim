@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "study": "TacticalMediumV2_ExtendedFrozen_v1",
+  "source_training_sha": "141aef502bd876aa94a098dfda423054c5a1a955",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "scenario_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
+  "evaluation_seeds": [9720, 9721, 9722, 9723, 9724, 9730, 9731, 9820, 17739],
+  "new_seeds": [9720, 9721, 9722, 9723, 9724, 9730, 9731],
+  "reserved_holdout_seeds": [19900, 29900],
+  "training_runs": [8600, 8601, 8602, 8603, 8604, 8605],
+  "checkpoint_episodes": [2, 5],
+  "frozen_evaluation_run_ids": [8610, 8611, 8612, 8613, 8614, 8615, 8616, 8617, 8618, 8619, 8620, 8621],
+  "control_run_ids": [8622, 8623, 8624, 8625],
+  "new_run_id_formula": "8700 + 7 * policy_index + new_seed_index, where policy_index is 0..11 ordered as frozen_evaluation_run_ids then 12..15 ordered as control_run_ids",
+  "conditions": {"clock": "fixed_60_hz_paced", "arena_count": 1, "frozen": true, "epsilon": 0, "q_updates": 0, "episode_timeout_sim_seconds": 65, "reward_schema": 2, "observation_schema": 2, "attack_dive_version": 2},
+  "analysis": {
+    "primary_replicate": "independent_training_seed (n=3) for state version and checkpoint comparison",
+    "paired_eval_unit": "same EpisodeSeed within policy comparison; nine evaluation seeds are not nine independently trained models",
+    "primary_outcome": "GoalReached fraction per checkpoint over all nine development seeds",
+    "secondary": ["mean_return", "simulated_duration", "goal_progress_cm", "actions_by_corrected_mapping", "sampled_physical_cover_blocked_seconds", "damage_source", "failure_classification"],
+    "comparisons": ["emptyQ_vs_v1", "emptyQ_vs_v2", "v1_vs_v2", "episode2_vs_episode5", "learned_vs_CoverThenGoal"],
+    "uncertainty": "report all paired training-seed differences, mean, sample SD and range; no significance claim from n=3",
+    "failure_rule": "classify from natural terminal, source-attributed damage logs, navigation logs and action/position traces; never infer cover loop from counts alone",
+    "budget_rule": "episode aligned; report actual committed updates and never call them equal experience"
+  },
+  "historical_reuse_rule": "Reuse 9820 and 17739 only after confirming UE DLL/map/scenario hashes, policy path and checkpoint SHA, fixed-paced conditions, source provenance and zero updates."
+}
