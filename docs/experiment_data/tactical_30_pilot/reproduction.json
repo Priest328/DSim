@@ -1,0 +1,11 @@
+{
+  "reference_run_id": 8900,
+  "repeat_run_id": 8980,
+  "transition_trace_sha_equal": true,
+  "step_trace_sha_equal": true,
+  "q_hashes_equal": {
+    "0": true,
+    "10": true,
+    "30": true
+  }
+}
