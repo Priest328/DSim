@@ -45,6 +45,13 @@ def episode(run_id, episode_id, expected_seed, policy):
     sources = re.findall(r'\[DroneTerminalSource\].*?reason=BotKilledByDrone source=(\w+)', log)
     bot_killed_episodes = [int(r['EpisodeId']) for r in read_csv(paths[0]) if 'BotKilledByDrone' in r['FinishReason']]
     damage_source = dict(zip(bot_killed_episodes, sources)).get(episode_id, '')
+    # UE may exit immediately after the summary is written, truncating the last
+    # terminal-source log line. A complete preceding damage-source line is still
+    # direct evidence for a one-episode Run; label the weaker provenance.
+    if not damage_source and len(bot_killed_episodes) == 1:
+        damage_lines = re.findall(r'\[DroneDamageSource\].*?source=(\w+)', log)
+        if damage_lines:
+            damage_source = damage_lines[-1] + '_damage_log_only'
     if 'BotKilledByDrone' in record['FinishReason'] and not damage_source:
         damage_source = 'UNRESOLVED'
     positions = {int(r['world_step']): (float(r['bot_x']), float(r['bot_y'])) for r in step_rows}
@@ -132,6 +139,25 @@ def main():
                                'V1MeanReturn': a['MeanReturn'], 'V2MeanReturn': b['MeanReturn'],
                                'V2MinusV1Return': b['MeanReturn']-a['MeanReturn']})
     write_csv(OUT/'paired_training_seeds.csv', comparison)
+    episode_lookup = {(r['PolicySourceRunId'], r['EpisodeSeed']): r for r in all_rows}
+    paired_episodes = []
+    for pair in comparison:
+        for eval_seed in config['evaluation_seeds']:
+            v1 = episode_lookup[(pair['V1SourceRun'], eval_seed)]
+            v2 = episode_lookup[(pair['V2SourceRun'], eval_seed)]
+            empty1 = episode_lookup[(8624, eval_seed)]
+            empty2 = episode_lookup[(8625, eval_seed)]
+            cover = episode_lookup[(8623, eval_seed)]
+            paired_episodes.append({
+                'TrainingSeed': pair['TrainingSeed'], 'CheckpointEpisodes': pair['CheckpointEpisodes'],
+                'EpisodeSeed': eval_seed, 'V1RunId': v1['RunId'], 'V2RunId': v2['RunId'],
+                'V1FinishReason': v1['FinishReason'], 'V2FinishReason': v2['FinishReason'],
+                'EmptyV1FinishReason': empty1['FinishReason'], 'EmptyV2FinishReason': empty2['FinishReason'],
+                'CoverThenGoalFinishReason': cover['FinishReason'],
+                'V1Return': v1['Return'], 'V2Return': v2['Return'],
+                'EmptyV1Return': empty1['Return'], 'EmptyV2Return': empty2['Return'],
+                'CoverThenGoalReturn': cover['Return']})
+    write_csv(OUT/'paired_eval_seeds.csv', paired_episodes)
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -143,6 +169,15 @@ def main():
     ax.axhline(by_id[8624]['GoalRate'], color='gray', ls='--', label='Empty Q (both versions)')
     ax.set(xlabel='Completed natural training episodes',ylabel='Frozen GoalReached fraction (9 eval seeds)',ylim=(-.05,1.05))
     ax.legend(); fig.tight_layout(); fig.savefig(OUT/'goal_by_episode_checkpoint.png'); plt.close(fig)
+    fig, ax = plt.subplots(figsize=(8,4))
+    for version, color in ((1,'#2464a4'),(2,'#d2672d')):
+        for seed in (11020,11021,11022):
+            pair = sorted((r for r in comparison if r['TrainingSeed']==seed), key=lambda r:r['CheckpointEpisodes'])
+            ax.plot([2,5], [r[f'V{version}MeanReturn'] for r in pair], marker='o', color=color, alpha=.5)
+    ax.axhline(by_id[8624]['MeanReturn'], color='gray', ls='--', label='Empty Q')
+    ax.axhline(by_id[8623]['MeanReturn'], color='green', ls=':', label='CoverThenGoal')
+    ax.set(xlabel='Completed natural training episodes',ylabel='Mean frozen episode return (9 eval seeds)')
+    ax.legend(); fig.tight_layout(); fig.savefig(OUT/'return_by_episode_checkpoint.png'); plt.close(fig)
     print(json.dumps({'models': models, 'paired': comparison}, indent=2))
 
 
