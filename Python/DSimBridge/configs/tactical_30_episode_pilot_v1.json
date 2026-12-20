@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "study": "TacticalMediumV2_30NaturalEpisodes_v1",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "scenario_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
+  "training": {
+    "run_ids": [8900, 8901, 8902, 8903, 8904, 8905],
+    "order": "seed 12020 v1/v2, seed 12021 v1/v2, seed 12022 v1/v2",
+    "seed_bases": [12020, 12021, 12022],
+    "state_versions": [1, 2],
+    "naturally_completed_episodes": 30,
+    "checkpoint_episodes": [0, 10, 30],
+    "alpha": 0.3,
+    "gamma": 0.95,
+    "epsilon": 0.2,
+    "shared_q_barrier": "one natural episode",
+    "clock": "fixed_60_hz_paced",
+    "arena_count": 1,
+    "initial_q": "fresh_empty"
+  },
+  "evaluation": {
+    "development_episode_seeds": [9720, 9721, 9722, 9730, 9820],
+    "new_run_id_formula": "8910 + 5 * policy_index + evaluation_seed_index; policy_index 0..11 for six training runs at episodes 10/30, then 12..13 for empty-Q v1/v2",
+    "frozen": true,
+    "epsilon": 0,
+    "q_updates": 0,
+    "clock": "fixed_60_hz_paced",
+    "arena_count": 1,
+    "controls": ["historical TowardGoal", "historical CoverThenGoal", "new empty-Q v1", "new empty-Q v2"]
+  },
+  "reserved_holdout_seeds": [19900, 29900],
+  "analysis": {
+    "primary_replicate": "independent training seed (n=3)",
+    "primary_metric": "frozen GoalReached fraction over five common development EpisodeSeeds",
+    "secondary_metrics": ["BotKilledByDrone", "return", "goal_progress_cm", "simulated_duration", "action_distribution", "state_action_visitation", "sampled_physical_cover_blocked_seconds"],
+    "learning_curve_axes": ["completed natural episodes", "actual committed Q updates"],
+    "budget_note": "same episode count does not imply equal Q updates",
+    "decision_rule": "Technical pilot may pass while scientific 300-episode quality study remains unjustified if empty-Q or scripted controls retain a success ceiling. Do not select best seed or checkpoint."
+  }
+}

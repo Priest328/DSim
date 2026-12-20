@@ -30,7 +30,7 @@ def valid_hybrid_pilot(args) -> bool:
 def valid_tactical_medium_fixed_pilot(args) -> bool:
     """Only the frozen one-arena Tactical Medium V2 profile may combine fixed clock and shared Q."""
     boundary_checkpoints = getattr(args, 'shared_q_episode_checkpoint_targets', None) == (60, 120)
-    episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) == (2, 5)
+    episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) in ((2, 5), (10, 30))
     frozen_evaluation = args.shared_q_evaluation_checkpoint is not None
     budget_mode = (args.shared_q_total_actions is not None and
                    1 <= args.shared_q_total_actions <= 120 and not boundary_checkpoints and
@@ -40,7 +40,7 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
                        4 <= args.episodes <= 5 and args.exact_episode_limit)
     episode_mode = (args.shared_q_total_actions is None and not boundary_checkpoints and
                     episode_checkpoints and not frozen_evaluation and
-                    args.episodes == 5 and args.exact_episode_limit)
+                    args.episodes == args.shared_q_episode_checkpoints[-1] and args.exact_episode_limit)
     evaluation_mode = (args.shared_q_total_actions is None and not boundary_checkpoints and
                        not episode_checkpoints and frozen_evaluation and
                        1 <= args.episodes <= 5 and args.exact_episode_limit)
@@ -64,7 +64,7 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
             args.attack_v2_duration == 3 and args.attack_v2_aim_offset_z == -32 and
             args.deterministic_bt_service and args.quantize_fixed_timers and
             args.quantize_nav_block_detection and args.trace_fixed_steps and
-            1 <= args.episodes <= 25)
+            1 <= args.episodes <= 30)
 
 
 def main() -> None:

@@ -71,6 +71,12 @@ class HybridPilotGuardTests(unittest.TestCase):
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**frozen)))
         self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(episodes | {'episodes': 4}))))
         self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(frozen | {'shared_q_episode_checkpoints': (2, 5)}))))
+        thirty = episodes | {'shared_q_episode_checkpoints': (10, 30), 'episodes': 30}
+        self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**thirty)))
+        for invalid in ((10, 29), (2, 30), (10, 31)):
+            self.assertFalse(valid_tactical_medium_fixed_pilot(
+                Namespace(**(thirty | {'shared_q_episode_checkpoints': invalid}))))
+        self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(thirty | {'episodes': 29}))))
         for key, invalid in [('episodes', 3), ('shared_q_total_actions', 60),
                              ('exact_episode_limit', False),
                              ('shared_q_episode_checkpoint_targets', (60, 100))]:

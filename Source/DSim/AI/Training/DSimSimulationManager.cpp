@@ -536,8 +536,9 @@ void ADSimSimulationManager::StartExperiment()
 		(bSharedQEvaluationOnly ? (bTacticalCheckpointProtocol || bTacticalEpisodeProtocol ||
 			!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount < 1 || PairConfigs[0].EpisodesCount > 5 ||
 			!FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit"))) :
-			bTacticalEpisodeProtocol ? (TacticalEpisodeCheckpoints != TEXT("2,5") || bTacticalCheckpointProtocol ||
-				!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount != 5 ||
+			bTacticalEpisodeProtocol ? (!(TacticalEpisodeCheckpoints == TEXT("2,5") && PairConfigs[0].EpisodesCount == 5 ||
+				TacticalEpisodeCheckpoints == TEXT("10,30") && PairConfigs[0].EpisodesCount == 30) || bTacticalCheckpointProtocol ||
+				!SharedQActionBudgets.IsEmpty() ||
 				!FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit"))) :
 			bTacticalCheckpointProtocol ? (TacticalCheckpointTargets != TEXT("60,120") ||
 				!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount < 4 || PairConfigs[0].EpisodesCount > 5) :
