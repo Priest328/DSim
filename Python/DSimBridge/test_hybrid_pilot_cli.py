@@ -1,7 +1,7 @@
 import unittest
 from argparse import Namespace
 
-from cpp_smoke import valid_hybrid_pilot
+from cpp_smoke import valid_hybrid_pilot, valid_tactical_medium_fixed_pilot
 
 
 class HybridPilotGuardTests(unittest.TestCase):
@@ -35,3 +35,30 @@ class HybridPilotGuardTests(unittest.TestCase):
                              ("trace_fixed_steps", False),
                              ("shared_q_evaluation_checkpoint", "model.json")):
             self.assertFalse(valid_hybrid_pilot(Namespace(**(options | {key: invalid}))), key)
+
+    def test_tactical_medium_requires_frozen_single_arena_profile(self):
+        options = dict(hybrid_tactical_medium_pilot=True, shared_q=True,
+                       benchmark_arenas=1, pair_limit=1, goal_only=False,
+                       difficulty='Medium', difficulty_pairs='0', fixed_simulation_fps=60,
+                       time_scale=1, max_fps=None, sync_episodes=1, sync_transitions=None,
+                       fixed_actions=None, shared_q_total_actions=60,
+                       shared_q_evaluation_checkpoint=None, shared_q_scripted_control=False,
+                       seeded_training_rng=True, all_pairs_rl=True, reward_version=2,
+                       observation_version=2, stable_cover=True, drone_physical_collision=True,
+                       autonomous_hornbeam_probe=True, drone_local_avoidance_probe=True,
+                       autonomous_cover_attack_probe=True, autonomous_exposed_route_probe=True,
+                       trace_navigation=True, tactical_goal_v2=True,
+                       tactical_goal_distance_cm=3000, tactical_lateral_offset_cm=600,
+                       tactical_bot_speed=-1, attack_dive_version=2,
+                       attack_v2_horizon=1.5, attack_v2_correction=0.1,
+                       attack_v2_turn_rate=180, attack_v2_duration=3,
+                       attack_v2_aim_offset_z=-32, deterministic_bt_service=True,
+                       quantize_fixed_timers=True, quantize_nav_block_detection=True,
+                       trace_fixed_steps=True, episodes=5)
+        self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**options)))
+        for key, invalid in (("benchmark_arenas", 2), ("goal_only", True),
+                             ("fixed_simulation_fps", 30), ("shared_q_total_actions", 121),
+                             ("sync_episodes", 2), ("tactical_lateral_offset_cm", 0),
+                             ("attack_dive_version", 1), ("quantize_fixed_timers", False),
+                             ("shared_q_evaluation_checkpoint", "model.json")):
+            self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(options | {key: invalid}))), key)

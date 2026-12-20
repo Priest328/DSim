@@ -356,6 +356,8 @@ void ADSimSimulationManager::BeginPlay()
 		{
 			if (!Tokens[PairIndex].IsNumeric() || FCString::Atoi(*Tokens[PairIndex]) < 1)
 				UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid action budget pair=%d"), PairIndex);
+			if (FParse::Param(FCommandLine::Get(), TEXT("DSimHybridTacticalMediumPilot")) && FCString::Atoi(*Tokens[PairIndex]) > 120)
+				UE_LOG(LogTemp, Fatal, TEXT("[HybridTacticalMedium] Action budget exceeds 120"));
 			SharedQActionBudgets.Add(FCString::Atoi(*Tokens[PairIndex]));
 			PairConfigs[PairIndex].EpisodesCount = 1000000;
 		}
@@ -500,8 +502,10 @@ void ADSimSimulationManager::StartExperiment()
 	const bool bHybridGoalOnlyPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot"));
 	const bool bHybridGoalOnlyTwoArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot"));
 	const bool bHybridGoalOnlyFourArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot"));
-	const bool bHybridPilot = bHybridGoalOnlyPilot || bHybridGoalOnlyTwoArenaPilot || bHybridGoalOnlyFourArenaPilot;
-	if (bHybridPilot && (static_cast<int32>(bHybridGoalOnlyPilot) + static_cast<int32>(bHybridGoalOnlyTwoArenaPilot) +
+	const bool bHybridTacticalMediumPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridTacticalMediumPilot"));
+	const bool bHybridGoalOnly = bHybridGoalOnlyPilot || bHybridGoalOnlyTwoArenaPilot || bHybridGoalOnlyFourArenaPilot;
+	const bool bHybridPilot = bHybridGoalOnly || bHybridTacticalMediumPilot;
+	if (bHybridGoalOnly && (static_cast<int32>(bHybridGoalOnlyPilot) + static_cast<int32>(bHybridGoalOnlyTwoArenaPilot) +
 		static_cast<int32>(bHybridGoalOnlyFourArenaPilot) != 1 ||
 		!bSharedQLearner || bSharedQEvaluationOnly || bSharedQScriptedControl ||
 		!bSharedQEpisodeBarrier || SharedQInterval != 1 ||
@@ -512,6 +516,45 @@ void ADSimSimulationManager::StartExperiment()
 		!bQuantizeFixedTimers || !bTraceFixedSteps || !FixedActionBudgets.IsEmpty() ||
 		!SharedQActionBudgets.IsEmpty() || bFixedTimeoutProbe || bFixedTrainingPilot))
 		UE_LOG(LogTemp, Fatal, TEXT("[HybridPilot] Requires exactly one, two or four GoalOnly fixed-60-Hz shared-Q training arenas with one-episode barrier and deterministic timing controls"));
+	FString TacticalActionBudget;
+	FString TacticalDifficulty, TacticalDifficultyPairs;
+	float TacticalGoalDistance = 0.f, TacticalLateralOffset = 0.f, TacticalBotSpeed = 0.f;
+	const auto HasFrozenTacticalValue = [](const TCHAR* Key, float Expected)
+	{
+		float Actual = 0.f;
+		return FParse::Value(FCommandLine::Get(), Key, Actual) && FMath::IsNearlyEqual(Actual, Expected);
+	};
+	if (bHybridTacticalMediumPilot && (bHybridGoalOnly || !bSharedQLearner || bSharedQEvaluationOnly || bSharedQScriptedControl ||
+		!bSharedQEpisodeBarrier || SharedQInterval != 1 || BenchmarkArenaCount != 1 || RequestedFixedSimulationFPS != 60 ||
+		!PairConfigs.IsValidIndex(0) || !PairConfigs[0].bEnabled ||
+		!FMath::IsNearlyEqual(PairConfigs[0].EpisodeTimeoutSeconds, 65.f) ||
+		!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficulty="), TacticalDifficulty) || TacticalDifficulty != TEXT("Medium") ||
+		!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyPairs="), TacticalDifficultyPairs) || TacticalDifficultyPairs != TEXT("0") ||
+		!FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQActionBudgets="), TacticalActionBudget) ||
+		!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalGoalDistanceCm="), TacticalGoalDistance) ||
+		!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalLateralOffsetCm="), TacticalLateralOffset) ||
+		!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalBotSpeedCmS="), TacticalBotSpeed) ||
+		!FMath::IsNearlyEqual(TacticalGoalDistance, 3000.f) || !FMath::IsNearlyEqual(TacticalLateralOffset, 600.f) ||
+		!FMath::IsNearlyEqual(TacticalBotSpeed, -1.f) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousHornbeamProbe")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimDroneLocalAvoidanceProbe")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousCoverAttackProbe")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousExposedRouteProbe")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalGoalV2")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimReachableLocalGoalV2")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalCoverPointV2")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveV2")) ||
+		!HasFrozenTacticalValue(TEXT("DSimAttackV2Horizon="), 1.5f) ||
+		!HasFrozenTacticalValue(TEXT("DSimAttackV2Correction="), 0.1f) ||
+		!HasFrozenTacticalValue(TEXT("DSimAttackV2TurnRate="), 180.f) ||
+		!HasFrozenTacticalValue(TEXT("DSimAttackV2Duration="), 3.f) ||
+		!HasFrozenTacticalValue(TEXT("DSimAttackV2AimOffsetZ="), -32.f) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimDeterministicBTService")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimQuantizeNavBlockDetection")) ||
+		!bQuantizeFixedTimers || !bTraceFixedSteps || !FixedActionBudgets.IsEmpty() ||
+		bFixedTimeoutProbe || bFixedTrainingPilot))
+		UE_LOG(LogTemp, Fatal, TEXT("[HybridTacticalMedium] Requires the frozen one-arena Tactical Medium V2 fixed-60-Hz shared-Q profile"));
 	if (bFixedTimeoutProbe && (RequestedFixedSimulationFPS <= 0 || !FixedActionBudgets.IsEmpty() ||
 		BenchmarkArenaCount != 1 || !FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Timeout probe requires one GoalOnly fixed-clock arena and no action quota"));
@@ -898,7 +941,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		if (!FixedActionBudgets.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")) ||
 			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot")) ||
 			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot")) ||
-			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot")))
+			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridTacticalMediumPilot")))
 		{
 			Agent->OnTransitionCompleted.RemoveAll(this);
 			Agent->OnTransitionCompleted.AddUObject(this, &ADSimSimulationManager::HandleFixedWorkloadTransition);
@@ -1077,7 +1121,8 @@ void ADSimSimulationManager::HandleFixedWorkloadTransition(const FDSimStepResult
 	if ((FixedActionBudgets.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")) &&
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot")) &&
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot")) &&
-		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot"))) || !PairRuntimes.IsValidIndex(PairIndex) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot")) &&
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridTacticalMediumPilot"))) || !PairRuntimes.IsValidIndex(PairIndex) ||
 		!PairConfigs.IsValidIndex(PairIndex)) return;
 	FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
 	if (Result.Id.Agent.RunId != RunId || Result.Id.EpisodeId != Runtime.CurrentEpisodeId ||

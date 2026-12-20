@@ -27,6 +27,31 @@ def valid_hybrid_pilot(args) -> bool:
             args.max_fps in (None, 0) and 1 <= args.episodes <= 10)
 
 
+def valid_tactical_medium_fixed_pilot(args) -> bool:
+    """Only the frozen one-arena Tactical Medium V2 profile may combine fixed clock and shared Q."""
+    return (args.hybrid_tactical_medium_pilot and args.shared_q and
+            args.benchmark_arenas == args.pair_limit == 1 and not args.goal_only and
+            args.difficulty == 'Medium' and args.difficulty_pairs == '0' and
+            args.fixed_simulation_fps == 60 and args.time_scale == 1 and
+            args.max_fps in (None, 0) and args.sync_episodes == 1 and
+            args.sync_transitions is None and args.fixed_actions is None and
+            args.shared_q_total_actions is not None and 1 <= args.shared_q_total_actions <= 120 and
+            args.shared_q_evaluation_checkpoint is None and not args.shared_q_scripted_control and
+            args.seeded_training_rng and args.all_pairs_rl and args.reward_version == 2 and
+            args.observation_version == 2 and args.stable_cover and
+            args.drone_physical_collision and args.autonomous_hornbeam_probe and
+            args.drone_local_avoidance_probe and args.autonomous_cover_attack_probe and
+            args.autonomous_exposed_route_probe and args.trace_navigation and
+            args.tactical_goal_v2 and args.tactical_goal_distance_cm == 3000 and
+            args.tactical_lateral_offset_cm == 600 and args.tactical_bot_speed == -1 and
+            args.attack_dive_version == 2 and args.attack_v2_horizon == 1.5 and
+            args.attack_v2_correction == 0.1 and args.attack_v2_turn_rate == 180 and
+            args.attack_v2_duration == 3 and args.attack_v2_aim_offset_z == -32 and
+            args.deterministic_bt_service and args.quantize_fixed_timers and
+            args.quantize_nav_block_detection and args.trace_fixed_steps and
+            1 <= args.episodes <= 25)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", type=int, required=True)
@@ -96,6 +121,7 @@ def main() -> None:
     parser.add_argument('--hybrid-goalonly-pilot', action='store_true', help='Narrow one-arena fixed-60-Hz shared-Q episode-barrier compatibility probe')
     parser.add_argument('--hybrid-goalonly-two-arena-pilot', action='store_true', help='Narrow two-arena GoalOnly fixed-60-Hz shared-Q compatibility probe')
     parser.add_argument('--hybrid-goalonly-four-arena-pilot', action='store_true', help='Narrow four-arena GoalOnly fixed-60-Hz shared-Q compatibility probe')
+    parser.add_argument('--hybrid-tactical-medium-pilot', action='store_true', help='Narrow one-arena frozen Tactical Medium V2 fixed-60-Hz shared-Q training probe')
     parser.add_argument('--shared-q-scripted-control', action='store_true', help='Diagnostic fixed TowardGoal action choice with real shared-Q updates')
     parser.add_argument('--shared-q-action-audit', action='store_true', help='Log selected shared-Q state, Q values, action and cover observation')
     parser.add_argument('--sync-transitions', type=int, help='Per-arena accepted-transition interval')
@@ -166,11 +192,14 @@ def main() -> None:
         parser.error('Drone offset requires Medium and a finite -5000..5000 cm value')
     if args.intermediate_threat and (args.difficulty != 'Medium' or args.benchmark_arenas != 1 or args.drone_offset_x is not None or args.goal_only or args.fixed_simulation_fps is not None):
         parser.error('Intermediate threat requires one Medium arena, standard clock and no other spawn override')
-    if args.shared_q_state_version == 2 and (not args.shared_q or args.fixed_simulation_fps is not None):
+    tactical_hybrid = args.hybrid_tactical_medium_pilot
+    if args.shared_q_state_version == 2 and (not args.shared_q or
+                                              (args.fixed_simulation_fps is not None and not tactical_hybrid)):
         parser.error('Threat-aware shared-Q state requires ordinary shared Q; hybrid clock is not validated')
-    hybrid_pilot = args.hybrid_goalonly_pilot or args.hybrid_goalonly_two_arena_pilot or args.hybrid_goalonly_four_arena_pilot
+    goalonly_hybrid = args.hybrid_goalonly_pilot or args.hybrid_goalonly_two_arena_pilot or args.hybrid_goalonly_four_arena_pilot
+    hybrid_pilot = goalonly_hybrid or tactical_hybrid
     if sum((args.hybrid_goalonly_pilot, args.hybrid_goalonly_two_arena_pilot,
-            args.hybrid_goalonly_four_arena_pilot)) > 1:
+            args.hybrid_goalonly_four_arena_pilot, tactical_hybrid)) > 1:
         parser.error('Choose one hybrid pilot scope')
     if args.shared_q:
         sync_interval = args.sync_transitions if args.sync_transitions is not None else args.sync_episodes
@@ -191,8 +220,10 @@ def main() -> None:
             parser.error('Invalid shared Q hyperparameters')
     elif args.sync_transitions is not None or args.sync_episodes is not None or args.shared_q_evaluation_checkpoint is not None or args.shared_q_total_actions is not None or args.shared_q_scripted_control or hybrid_pilot:
         parser.error('A synchronization interval requires --shared-q')
-    if hybrid_pilot and not valid_hybrid_pilot(args):
+    if goalonly_hybrid and not valid_hybrid_pilot(args):
         parser.error('Hybrid pilot requires its exact GoalOnly arena count, fresh shared Q, one-episode barrier, fixed 60 Hz and deterministic timing controls')
+    if tactical_hybrid and not valid_tactical_medium_fixed_pilot(args):
+        parser.error('Tactical hybrid pilot requires the frozen one-arena Medium V2 profile, fresh shared Q, an action budget and deterministic fixed 60 Hz')
     if args.max_fps is not None and not 0 <= args.max_fps <= 240:
         parser.error('max-fps must be 0..240')
     if args.fixed_simulation_fps is not None and not 1 <= args.fixed_simulation_fps <= 240:
@@ -293,6 +324,8 @@ def main() -> None:
             command.append('-DSimHybridGoalOnlyTwoArenaPilot')
         if args.hybrid_goalonly_four_arena_pilot:
             command.append('-DSimHybridGoalOnlyFourArenaPilot')
+        if args.hybrid_tactical_medium_pilot:
+            command.append('-DSimHybridTacticalMediumPilot')
         if args.shared_q_scripted_control:
             command.append('-DSimSharedQScriptedTowardGoal')
         if args.shared_q_evaluation_checkpoint:
@@ -475,6 +508,7 @@ def main() -> None:
         "hybrid_goalonly_pilot": args.hybrid_goalonly_pilot,
         "hybrid_goalonly_two_arena_pilot": args.hybrid_goalonly_two_arena_pilot,
         "hybrid_goalonly_four_arena_pilot": args.hybrid_goalonly_four_arena_pilot,
+        "hybrid_tactical_medium_pilot": args.hybrid_tactical_medium_pilot,
         "shared_q_scripted_control": args.shared_q_scripted_control,
         "synchronization_interval": {"transitions_per_arena": args.sync_transitions, "episodes_per_arena": args.sync_episodes},
         "shared_q_hyperparameters": {"alpha": args.shared_q_alpha, "gamma": args.shared_q_gamma, "epsilon": args.shared_q_epsilon} if args.shared_q else None,
