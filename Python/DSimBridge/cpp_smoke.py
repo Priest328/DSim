@@ -29,13 +29,18 @@ def valid_hybrid_pilot(args) -> bool:
 
 def valid_tactical_medium_fixed_pilot(args) -> bool:
     """Only the frozen one-arena Tactical Medium V2 profile may combine fixed clock and shared Q."""
+    boundary_checkpoints = getattr(args, 'shared_q_episode_checkpoint_targets', None) == (60, 120)
+    budget_mode = (args.shared_q_total_actions is not None and
+                   1 <= args.shared_q_total_actions <= 120 and not boundary_checkpoints)
+    checkpoint_mode = (args.shared_q_total_actions is None and boundary_checkpoints and
+                       4 <= args.episodes <= 8)
     return (args.hybrid_tactical_medium_pilot and args.shared_q and
             args.benchmark_arenas == args.pair_limit == 1 and not args.goal_only and
             args.difficulty == 'Medium' and args.difficulty_pairs == '0' and
             args.fixed_simulation_fps == 60 and args.time_scale == 1 and
             args.max_fps in (None, 0) and args.sync_episodes == 1 and
             args.sync_transitions is None and args.fixed_actions is None and
-            args.shared_q_total_actions is not None and 1 <= args.shared_q_total_actions <= 120 and
+            (budget_mode or checkpoint_mode) and
             args.shared_q_evaluation_checkpoint is None and not args.shared_q_scripted_control and
             args.seeded_training_rng and args.all_pairs_rl and args.reward_version == 2 and
             args.observation_version == 2 and args.stable_cover and
@@ -132,6 +137,8 @@ def main() -> None:
     parser.add_argument('--shared-q-state-version', type=int, choices=(1, 2), default=1)
     parser.add_argument('--shared-q-evaluation-checkpoint', type=Path)
     parser.add_argument('--shared-q-total-actions', type=int, help='Exact accepted-action budget across shared-Q collectors')
+    parser.add_argument('--shared-q-episode-checkpoint-targets', type=lambda value: tuple(int(x) for x in value.split(',')),
+                        help='Episode-boundary snapshots near committed-update targets; tactical pilot supports 60,120')
     parser.add_argument('--deterministic-bt-service', action='store_true', help='Opt-in fixed RL decision-service interval')
     parser.add_argument('--quantize-fixed-timers', action='store_true', help='Avoid 1/60 s float ties in fixed-clock world timers')
     parser.add_argument("--seeded-training-rng", action="store_true")
@@ -193,6 +200,8 @@ def main() -> None:
     if args.intermediate_threat and (args.difficulty != 'Medium' or args.benchmark_arenas != 1 or args.drone_offset_x is not None or args.goal_only or args.fixed_simulation_fps is not None):
         parser.error('Intermediate threat requires one Medium arena, standard clock and no other spawn override')
     tactical_hybrid = args.hybrid_tactical_medium_pilot
+    if args.shared_q_episode_checkpoint_targets is not None and not tactical_hybrid:
+        parser.error('Episode checkpoint targets require the guarded tactical fixed-step pilot')
     if args.shared_q_state_version == 2 and (not args.shared_q or
                                               (args.fixed_simulation_fps is not None and not tactical_hybrid)):
         parser.error('Threat-aware shared-Q state requires ordinary shared Q; hybrid clock is not validated')
@@ -223,7 +232,7 @@ def main() -> None:
     if goalonly_hybrid and not valid_hybrid_pilot(args):
         parser.error('Hybrid pilot requires its exact GoalOnly arena count, fresh shared Q, one-episode barrier, fixed 60 Hz and deterministic timing controls')
     if tactical_hybrid and not valid_tactical_medium_fixed_pilot(args):
-        parser.error('Tactical hybrid pilot requires the frozen one-arena Medium V2 profile, fresh shared Q, an action budget and deterministic fixed 60 Hz')
+        parser.error('Tactical hybrid pilot requires the frozen one-arena Medium V2 profile and a guarded action budget or episode-boundary checkpoint targets')
     if args.max_fps is not None and not 0 <= args.max_fps <= 240:
         parser.error('max-fps must be 0..240')
     if args.fixed_simulation_fps is not None and not 1 <= args.fixed_simulation_fps <= 240:
@@ -332,6 +341,8 @@ def main() -> None:
             command.append(f'-DSimSharedQEvaluationCheckpoint={args.shared_q_evaluation_checkpoint.resolve()}')
         if args.shared_q_total_actions is not None:
             command.append('-DSimSharedQActionBudgets=' + ','.join(map(str, episode_budgets(args.shared_q_total_actions, args.benchmark_arenas))))
+        if args.shared_q_episode_checkpoint_targets is not None:
+            command.append('-DSimSharedQEpisodeCheckpointTargets=' + ','.join(map(str, args.shared_q_episode_checkpoint_targets)))
     if args.deterministic_bt_service:
         command.append('-DSimDeterministicBTService')
     if args.quantize_fixed_timers:
@@ -515,6 +526,7 @@ def main() -> None:
         "shared_q_evaluation_checkpoint": str(args.shared_q_evaluation_checkpoint.resolve()) if args.shared_q_evaluation_checkpoint else None,
         "shared_q_evaluation_checkpoint_sha256": hashlib.sha256(args.shared_q_evaluation_checkpoint.read_bytes()).hexdigest() if args.shared_q_evaluation_checkpoint else None,
         "shared_q_action_budgets": episode_budgets(args.shared_q_total_actions, args.benchmark_arenas) if args.shared_q_total_actions is not None else None,
+        "shared_q_episode_checkpoint_targets": args.shared_q_episode_checkpoint_targets,
         "deterministic_bt_service": args.deterministic_bt_service,
         "quantize_fixed_timers": args.quantize_fixed_timers,
         "insights_trace": args.insights_trace,
@@ -628,6 +640,9 @@ def main() -> None:
         "evaluation_table_sha256_after": hashlib.sha256(args.evaluation_table.read_bytes()).hexdigest() if args.evaluation_table else None}, indent=2), encoding="utf-8")
     if args.evaluation_table and hashlib.sha256(args.evaluation_table.read_bytes()).hexdigest() != table_hash:
         raise RuntimeError("Evaluation modified the input Q table")
+    if args.shared_q_episode_checkpoint_targets is not None:
+        from shared_q_budget_checkpoints import write_boundary_index
+        write_boundary_index(out, args.shared_q_episode_checkpoint_targets)
     if args.difficulty:
         with log.open(encoding="utf-8", errors="replace") as file:
             actual = [line.strip() for line in file if "[ScenarioDifficulty] run=" in line]

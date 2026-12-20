@@ -1,0 +1,42 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from shared_q_budget_checkpoints import select_boundary_checkpoints, write_boundary_index
+
+
+class BoundaryCheckpointTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.run = Path(self.temp.name)
+        (self.run / 'run_summary.json').write_text(json.dumps({
+            'Complete': True, 'ErrorCount': 0, 'ActiveArenaCount': 1,
+            'RunId': 1, 'GitSHA': 'example'}))
+        for version, updates in [(0, 0), (1, 31), (2, 73), (3, 137)]:
+            (self.run / f'shared_q_policy_v{version:04d}.json').write_text(json.dumps({
+                'AppliedTransitions': updates, 'PolicyVersion': version, 'QHashSHA1': str(updates),
+                'Collectors': [{'CommittedUpdates': updates, 'ExecutedActions': updates,
+                                'LastTerminal': version > 0, 'LastEpisode': version,
+                                'CompletedEpisodes': version, 'PolicyVersion': version}]}))
+
+    def test_selects_first_published_natural_boundaries(self):
+        index = select_boundary_checkpoints(self.run, (60, 120))
+        self.assertEqual([x['actual_committed_updates'] for x in index['snapshots']], [73, 137])
+        self.assertEqual([x['episode_id'] for x in index['snapshots']], [2, 3])
+        self.assertTrue(all(x['published_to_actors'] for x in index['snapshots']))
+        path = write_boundary_index(self.run, (60, 120))
+        self.assertEqual(json.loads(path.read_text()), index)
+        with self.assertRaises(FileExistsError):
+            write_boundary_index(self.run, (60, 120))
+
+    def test_rejects_missing_target_or_uncommitted_snapshot(self):
+        with self.assertRaises(ValueError):
+            select_boundary_checkpoints(self.run, (60, 200))
+        path = self.run / 'shared_q_policy_v0002.json'
+        data = json.loads(path.read_text())
+        data['Collectors'][0]['CommittedUpdates'] = 72
+        path.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            select_boundary_checkpoints(self.run, (60, 120))

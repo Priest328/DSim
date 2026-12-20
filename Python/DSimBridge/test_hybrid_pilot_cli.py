@@ -42,6 +42,7 @@ class HybridPilotGuardTests(unittest.TestCase):
                        difficulty='Medium', difficulty_pairs='0', fixed_simulation_fps=60,
                        time_scale=1, max_fps=None, sync_episodes=1, sync_transitions=None,
                        fixed_actions=None, shared_q_total_actions=60,
+                       shared_q_episode_checkpoint_targets=None,
                        shared_q_evaluation_checkpoint=None, shared_q_scripted_control=False,
                        seeded_training_rng=True, all_pairs_rl=True, reward_version=2,
                        observation_version=2, stable_cover=True, drone_physical_collision=True,
@@ -56,6 +57,12 @@ class HybridPilotGuardTests(unittest.TestCase):
                        quantize_fixed_timers=True, quantize_nav_block_detection=True,
                        trace_fixed_steps=True, episodes=5)
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**options)))
+        boundary = options | {'shared_q_total_actions': None,
+                              'shared_q_episode_checkpoint_targets': (60, 120), 'episodes': 6}
+        self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**boundary)))
+        for key, invalid in [('episodes', 3), ('shared_q_total_actions', 60),
+                             ('shared_q_episode_checkpoint_targets', (60, 100))]:
+            self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(boundary | {key: invalid}))), key)
         for key, invalid in (("benchmark_arenas", 2), ("goal_only", True),
                              ("fixed_simulation_fps", 30), ("shared_q_total_actions", 121),
                              ("sync_episodes", 2), ("tactical_lateral_offset_cm", 0),
