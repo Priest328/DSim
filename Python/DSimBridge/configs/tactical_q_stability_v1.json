@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "study_id": "TacticalMediumV2_SharedQ_Stability_60_120",
+  "scenario_config": "Python/DSimBridge/configs/tactical_medium_v2.json",
+  "scenario_config_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "training_seed_bases": [10720, 10721, 10722],
+  "accepted_transition_budgets": [60, 120],
+  "state_versions": [1, 2],
+  "development_evaluation_seed_bases": [9720, 9721, 9722],
+  "reserved_holdout_seed_bases": [19900, 29900],
+  "training": {
+    "arena_count": 1,
+    "sync_episodes": 1,
+    "alpha": 0.3,
+    "gamma": 0.95,
+    "epsilon": 0.2,
+    "fresh_q_table": true
+  },
+  "evaluation": {
+    "frozen": true,
+    "epsilon": 0,
+    "q_updates": 0
+  },
+  "existing_60_transition_training_runs": {
+    "v1_seed_10720": 8440,
+    "v2_seed_10720": 8441,
+    "v1_seed_10721": 8442,
+    "v2_seed_10721": 8443
+  },
+  "decision_rule": "No representation superiority or larger study unless improvement is consistent across independent training seeds and frozen development evaluations. The holdout seeds remain unused."
+}
