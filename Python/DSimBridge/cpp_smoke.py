@@ -47,7 +47,14 @@ def main() -> None:
     parser.add_argument("--tactical-goal-v2", action="store_true", help="Opt-in reachable near-side tactical goal with path-following local targets")
     parser.add_argument("--tactical-goal-distance-cm", type=float, default=1200.0)
     parser.add_argument("--tactical-bot-speed", type=float, help="Diagnostic speed: -1 keeps Blueprint speed, 0 stationary, otherwise cm/s")
+    parser.add_argument("--tactical-lateral-offset-cm", type=float, default=0.0, help="Diagnostic route offset from Hornbeam in Y")
     parser.add_argument("--attack-dive-audit", action="store_true", help="Log StateTree attack start and physical miss geometry")
+    parser.add_argument("--attack-dive-version", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--attack-v2-horizon", type=float, default=1.5)
+    parser.add_argument("--attack-v2-correction", type=float, default=0.1)
+    parser.add_argument("--attack-v2-turn-rate", type=float, default=180.0)
+    parser.add_argument("--attack-v2-duration", type=float, default=3.0)
+    parser.add_argument("--attack-v2-aim-offset-z", type=float, default=-32.0)
     parser.add_argument("--drone-crash-probe", action="store_true", help="Run the opt-in physical tagged-wall contact automation in the game world")
     parser.add_argument("--drone-map-probe", choices=("Cover", "Trunk", "Floor"), help="Run actual map-actor collision probe")
     parser.add_argument("--drone-attack-probe", choices=("Stale", "Blocked", "CoverBlocked", "TrunkBlocked", "CoverExit", "Exposed"), help="Run opt-in attack dive integrity probe")
@@ -128,11 +135,22 @@ def main() -> None:
         parser.error('Tactical goal v2 requires the exposed Hornbeam route')
     if args.tactical_goal_v2 and not (math.isfinite(args.tactical_goal_distance_cm) and 1200 <= args.tactical_goal_distance_cm <= 5000):
         parser.error('Tactical goal distance must be 1200..5000 cm')
-    if args.tactical_bot_speed is not None and (not args.tactical_goal_v2 or not math.isfinite(args.tactical_bot_speed) or
+    if args.tactical_bot_speed is not None and (not args.autonomous_cover_attack_probe or not math.isfinite(args.tactical_bot_speed) or
                                                 not -1 <= args.tactical_bot_speed <= 600):
-        parser.error('Tactical bot speed requires goal v2 and -1..600 cm/s')
+        parser.error('Tactical bot speed requires autonomous cover attack and -1..600 cm/s')
+    if args.tactical_lateral_offset_cm != 0 and (not args.tactical_goal_v2 or not math.isfinite(args.tactical_lateral_offset_cm) or
+                                                 abs(args.tactical_lateral_offset_cm) > 1000):
+        parser.error('Tactical lateral offset requires goal v2 and at most 1000 cm')
     if args.attack_dive_audit and not args.autonomous_cover_attack_probe:
         parser.error('Attack dive audit requires the autonomous cover attack probe')
+    if args.attack_dive_version == 2 and not (args.drone_physical_collision and args.autonomous_cover_attack_probe):
+        parser.error('AttackDive V2 requires physical drone collision and the autonomous attack probe')
+    if args.attack_dive_version == 2 and not all((math.isfinite(args.attack_v2_horizon) and 0.05 <= args.attack_v2_horizon <= 3,
+        math.isfinite(args.attack_v2_correction) and 1/120 <= args.attack_v2_correction <= 1,
+        math.isfinite(args.attack_v2_turn_rate) and 1 <= args.attack_v2_turn_rate <= 720,
+        math.isfinite(args.attack_v2_duration) and 0.2 <= args.attack_v2_duration <= 8,
+        math.isfinite(args.attack_v2_aim_offset_z) and -100 <= args.attack_v2_aim_offset_z <= 100)):
+        parser.error('Invalid AttackDive V2 parameters')
     if args.shared_q_action_audit and not args.shared_q:
         parser.error('Shared-Q action audit requires --shared-q')
     if args.drone_map_probe and (not args.drone_physical_collision or args.drone_crash_probe or
@@ -317,8 +335,16 @@ def main() -> None:
                         f'-DSimTacticalGoalDistanceCm={args.tactical_goal_distance_cm}'))
     if args.tactical_bot_speed is not None:
         command.append(f'-DSimTacticalBotSpeedCmS={args.tactical_bot_speed}')
+    if args.tactical_lateral_offset_cm:
+        command.append(f'-DSimTacticalLateralOffsetCm={args.tactical_lateral_offset_cm}')
     if args.attack_dive_audit:
         command.append('-DSimAttackDiveAudit')
+    if args.attack_dive_version == 2:
+        command.extend(('-DSimAttackDiveV2', f'-DSimAttackV2Horizon={args.attack_v2_horizon}',
+                        f'-DSimAttackV2Correction={args.attack_v2_correction}',
+                        f'-DSimAttackV2TurnRate={args.attack_v2_turn_rate}',
+                        f'-DSimAttackV2Duration={args.attack_v2_duration}',
+                        f'-DSimAttackV2AimOffsetZ={args.attack_v2_aim_offset_z}'))
     if args.shared_q_action_audit:
         command.append('-DSimSharedQActionAudit')
     if not args.save_training:
@@ -427,7 +453,14 @@ def main() -> None:
         "tactical_goal_v2": args.tactical_goal_v2,
         "tactical_goal_distance_cm": args.tactical_goal_distance_cm if args.tactical_goal_v2 else None,
         "tactical_bot_speed_cm_s": args.tactical_bot_speed,
+        "tactical_lateral_offset_cm": args.tactical_lateral_offset_cm,
         "attack_dive_audit": args.attack_dive_audit,
+        "attack_dive_version": args.attack_dive_version,
+        "attack_v2_parameters": {"horizon_seconds": args.attack_v2_horizon,
+                                 "correction_seconds": args.attack_v2_correction,
+                                 "turn_degrees_per_second": args.attack_v2_turn_rate,
+                                 "max_duration_seconds": args.attack_v2_duration,
+                                 "aim_offset_z_cm": args.attack_v2_aim_offset_z} if args.attack_dive_version == 2 else None,
         "shared_q_action_audit": args.shared_q_action_audit,
         "drone_crash_probe": args.drone_crash_probe,
         "drone_map_probe": args.drone_map_probe,

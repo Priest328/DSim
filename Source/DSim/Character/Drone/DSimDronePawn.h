@@ -164,6 +164,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Drone|Attack")
 	bool TryPrepareAttackDive();
+	bool UpdateAttackDiveV2Target(float CurrentTime, bool bInitial);
 
 	UFUNCTION(BlueprintCallable, Category = "Drone|Attack")
 	EDroneAttackDiveResult TickAttackDive(float DeltaTime);
@@ -357,6 +358,18 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Drone|Attack")
 	float AttackImpactRadius = 180.f;
 
+	// AttackDive V2 is enabled only by -DSimAttackDiveV2 with physical collision.
+	UPROPERTY(EditAnywhere, Category = "Drone|Attack|V2")
+	float AttackV2PredictionHorizonSeconds = 1.5f;
+	UPROPERTY(EditAnywhere, Category = "Drone|Attack|V2")
+	float AttackV2CorrectionIntervalSeconds = 0.1f;
+	UPROPERTY(EditAnywhere, Category = "Drone|Attack|V2")
+	float AttackV2MaxTurnDegreesPerSecond = 180.f;
+	UPROPERTY(EditAnywhere, Category = "Drone|Attack|V2")
+	float AttackV2MaxDurationSeconds = 3.f;
+	UPROPERTY(EditAnywhere, Category = "Drone|Attack|V2")
+	float AttackV2AimOffsetZ = -32.f;
+
 	UPROPERTY(VisibleAnywhere, Category = "Drone|Attack")
 	bool bAttackDiveActive = false;
 
@@ -365,4 +378,7 @@ private:
 	FVector AttackDiveInitialBotLocation = FVector::ZeroVector;
 	float AttackDiveClosestBotDistance = TNumericLimits<float>::Max();
 	float AttackDiveStartWorldSeconds = 0.f;
+	float AttackV2LastCorrectionSeconds = 0.f;
+	FVector AttackV2PredictedBotLocation = FVector::ZeroVector;
+	bool bAttackDiveV2Current = false;
 };

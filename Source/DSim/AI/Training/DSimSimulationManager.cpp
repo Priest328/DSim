@@ -759,8 +759,12 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		const bool bCoverAttackProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousCoverAttackProbe"));
 		const bool bExposedRouteProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousExposedRouteProbe"));
 		const float Separation = bCoverAttackProbe ? 250.f : 800.f;
-		const FVector DroneStart(Center.X - (bExposedRouteProbe ? 700.f : Separation), Center.Y, Center.Z - 100.f);
-		const FVector BotStart(Center.X + (bExposedRouteProbe ? -400.f : Separation), Center.Y,
+		float LateralOffset = 0.f;
+		FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalLateralOffsetCm="), LateralOffset);
+		if (!FMath::IsFinite(LateralOffset) || FMath::Abs(LateralOffset) > 1000.f)
+			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] invalid lateral offset %.3f"), LateralOffset);
+		const FVector DroneStart(Center.X - (bExposedRouteProbe ? 700.f : Separation), Center.Y + LateralOffset, Center.Z - 100.f);
+		const FVector BotStart(Center.X + (bExposedRouteProbe ? -400.f : Separation), Center.Y + LateralOffset,
 			Runtime.BotSnapshot.InitialTransform.GetLocation().Z);
 		const UBoxComponent* RootBox = Cast<UBoxComponent>(Config.Drone->GetRootComponent());
 		const UCapsuleComponent* BotCapsule = Config.Bot->GetCapsuleComponent();
@@ -775,12 +779,27 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] failed to place bot or drone"));
 		if (bCoverAttackProbe)
 		{
+			FCollisionQueryParams SightParams;
+			SightParams.AddIgnoredActor(Config.Drone);
+			SightParams.AddIgnoredActor(Config.Bot);
+			FHitResult SightHit;
+			const bool bBlocked = GetWorld()->LineTraceSingleByChannel(SightHit, DroneStart, BotStart, ECC_Visibility, SightParams);
+			UE_LOG(LogTemp, Display, TEXT("[TacticalSpawnVisibility] offset=%.3f blocked=%d actor=%s start=%s end=%s"),
+				LateralOffset, bBlocked ? 1 : 0, *GetNameSafe(SightHit.GetActor()), *DroneStart.ToString(), *BotStart.ToString());
+		}
+		if (bCoverAttackProbe)
+		{
 			if (UCharacterMovementComponent* Movement = Config.Bot->GetCharacterMovement())
 			{
 				float RequestedSpeed = 200.f;
 				FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalBotSpeedCmS="), RequestedSpeed);
 				const float OriginalSpeed = Movement->MaxWalkSpeed;
 				if (RequestedSpeed >= 0.f && FMath::IsFinite(RequestedSpeed)) Movement->MaxWalkSpeed = RequestedSpeed;
+				if (RequestedSpeed == 0.f)
+				{
+					Movement->MinAnalogWalkSpeed = 0.f;
+					Movement->StopMovementImmediately();
+				}
 				UE_LOG(LogTemp, Display, TEXT("[TacticalBotSpeed] original=%.3f requested=%.3f effective=%.3f"),
 					OriginalSpeed, RequestedSpeed, Movement->MaxWalkSpeed);
 			}
@@ -794,7 +813,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 			if (!FMath::IsFinite(TacticalGoalDistance) || TacticalGoalDistance < 1200.f || TacticalGoalDistance > 5000.f)
 				UE_LOG(LogTemp, Fatal, TEXT("[TacticalGoalV2] invalid goal distance %.3f"), TacticalGoalDistance);
 			const FVector ProbeGoal(bExposedRouteProbe && FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalGoalV2"))
-				? Center.X + TacticalGoalDistance : GoalStart.X, Center.Y, GoalStart.Z);
+				? Center.X + TacticalGoalDistance : GoalStart.X, Center.Y + LateralOffset, GoalStart.Z);
 			UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
 			FNavLocation BotNav, GoalNav;
 			const bool bProjected = Nav && Nav->ProjectPointToNavigation(BotStart, BotNav, FVector(300, 300, 500)) &&
