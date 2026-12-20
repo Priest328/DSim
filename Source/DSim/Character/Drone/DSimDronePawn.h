@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DSimAttackDiveCorrectionSchedule.h"
 #include "GameFramework/Pawn.h"
 #include "DSimDronePawn.generated.h"
 
@@ -95,7 +96,8 @@ private:
 	void ResetThrottle(const FInputActionValue&);
 
 	void HandleMovementFromInput(float DeltaTime);
-	void DroneExplode();
+	enum class EDroneExplosionSource : uint8 { AttackDiveV1, AttackDiveV2, AutopilotProximity, PassiveBotOverlap, EnvironmentCollision, Other };
+	void DroneExplode(EDroneExplosionSource Source = EDroneExplosionSource::Other);
 
 	UFUNCTION()
 	void StopLogic();
@@ -379,6 +381,7 @@ private:
 	float AttackDiveClosestBotDistance = TNumericLimits<float>::Max();
 	float AttackDiveStartWorldSeconds = 0.f;
 	float AttackV2LastCorrectionSeconds = 0.f;
+	FDSimAttackDiveCorrectionSchedule AttackV2CorrectionSchedule;
 	FVector AttackV2PredictedBotLocation = FVector::ZeroVector;
 	bool bAttackDiveV2Current = false;
 };

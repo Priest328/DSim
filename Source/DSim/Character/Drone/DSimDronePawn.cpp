@@ -301,12 +301,12 @@ void ADSimDronePawn::ApplyAutopilotMovement(float DeltaTime)
 		{
 			if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
 			{
-				if (HasPhysicalLineOfSightToBot()) DroneExplode();
+				if (HasPhysicalLineOfSightToBot()) DroneExplode(EDroneExplosionSource::AutopilotProximity);
 				else UE_LOG(LogTemp, Display, TEXT("[AttackBlocked] drone=%s reason=visibility_autopilot"), *GetNameSafe(this));
 				return;
 			}
 			DSimCharacter->GetOverlappedDamage(100.0f);
-			DroneExplode();
+			DroneExplode(EDroneExplosionSource::AutopilotProximity);
 		}
 	}
 }
@@ -332,22 +332,27 @@ void ADSimDronePawn::OnDroneOverlapped(
 	if (bNewV2Contact)
 		UE_LOG(LogTemp, Display, TEXT("[AttackContact] drone=%s source=v2_physical_overlap distance_to_bot=%.3f"),
 			*GetNameSafe(this), FVector::Dist(GetActorLocation(), OtherActor->GetActorLocation()));
-	DroneExplode();
+	DroneExplode(bAttackDiveActive && bAttackDiveV2Current ? EDroneExplosionSource::AttackDiveV2 :
+		bAttackDiveActive ? EDroneExplosionSource::AttackDiveV1 : EDroneExplosionSource::PassiveBotOverlap);
 	if (bNewV2Contact && bPhysicalExplosionProcessed)
 	{
 		bAttackDiveActive = false;
-		UE_LOG(LogTemp, Display, TEXT("[AttackHit] drone=%s source=v2_physical_overlap distance_to_bot=%.3f"),
-			*GetNameSafe(this), FVector::Dist(GetActorLocation(), OtherActor->GetActorLocation()));
 	}
 }
 
-void ADSimDronePawn::DroneExplode()
+void ADSimDronePawn::DroneExplode(EDroneExplosionSource Source)
 {
 	if (!ExplodeSphereComponent)
 	{
 		return;
 	}
 	const bool bPhysicalCollision = FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision"));
+	const bool bV2Experiment = bPhysicalCollision && FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveV2"));
+	const TCHAR* SourceName = Source == EDroneExplosionSource::AttackDiveV2 ? TEXT("AttackDiveV2") :
+		Source == EDroneExplosionSource::AttackDiveV1 ? TEXT("AttackDiveV1") :
+		Source == EDroneExplosionSource::AutopilotProximity ? TEXT("AutopilotProximity") :
+		Source == EDroneExplosionSource::PassiveBotOverlap ? TEXT("PassiveBotOverlap") :
+		Source == EDroneExplosionSource::EnvironmentCollision ? TEXT("EnvironmentCollision") : TEXT("Other");
 
 	TArray<AActor*> OverlappingActors;
 	
@@ -381,8 +386,22 @@ void ADSimDronePawn::DroneExplode()
 		}
 			bTargetDamaged = true;
 			if (bPhysicalCollision) bPhysicalExplosionProcessed = true;
+			if (bV2Experiment)
+			{
+				if (Source == EDroneExplosionSource::AttackDiveV2)
+					UE_LOG(LogTemp, Display, TEXT("[AttackHit] drone=%s source=AttackDiveV2 distance_to_bot=%.3f"),
+						*GetNameSafe(this), FVector::Dist(GetActorLocation(), Actor->GetActorLocation()));
+				UE_LOG(LogTemp, Display, TEXT("[DroneDamageSource] arena=%d source=%s target=%s attack_active=%d world=%.6f distance=%.3f"),
+					ArenaId, SourceName, *GetNameSafe(Actor), bAttackDiveActive ? 1 : 0,
+					GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f,
+					FVector::Dist(GetActorLocation(), Actor->GetActorLocation()));
+				UE_LOG(LogTemp, Display, TEXT("[DroneTerminalSource] arena=%d reason=BotKilledByDrone source=%s target=%s"),
+					ArenaId, SourceName, *GetNameSafe(Actor));
+			}
 			Cast<IDroneTargetInterface>(Actor)->GetOverlappedDamage(100.0f);
-			SimulationManager->NotifyBotKilled(Actor);
+			// ADSimCharacter::GetOverlappedDamage already notifies the manager.
+			// Keep the legacy duplicate notification outside the opt-in V2 mode.
+			if (!bV2Experiment || !Cast<ADSimCharacter>(Actor)) SimulationManager->NotifyBotKilled(Actor);
 		}
 	}
 	if (bPhysicalCollision && !bTargetDamaged && bPhysicalBlockingContact)
@@ -390,6 +409,9 @@ void ADSimDronePawn::DroneExplode()
 		UE_LOG(LogTemp, Display, TEXT("[DronePhysicalCrash] arena=%d drone=%s overlaps=%d bot_damaged=0"),
 			ArenaId, *GetNameSafe(this), OverlappingActors.Num());
 		bPhysicalExplosionProcessed = true;
+		if (bV2Experiment)
+			UE_LOG(LogTemp, Display, TEXT("[DroneTerminalSource] arena=%d reason=DroneCrashed source=%s actor=%s"),
+				ArenaId, SourceName, *GetNameSafe(this));
 		SimulationManager->NotifyDroneCrashed(this);
 	}
 	else if (bPhysicalCollision && !bTargetDamaged)
@@ -452,7 +474,7 @@ void ADSimDronePawn::OnDroneHit(
 	if ((!bPhysicalCollision || Hit.bBlockingHit) && IsValid(OtherActor) && OtherActor->ActorHasTag("Environment"))
 	{
 		bPhysicalBlockingContact = bPhysicalCollision;
-		DroneExplode();
+		DroneExplode(EDroneExplosionSource::EnvironmentCollision);
 		bPhysicalBlockingContact = false;
 	}
 }
@@ -720,6 +742,9 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 		AttackV2MaxTurnDegreesPerSecond = FMath::Clamp(AttackV2MaxTurnDegreesPerSecond, 1.f, 720.f);
 		AttackV2MaxDurationSeconds = FMath::Clamp(AttackV2MaxDurationSeconds, 0.2f, 8.f);
 		AttackV2AimOffsetZ = FMath::Clamp(AttackV2AimOffsetZ, -100.f, 100.f);
+		int32 FixedFPS = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("DSimFixedSimulationFPS="), FixedFPS);
+		AttackV2CorrectionSchedule.Initialize(GFrameCounter, FixedFPS, AttackV2CorrectionIntervalSeconds);
 		FVector Predicted;
 		bV2Feasible = FDSimAttackDivePrediction::Solve(GetActorLocation(), TargetBotActor->GetActorLocation(),
 			TargetBotActor->GetVelocity(), AttackDiveSpeed, AttackV2PredictionHorizonSeconds, Predicted, V2InterceptTime);
@@ -801,8 +826,11 @@ bool ADSimDronePawn::UpdateAttackDiveV2Target(float CurrentTime, bool bInitial)
 	SetDesiredFlightTarget(AttackDiveTarget);
 	SetSafeFlightTarget(AttackDiveTarget);
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveAudit")))
-		UE_LOG(LogTemp, Display, TEXT("[AttackV2Prediction] phase=%s world=%.6f feasible=%d time=%.4f bot=%s predicted=%s impact=%s"),
-			bInitial ? TEXT("start") : TEXT("correct"), CurrentTime, bFeasible ? 1 : 0, InterceptTime,
+		UE_LOG(LogTemp, Display, TEXT("[AttackV2Prediction] phase=%s world=%.6f frame=%llu relative_step=%llu correction_index=%llu feasible=%d time=%.4f bot=%s predicted=%s impact=%s"),
+			bInitial ? TEXT("start") : TEXT("correct"), CurrentTime,
+			static_cast<unsigned long long>(GFrameCounter),
+			static_cast<unsigned long long>(AttackV2CorrectionSchedule.IsEnabled() ? GFrameCounter - AttackV2CorrectionSchedule.StartFrame : 0),
+			static_cast<unsigned long long>(AttackV2CorrectionSchedule.CorrectionIndex), bFeasible ? 1 : 0, InterceptTime,
 			*TargetBotActor->GetActorLocation().ToString(), *Predicted.ToString(), *AttackDiveTarget.ToString());
 	return true;
 }
@@ -831,8 +859,12 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 				FVector::Dist(GetActorLocation(), TargetBotActor->GetActorLocation()), *AttackV2PredictedBotLocation.ToString());
 			return EDroneAttackDiveResult::Failed;
 		}
-		if (CurrentTime - AttackV2LastCorrectionSeconds >= AttackV2CorrectionIntervalSeconds)
+		const bool bCorrectionDue = AttackV2CorrectionSchedule.IsEnabled()
+			? AttackV2CorrectionSchedule.IsDue(GFrameCounter)
+			: CurrentTime - AttackV2LastCorrectionSeconds >= AttackV2CorrectionIntervalSeconds;
+		if (bCorrectionDue)
 		{
+			AttackV2CorrectionSchedule.Consume(GFrameCounter);
 			if (!UpdateAttackDiveV2Target(CurrentTime, false))
 			{
 				bAttackDiveActive = false;
@@ -872,8 +904,9 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 					*GetNameSafe(this), DistanceToBot);
 				return EDroneAttackDiveResult::Blocked;
 			}
-			DroneExplode();
-			if (bPhysicalExplosionProcessed)
+			const bool bV2DamagePath = bAttackDiveV2Current;
+			DroneExplode(bV2DamagePath ? EDroneExplosionSource::AttackDiveV2 : EDroneExplosionSource::AttackDiveV1);
+			if (bPhysicalExplosionProcessed && !bV2DamagePath)
 				UE_LOG(LogTemp, Display, TEXT("[AttackHit] drone=%s distance_to_bot=%.2f"), *GetNameSafe(this), DistanceToBot);
 			return bPhysicalExplosionProcessed ? EDroneAttackDiveResult::Impact : EDroneAttackDiveResult::Failed;
 		}
@@ -884,7 +917,7 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 		}
 
 		bAttackDiveActive = false;
-		DroneExplode();
+		DroneExplode(EDroneExplosionSource::AttackDiveV1);
 
 		return EDroneAttackDiveResult::Impact;
 	}
@@ -979,7 +1012,7 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 					UE_LOG(LogTemp, Display, TEXT("[AttackBlocked] drone=%s reason=visibility_after_sweep"), *GetNameSafe(this));
 					return EDroneAttackDiveResult::Blocked;
 				}
-				DroneExplode();
+				DroneExplode(bAttackDiveV2Current ? EDroneExplosionSource::AttackDiveV2 : EDroneExplosionSource::AttackDiveV1);
 				return bPhysicalExplosionProcessed ? EDroneAttackDiveResult::Impact : EDroneAttackDiveResult::Failed;
 			}
 			ADSimCharacter* DSimCharacter = Cast<ADSimCharacter>(TargetBotActor);
@@ -989,7 +1022,7 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 			}
 
 			bAttackDiveActive = false;
-			DroneExplode();
+			DroneExplode(EDroneExplosionSource::AttackDiveV1);
 
 			return EDroneAttackDiveResult::Impact;
 		}
@@ -999,7 +1032,7 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 		{
 			bAttackDiveActive = false;
 			bPhysicalBlockingContact = IsValid(HitActor) && HitActor->ActorHasTag("Environment");
-			DroneExplode();
+			DroneExplode(bAttackDiveV2Current ? EDroneExplosionSource::AttackDiveV2 : EDroneExplosionSource::AttackDiveV1);
 			bPhysicalBlockingContact = false;
 			UE_LOG(LogTemp, Display, TEXT("[AttackBlocked] drone=%s actor=%s hit_to_impact=%.2f"),
 				*GetNameSafe(this), *GetNameSafe(HitActor), HitToImpactDistance);
@@ -1009,13 +1042,13 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 		if (HitToImpactDistance <= AttackImpactRadius * 1.5f)
 		{
 			bAttackDiveActive = false;
-			DroneExplode();
+			DroneExplode(EDroneExplosionSource::AttackDiveV1);
 
 			return EDroneAttackDiveResult::Impact;
 		}
 
 		bAttackDiveActive = false;
-		DroneExplode();
+		DroneExplode(EDroneExplosionSource::AttackDiveV1);
 
 		return EDroneAttackDiveResult::Blocked;
 	}
@@ -1040,6 +1073,7 @@ void ADSimDronePawn::AbortAttackDive()
 		UE_LOG(LogTemp, Display, TEXT("[AttackAborted] drone=%s reason=lifecycle_stop"), *GetNameSafe(this));
 	bAttackDiveActive = false;
 	bAttackDiveV2Current = false;
+	AttackV2CorrectionSchedule.Reset();
 	AttackDiveTarget = FVector::ZeroVector;
 	CurrentAutopilotVelocity = FVector::ZeroVector;
 

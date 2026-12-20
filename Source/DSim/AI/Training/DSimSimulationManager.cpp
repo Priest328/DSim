@@ -1497,12 +1497,20 @@ void ADSimSimulationManager::NotifyBotReachedGoal(AActor* BotActor)
 void ADSimSimulationManager::NotifyBotKilled(AActor* BotActor)
 {
 	const int32 PairIndex = FindPairIndexByBot(BotActor);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveV2")))
+		UE_LOG(LogTemp, Display, TEXT("[DroneTerminalNotify] reason=BotKilledByDrone pair=%d episode=%d running=%d actor=%s"),
+			PairIndex, PairRuntimes.IsValidIndex(PairIndex) ? PairRuntimes[PairIndex].CurrentEpisodeId : -1,
+			PairRuntimes.IsValidIndex(PairIndex) && PairRuntimes[PairIndex].bEpisodeRunning ? 1 : 0, *GetNameSafe(BotActor));
 	FinishEpisodeForPair(PairIndex, EDSimEpisodeFinishReason::BotKilledByDrone);
 }
 
 void ADSimSimulationManager::NotifyDroneCrashed(AActor* DroneActor)
 {
 	const int32 PairIndex = FindPairIndexByDrone(DroneActor);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveV2")))
+		UE_LOG(LogTemp, Display, TEXT("[DroneTerminalNotify] reason=DroneCrashed pair=%d episode=%d running=%d actor=%s"),
+			PairIndex, PairRuntimes.IsValidIndex(PairIndex) ? PairRuntimes[PairIndex].CurrentEpisodeId : -1,
+			PairRuntimes.IsValidIndex(PairIndex) && PairRuntimes[PairIndex].bEpisodeRunning ? 1 : 0, *GetNameSafe(DroneActor));
 	FinishEpisodeForPair(PairIndex, EDSimEpisodeFinishReason::DroneCrashed);
 }
 
