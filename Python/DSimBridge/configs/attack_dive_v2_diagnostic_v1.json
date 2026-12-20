@@ -1,0 +1,22 @@
+{
+  "schema": "attack_dive_v2_diagnostic_v1",
+  "engine": "Unreal Engine 5.8",
+  "base_git_sha": "9e88fef8273f6ac20f6e425c5a57b95bd0837f46",
+  "map": "Content/Maps/L_TestMap.umap",
+  "map_sha256": "7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772",
+  "base_tactical_config": "Python/DSimBridge/configs/tactical_goal_v2_diagnostic.json",
+  "base_tactical_config_sha256": "118bc635bb78261a69dac2af4801e88aae8db5d35794d224852698a14d2f808e",
+  "scope": "Development-only one-arena Medium diagnostic; not final holdout",
+  "seeds": [6100, 6101],
+  "attack_versions": [1, 2],
+  "v2_requires_physical_collision": true,
+  "v2": {
+    "prediction_horizon_seconds": 1.5,
+    "correction_interval_sim_seconds": 0.1,
+    "max_turn_degrees_per_sim_second": 180.0,
+    "max_duration_sim_seconds": 3.0,
+    "aim_offset_z_cm": -32.0
+  },
+  "scenario_variants": ["stationary_exposed", "moving_200_cm_s", "moving_800_cm_s", "cover_then_goal", "protected_behind_hornbeam"],
+  "fixed_step_comparison": {"delta_seconds": 0.016666666666666666, "modes": ["paced", "uncapped"]}
+}
