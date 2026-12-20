@@ -518,6 +518,8 @@ void ADSimSimulationManager::StartExperiment()
 		UE_LOG(LogTemp, Fatal, TEXT("[HybridPilot] Requires exactly one, two or four GoalOnly fixed-60-Hz shared-Q training arenas with one-episode barrier and deterministic timing controls"));
 	FString TacticalCheckpointTargets;
 	const bool bTacticalCheckpointProtocol = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEpisodeCheckpointTargets="), TacticalCheckpointTargets, false);
+	FString TacticalEpisodeCheckpoints;
+	const bool bTacticalEpisodeProtocol = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEpisodeCheckpoints="), TacticalEpisodeCheckpoints, false);
 	FString TacticalDifficulty, TacticalDifficultyPairs;
 	float TacticalGoalDistance = 0.f, TacticalLateralOffset = 0.f, TacticalBotSpeed = 0.f;
 	const auto HasFrozenTacticalValue = [](const TCHAR* Key, float Expected)
@@ -525,15 +527,21 @@ void ADSimSimulationManager::StartExperiment()
 		float Actual = 0.f;
 		return FParse::Value(FCommandLine::Get(), Key, Actual) && FMath::IsNearlyEqual(Actual, Expected);
 	};
-	if (bHybridTacticalMediumPilot && (bHybridGoalOnly || !bSharedQLearner || bSharedQEvaluationOnly || bSharedQScriptedControl ||
+	if (bHybridTacticalMediumPilot && (bHybridGoalOnly || !bSharedQLearner || bSharedQScriptedControl ||
 		!bSharedQEpisodeBarrier || SharedQInterval != 1 || BenchmarkArenaCount != 1 || RequestedFixedSimulationFPS != 60 ||
 		!PairConfigs.IsValidIndex(0) || !PairConfigs[0].bEnabled ||
 		!FMath::IsNearlyEqual(PairConfigs[0].EpisodeTimeoutSeconds, 65.f) ||
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficulty="), TacticalDifficulty) || TacticalDifficulty != TEXT("Medium") ||
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimDifficultyPairs="), TacticalDifficultyPairs) || TacticalDifficultyPairs != TEXT("0") ||
-		(bTacticalCheckpointProtocol ? (TacticalCheckpointTargets != TEXT("60,120") ||
-			!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount < 4 || PairConfigs[0].EpisodesCount > 5) :
-			(SharedQActionBudgets.Num() != 1 || bTacticalCheckpointProtocol)) ||
+		(bSharedQEvaluationOnly ? (bTacticalCheckpointProtocol || bTacticalEpisodeProtocol ||
+			!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount < 1 || PairConfigs[0].EpisodesCount > 5 ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit"))) :
+			bTacticalEpisodeProtocol ? (TacticalEpisodeCheckpoints != TEXT("2,5") || bTacticalCheckpointProtocol ||
+				!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount != 5 ||
+				!FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit"))) :
+			bTacticalCheckpointProtocol ? (TacticalCheckpointTargets != TEXT("60,120") ||
+				!SharedQActionBudgets.IsEmpty() || PairConfigs[0].EpisodesCount < 4 || PairConfigs[0].EpisodesCount > 5) :
+				SharedQActionBudgets.Num() != 1) ||
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalGoalDistanceCm="), TacticalGoalDistance) ||
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalLateralOffsetCm="), TacticalLateralOffset) ||
 		!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalBotSpeedCmS="), TacticalBotSpeed) ||

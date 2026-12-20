@@ -43,6 +43,7 @@ class HybridPilotGuardTests(unittest.TestCase):
                        time_scale=1, max_fps=None, sync_episodes=1, sync_transitions=None,
                        fixed_actions=None, shared_q_total_actions=60,
                        shared_q_episode_checkpoint_targets=None,
+                       shared_q_episode_checkpoints=None,
                        shared_q_evaluation_checkpoint=None, shared_q_scripted_control=False,
                        seeded_training_rng=True, all_pairs_rl=True, reward_version=2,
                        observation_version=2, stable_cover=True, drone_physical_collision=True,
@@ -61,6 +62,15 @@ class HybridPilotGuardTests(unittest.TestCase):
                               'shared_q_episode_checkpoint_targets': (60, 120), 'episodes': 5,
                               'exact_episode_limit': True}
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**boundary)))
+        episodes = options | {'shared_q_total_actions': None,
+                              'shared_q_episode_checkpoints': (2, 5), 'episodes': 5,
+                              'exact_episode_limit': True}
+        self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**episodes)))
+        frozen = episodes | {'shared_q_episode_checkpoints': None,
+                             'shared_q_evaluation_checkpoint': 'policy.json', 'episodes': 2}
+        self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**frozen)))
+        self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(episodes | {'episodes': 4}))))
+        self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(frozen | {'shared_q_episode_checkpoints': (2, 5)}))))
         for key, invalid in [('episodes', 3), ('shared_q_total_actions', 60),
                              ('exact_episode_limit', False),
                              ('shared_q_episode_checkpoint_targets', (60, 100))]:

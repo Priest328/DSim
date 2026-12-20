@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "study_id": "TacticalMediumV2_EpisodeAligned_SharedQ_v1_v2",
+  "scenario_config": "Python/DSimBridge/configs/tactical_medium_v2.json",
+  "scenario_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "training": {
+    "clock": "fixed_60_hz_paced",
+    "physical_arenas": 1,
+    "natural_episodes": 5,
+    "checkpoints_after_episodes": [2, 5],
+    "state_versions": [1, 2],
+    "seed_bases": [11020, 11021, 11022],
+    "run_ids": [8600, 8601, 8602, 8603, 8604, 8605],
+    "run_order": "for each seed, v1 then v2",
+    "alpha": 0.3,
+    "gamma": 0.95,
+    "epsilon": 0.2,
+    "initial_q": "fresh_empty",
+    "shared_q_barrier": "one_natural_episode_per_arena"
+  },
+  "evaluation": {
+    "clock": "fixed_60_hz_paced",
+    "frozen": true,
+    "epsilon": 0,
+    "q_updates": 0,
+    "common_seed_base": 9820,
+    "episodes_per_checkpoint": 2,
+    "expected_episode_seeds": [9820, 17739],
+    "run_ids": [8610, 8611, 8612, 8613, 8614, 8615, 8616, 8617, 8618, 8619, 8620, 8621],
+    "run_order": "training run order, episode 2 then episode 5"
+  },
+  "controls": {
+    "seed_base": 9820,
+    "episodes_each": 2,
+    "fixed_toward_goal_run": 8622,
+    "cover_then_goal_run": 8623,
+    "empty_q_v1_run": 8624,
+    "empty_q_v2_run": 8625
+  },
+  "reserved_holdout_seed_bases": [19900, 29900],
+  "analysis": {
+    "primary_replicate": "independent_training_seed",
+    "primary_outcome": "paired frozen GoalReached fraction over two common development episodes",
+    "secondary": ["mean_return", "simulated_survival_seconds", "goal_progress", "action_distribution", "sampled_ecc_visibility_blocked_seconds"],
+    "budget_axes": ["completed_natural_episodes", "actual_committed_q_updates"],
+    "decision_rule": "No representation superiority or larger study from a single seed or unmatched update counts; report all paired seeds and uncertainty."
+  }
+}
