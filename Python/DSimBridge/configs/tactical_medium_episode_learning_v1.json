@@ -7,6 +7,7 @@
   "training": {
     "clock": "fixed_60_hz_paced",
     "physical_arenas": 1,
+    "tactical_sight_audit": true,
     "natural_episodes": 5,
     "checkpoints_after_episodes": [2, 5],
     "state_versions": [1, 2],
@@ -22,6 +23,7 @@
   "evaluation": {
     "clock": "fixed_60_hz_paced",
     "frozen": true,
+    "tactical_sight_audit": true,
     "epsilon": 0,
     "q_updates": 0,
     "common_seed_base": 9820,
@@ -33,6 +35,7 @@
   "controls": {
     "seed_base": 9820,
     "episodes_each": 2,
+    "tactical_sight_audit": true,
     "fixed_toward_goal_run": 8622,
     "cover_then_goal_run": 8623,
     "empty_q_v1_run": 8624,
