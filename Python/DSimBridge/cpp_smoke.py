@@ -49,6 +49,7 @@ def main() -> None:
     parser.add_argument("--tactical-bot-speed", type=float, help="Diagnostic speed: -1 keeps Blueprint speed, 0 stationary, otherwise cm/s")
     parser.add_argument("--tactical-lateral-offset-cm", type=float, default=0.0, help="Diagnostic route offset from Hornbeam in Y")
     parser.add_argument("--attack-dive-audit", action="store_true", help="Log StateTree attack start and physical miss geometry")
+    parser.add_argument("--tactical-sight-audit", action="store_true", help="Log sampled ECC_Visibility blocker actor/component for tactical route screening")
     parser.add_argument("--attack-dive-version", type=int, choices=(1, 2), default=1)
     parser.add_argument("--attack-v2-horizon", type=float, default=1.5)
     parser.add_argument("--attack-v2-correction", type=float, default=0.1)
@@ -143,6 +144,8 @@ def main() -> None:
         parser.error('Tactical lateral offset requires goal v2 and at most 1000 cm')
     if args.attack_dive_audit and not args.autonomous_cover_attack_probe:
         parser.error('Attack dive audit requires the autonomous cover attack probe')
+    if args.tactical_sight_audit and not args.autonomous_cover_attack_probe:
+        parser.error('Tactical sight audit requires the autonomous cover attack probe')
     if args.attack_dive_version == 2 and not (args.drone_physical_collision and args.autonomous_cover_attack_probe):
         parser.error('AttackDive V2 requires physical drone collision and the autonomous attack probe')
     if args.attack_dive_version == 2 and not all((math.isfinite(args.attack_v2_horizon) and 0.05 <= args.attack_v2_horizon <= 3,
@@ -339,6 +342,8 @@ def main() -> None:
         command.append(f'-DSimTacticalLateralOffsetCm={args.tactical_lateral_offset_cm}')
     if args.attack_dive_audit:
         command.append('-DSimAttackDiveAudit')
+    if args.tactical_sight_audit:
+        command.append('-DSimTacticalSightAudit')
     if args.attack_dive_version == 2:
         command.extend(('-DSimAttackDiveV2', f'-DSimAttackV2Horizon={args.attack_v2_horizon}',
                         f'-DSimAttackV2Correction={args.attack_v2_correction}',
@@ -455,6 +460,7 @@ def main() -> None:
         "tactical_bot_speed_cm_s": args.tactical_bot_speed,
         "tactical_lateral_offset_cm": args.tactical_lateral_offset_cm,
         "attack_dive_audit": args.attack_dive_audit,
+        "tactical_sight_audit": args.tactical_sight_audit,
         "attack_dive_version": args.attack_dive_version,
         "attack_v2_parameters": {"horizon_seconds": args.attack_v2_horizon,
                                  "correction_seconds": args.attack_v2_correction,

@@ -5,6 +5,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 UDSimDroneTelemetryComponent::UDSimDroneTelemetryComponent()
 {
@@ -57,6 +59,18 @@ void UDSimDroneTelemetryComponent::CaptureFrame()
 		Frame.DistanceToTarget = Snapshot.DistanceToTarget;
 		Frame.bHasLineOfSight = Snapshot.bHasLineOfSight;
 		Frame.bObstacleAhead = Snapshot.bObstacleAhead;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalSightAudit")) && IsValid(DronePawn->GetTargetBot()))
+	{
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(DSimTacticalSightAudit), false);
+		Query.AddIgnoredActor(DronePawn);
+		FHitResult Hit;
+		const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Frame.DroneLocation,
+			DronePawn->GetTargetBot()->GetActorLocation(), ECC_Visibility, Query);
+		UE_LOG(LogTemp, Display, TEXT("[TacticalSight] episode=%d arena=%d world=%.6f blocked=%d hit_actor=%s hit_component=%s impact=%s perception_los=%d drone=%s bot=%s"),
+			EpisodeId, Frame.ArenaId, CurrentTime, bHit && Hit.GetActor() != DronePawn->GetTargetBot() ? 1 : 0,
+			*GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), *Hit.ImpactPoint.ToString(),
+			Frame.bHasLineOfSight ? 1 : 0, *Frame.DroneLocation.ToString(), *DronePawn->GetTargetBot()->GetActorLocation().ToString());
 	}
 
 	Frames.Add(Frame);
