@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "purpose": "Same-seed technical reproduction, not an independent training replicate",
+  "reference_run_id": 8900,
+  "repeat_run_id": 8980,
+  "training_seed": 12020,
+  "shared_q_state_version": 1,
+  "natural_episodes": 30,
+  "checkpoint_episodes": [0, 10, 30],
+  "clock": "fixed_60_hz_paced",
+  "scenario_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "comparison": ["EpisodeSeed sequence", "natural terminal sequence", "semantic transition sequence", "action sequence", "committed updates", "policy versions", "QHashSHA1 at 0/10/30"],
+  "numeric_policy": "Report exact hashes separately from numerical Q differences; any mismatch must be located at its first transition."
+}
