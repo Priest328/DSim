@@ -46,6 +46,8 @@ def main() -> None:
     parser.add_argument("--autonomous-exposed-route-probe", action="store_true", help="Opt-in exposed bot route diagnostic across the real Hornbeam")
     parser.add_argument("--tactical-goal-v2", action="store_true", help="Opt-in reachable near-side tactical goal with path-following local targets")
     parser.add_argument("--tactical-goal-distance-cm", type=float, default=1200.0)
+    parser.add_argument("--tactical-bot-speed", type=float, help="Diagnostic speed: -1 keeps Blueprint speed, 0 stationary, otherwise cm/s")
+    parser.add_argument("--attack-dive-audit", action="store_true", help="Log StateTree attack start and physical miss geometry")
     parser.add_argument("--drone-crash-probe", action="store_true", help="Run the opt-in physical tagged-wall contact automation in the game world")
     parser.add_argument("--drone-map-probe", choices=("Cover", "Trunk", "Floor"), help="Run actual map-actor collision probe")
     parser.add_argument("--drone-attack-probe", choices=("Stale", "Blocked", "CoverBlocked", "TrunkBlocked", "CoverExit", "Exposed"), help="Run opt-in attack dive integrity probe")
@@ -87,6 +89,7 @@ def main() -> None:
     parser.add_argument('--hybrid-goalonly-two-arena-pilot', action='store_true', help='Narrow two-arena GoalOnly fixed-60-Hz shared-Q compatibility probe')
     parser.add_argument('--hybrid-goalonly-four-arena-pilot', action='store_true', help='Narrow four-arena GoalOnly fixed-60-Hz shared-Q compatibility probe')
     parser.add_argument('--shared-q-scripted-control', action='store_true', help='Diagnostic fixed TowardGoal action choice with real shared-Q updates')
+    parser.add_argument('--shared-q-action-audit', action='store_true', help='Log selected shared-Q state, Q values, action and cover observation')
     parser.add_argument('--sync-transitions', type=int, help='Per-arena accepted-transition interval')
     parser.add_argument('--sync-episodes', type=int, help='Per-arena completed-episode interval')
     parser.add_argument('--shared-q-alpha', type=float, default=0.3)
@@ -125,6 +128,13 @@ def main() -> None:
         parser.error('Tactical goal v2 requires the exposed Hornbeam route')
     if args.tactical_goal_v2 and not (math.isfinite(args.tactical_goal_distance_cm) and 1200 <= args.tactical_goal_distance_cm <= 5000):
         parser.error('Tactical goal distance must be 1200..5000 cm')
+    if args.tactical_bot_speed is not None and (not args.tactical_goal_v2 or not math.isfinite(args.tactical_bot_speed) or
+                                                not -1 <= args.tactical_bot_speed <= 600):
+        parser.error('Tactical bot speed requires goal v2 and -1..600 cm/s')
+    if args.attack_dive_audit and not args.autonomous_cover_attack_probe:
+        parser.error('Attack dive audit requires the autonomous cover attack probe')
+    if args.shared_q_action_audit and not args.shared_q:
+        parser.error('Shared-Q action audit requires --shared-q')
     if args.drone_map_probe and (not args.drone_physical_collision or args.drone_crash_probe or
                                  args.benchmark_arenas != 1 or args.episodes != 1 or args.fixed_actions is None):
         parser.error('Map collision probe requires one physical arena and a fixed-action diagnostic budget')
@@ -305,6 +315,12 @@ def main() -> None:
     if args.tactical_goal_v2:
         command.extend(('-DSimTacticalGoalV2', '-DSimReachableLocalGoalV2',
                         f'-DSimTacticalGoalDistanceCm={args.tactical_goal_distance_cm}'))
+    if args.tactical_bot_speed is not None:
+        command.append(f'-DSimTacticalBotSpeedCmS={args.tactical_bot_speed}')
+    if args.attack_dive_audit:
+        command.append('-DSimAttackDiveAudit')
+    if args.shared_q_action_audit:
+        command.append('-DSimSharedQActionAudit')
     if not args.save_training:
         command.append("-DSimSkipTrainingSave")
     if args.double_q:
@@ -410,6 +426,9 @@ def main() -> None:
         "autonomous_cover_attack_probe": args.autonomous_cover_attack_probe,
         "tactical_goal_v2": args.tactical_goal_v2,
         "tactical_goal_distance_cm": args.tactical_goal_distance_cm if args.tactical_goal_v2 else None,
+        "tactical_bot_speed_cm_s": args.tactical_bot_speed,
+        "attack_dive_audit": args.attack_dive_audit,
+        "shared_q_action_audit": args.shared_q_action_audit,
         "drone_crash_probe": args.drone_crash_probe,
         "drone_map_probe": args.drone_map_probe,
         "drone_attack_probe": args.drone_attack_probe,

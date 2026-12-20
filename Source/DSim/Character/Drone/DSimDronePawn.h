@@ -362,4 +362,7 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Drone|Attack")
 	FVector AttackDiveTarget = FVector::ZeroVector;
+	FVector AttackDiveInitialBotLocation = FVector::ZeroVector;
+	float AttackDiveClosestBotDistance = TNumericLimits<float>::Max();
+	float AttackDiveStartWorldSeconds = 0.f;
 };

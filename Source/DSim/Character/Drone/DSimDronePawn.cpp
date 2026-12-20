@@ -700,9 +700,17 @@ bool ADSimDronePawn::TryPrepareAttackDive()
 
 	AttackDiveTarget = NewAttackTarget;
 	bAttackDiveActive = true;
+	AttackDiveInitialBotLocation = TargetBotActor->GetActorLocation();
+	AttackDiveClosestBotDistance = FVector::Dist(GetActorLocation(), AttackDiveInitialBotLocation);
+	AttackDiveStartWorldSeconds = CurrentTime;
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")))
 		UE_LOG(LogTemp, Display, TEXT("[AttackAttempt] drone=%s target=%s impact=%s"),
 			*GetNameSafe(this), *GetNameSafe(TargetBotActor), *AttackDiveTarget.ToString());
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveAudit")))
+		UE_LOG(LogTemp, Display, TEXT("[AttackDiveAudit] event=start world=%.6f drone=%s drone_pos=%s drone_vel=%s bot_pos=%s bot_vel=%s impact=%s ground=%s radius=%.3f speed=%.3f"),
+			CurrentTime, *GetNameSafe(this), *GetActorLocation().ToString(), *CurrentAutopilotVelocity.ToString(),
+			*AttackDiveInitialBotLocation.ToString(), *TargetBotActor->GetVelocity().ToString(),
+			*AttackDiveTarget.ToString(), *GroundHit.ImpactPoint.ToString(), AttackImpactRadius, AttackDiveSpeed);
 	LastAttackTime = CurrentTime;
 
 	SetDesiredFlightTarget(AttackDiveTarget);
@@ -728,6 +736,7 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 	const FVector CurrentLocation = GetActorLocation();
 	const float DistanceToImpact = FVector::Dist(CurrentLocation, AttackDiveTarget);
 	const float DistanceToBot = FVector::Dist(CurrentLocation, TargetBotActor->GetActorLocation());
+	AttackDiveClosestBotDistance = FMath::Min(AttackDiveClosestBotDistance, DistanceToBot);
 
 	if (DistanceToImpact <= AttackImpactRadius || DistanceToBot <= AttackImpactRadius)
 	{
@@ -736,6 +745,12 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 			bAttackDiveActive = false;
 			if (DistanceToBot > AttackImpactRadius)
 			{
+				if (FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveAudit")))
+					UE_LOG(LogTemp, Display, TEXT("[AttackDiveAudit] event=miss world=%.6f drone_pos=%s bot_pos=%s bot_vel=%s bot_displacement=%.3f closest=%.3f distance_bot=%.3f distance_impact=%.3f elapsed=%.3f radius=%.3f los=%d"),
+						GetWorld()->GetTimeSeconds(), *CurrentLocation.ToString(), *TargetBotActor->GetActorLocation().ToString(),
+						*TargetBotActor->GetVelocity().ToString(), FVector::Dist(AttackDiveInitialBotLocation, TargetBotActor->GetActorLocation()),
+						AttackDiveClosestBotDistance, DistanceToBot, DistanceToImpact,
+						GetWorld()->GetTimeSeconds() - AttackDiveStartWorldSeconds, AttackImpactRadius, HasPhysicalLineOfSightToBot() ? 1 : 0);
 				UE_LOG(LogTemp, Display, TEXT("[AttackMiss] drone=%s distance_to_bot=%.2f cached_impact=%s"),
 					*GetNameSafe(this), DistanceToBot, *AttackDiveTarget.ToString());
 				return EDroneAttackDiveResult::Failed;
@@ -802,6 +817,8 @@ EDroneAttackDiveResult ADSimDronePawn::TickAttackDive(float DeltaTime)
 		&SweepHit,
 		ETeleportType::None
 	);
+	AttackDiveClosestBotDistance = FMath::Min(AttackDiveClosestBotDistance,
+		FVector::Dist(GetActorLocation(), TargetBotActor->GetActorLocation()));
 
 	if (SweepHit.bBlockingHit)
 	{

@@ -776,7 +776,14 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		if (bCoverAttackProbe)
 		{
 			if (UCharacterMovementComponent* Movement = Config.Bot->GetCharacterMovement())
-				Movement->MaxWalkSpeed = 200.f;
+			{
+				float RequestedSpeed = 200.f;
+				FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalBotSpeedCmS="), RequestedSpeed);
+				const float OriginalSpeed = Movement->MaxWalkSpeed;
+				if (RequestedSpeed >= 0.f && FMath::IsFinite(RequestedSpeed)) Movement->MaxWalkSpeed = RequestedSpeed;
+				UE_LOG(LogTemp, Display, TEXT("[TacticalBotSpeed] original=%.3f requested=%.3f effective=%.3f"),
+					OriginalSpeed, RequestedSpeed, Movement->MaxWalkSpeed);
+			}
 		}
 		if (!IsValid(Runtime.GoalSnapshot.Actor))
 			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] goal snapshot missing"));
@@ -1122,8 +1129,23 @@ bool ADSimSimulationManager::SelectSynchronizedAction(int32 PairIndex, const FDS
 		OutAction = EBotAction::TowardGoal;
 		return true;
 	}
-	return SharedQ.SelectAction(PairIndex, State, bSharedQEvaluationOnly ? 0.0f : SharedQEpsilon,
+	const bool bSelected = SharedQ.SelectAction(PairIndex, State, bSharedQEvaluationOnly ? 0.0f : SharedQEpsilon,
 		SharedQStreams.FindChecked(PairIndex), OutAction);
+	if (bSelected && FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQActionAudit")))
+	{
+		UE_LOG(LogTemp, Display, TEXT("[SharedQActionAudit] pair=%d episode=%d world=%.6f state=%d policy=%d q_goal=%.9g q_cover=%.9g q_random=%.9g action=%d goal_x=%.6f goal_y=%.6f cover_available=%.6f cover_between=%.6f"),
+			PairIndex, PairRuntimes.IsValidIndex(PairIndex) ? PairRuntimes[PairIndex].CurrentEpisodeId : 0,
+			GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f, State, GetSynchronizedPolicyVersion(PairIndex),
+			SharedQ.GetPolicyQ(PairIndex, State, EBotAction::TowardGoal),
+			SharedQ.GetPolicyQ(PairIndex, State, EBotAction::TowardCover),
+			SharedQ.GetPolicyQ(PairIndex, State, EBotAction::RandomMove),
+			static_cast<int32>(OutAction),
+			Observation.Values.IsValidIndex(0) ? Observation.Values[0] : 0.0f,
+			Observation.Values.IsValidIndex(1) ? Observation.Values[1] : 0.0f,
+			Observation.Values.IsValidIndex(10) ? Observation.Values[10] : 0.0f,
+			Observation.Values.IsValidIndex(12) ? Observation.Values[12] : 0.0f);
+	}
+	return bSelected;
 }
 
 void ADSimSimulationManager::LogSynchronizedActionStage(int32 PairIndex, int32 EpisodeId, int32 StepIndex, const TCHAR* Stage)
