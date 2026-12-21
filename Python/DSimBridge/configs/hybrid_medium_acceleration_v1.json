@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "scenario_id": "TacticalMediumHybridV1",
+  "map_sha256": "7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772",
+  "clock": {"fixed_fps": 60, "modes": ["paced", "uncapped"]},
+  "training_probe": {
+    "first_run_id": 9700,
+    "state_versions": [1, 2],
+    "arena_counts": [1, 2, 4],
+    "paired_seeds": [11710, 11711],
+    "natural_episodes_per_arena": 2,
+    "synchronization": "one natural episode per arena",
+    "evaluation_episode_seeds": [9720, 9721, 9722],
+    "stop_on": "loss of reward, duplicate update, invalid checkpoint, unexpected UE error"
+  },
+  "scripted_fixed_workload": {
+    "first_run_id": 9800,
+    "policy": "TowardGoal",
+    "arena_counts": [1, 2, 4],
+    "paired_seeds": [11810, 11811, 11812, 11813, 11814],
+    "total_accepted_actions": 120,
+    "distribution": "balanced exact quotas; administrative stop is not a natural terminal",
+    "warmup": "UE startup excluded from active wall time; no discarded runtime actions"
+  },
+  "comparison_contract": {
+    "exact": ["source/map/config SHA", "seed derivation", "accepted/finalized/committed accounting", "natural terminal reward attribution", "per-arena identity", "checkpoint integrity"],
+    "physical_position_tolerance_cm": 0.01,
+    "observation_absolute_tolerance": 0.00001,
+    "reward_absolute_tolerance": 0.00001,
+    "q_absolute_tolerance": 0.00000001,
+    "report_first_divergence": true,
+    "no_equivalence_claim_if_action_state_or_terminal_differs": true
+  },
+  "reserved_holdout_episode_seeds": [19900, 29900]
+}
