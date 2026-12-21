@@ -1,5 +1,7 @@
 """Resume the predeclared, sequential Hybrid Medium pilot without reusing RunIds."""
 import argparse
+import csv
+import hashlib
 import json
 import subprocess
 import sys
@@ -59,9 +61,52 @@ def validated(job):
     return result
 
 
+def evaluation_plan(protocol):
+    seeds = protocol['evaluation']['episode_seeds']
+    for ordinal, job in enumerate(plan(protocol)):
+        for seed_ordinal, seed in enumerate(seeds):
+            yield {'run_id': 9500 + ordinal * len(seeds) + seed_ordinal,
+                   'seed': seed, 'training': job}
+
+
+def evaluation_command(item, checkpoint):
+    job = {'run_id': item['run_id'], 'seed': item['seed'], 'version': item['training']['version'],
+           'arenas': 1, 'budgets': [1]}
+    cmd = command(job)
+    for key in ('--tactical-hybrid-v1-30-pilot', '--shared-q-episode-checkpoints'):
+        index = cmd.index(key)
+        del cmd[index:index + (2 if key == '--shared-q-episode-checkpoints' else 1)]
+    cmd[cmd.index('--total-episodes') + 1] = '1'
+    cmd[cmd.index('--shared-q-epsilon') + 1] = '0'
+    cmd += ['--shared-q-evaluation-checkpoint', str(checkpoint)]
+    return cmd
+
+
+def final_checkpoint(job):
+    run = ROOT / f"Saved/Experiments/Run_{job['run_id']}"
+    checkpoints = sorted(run.glob('shared_q_policy_v*.json'))
+    if not checkpoints:
+        raise ValueError(f"Run {job['run_id']} has no Q checkpoint")
+    return checkpoints[-1]
+
+
+def validated_evaluation(item):
+    run = ROOT / f"Saved/Experiments/Run_{item['run_id']}"
+    if not run.exists():
+        return None
+    result = validate_run(run)
+    checkpoint = final_checkpoint(item['training'])
+    manifest = json.loads((run / 'manifest.json').read_text(encoding='utf-8'))
+    if (not result['evaluation'] or result['episodes'] != 1 or
+            manifest['scenario_seed'] != item['seed'] or
+            manifest['shared_q_evaluation_checkpoint_sha256'] != hashlib.sha256(checkpoint.read_bytes()).hexdigest()):
+        raise ValueError(f"Run {item['run_id']} violates frozen evaluation contract")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('status', 'execute', 'report'))
+    parser.add_argument('action', choices=('status', 'execute', 'evaluate', 'report'))
     parser.add_argument('--max-runs', type=int, default=18)
     args = parser.parse_args()
     protocol = json.loads(PROTOCOL.read_text(encoding='utf-8'))
@@ -76,16 +121,32 @@ def main():
         return
     if args.action == 'report':
         complete = [validated(job) for job in jobs]
+        evaluations = [validated_evaluation(item) for item in evaluation_plan(protocol)]
         print(json.dumps({'complete_runs': sum(item is not None for item in complete),
                           'completed_episodes': sum(item['episodes'] for item in complete if item),
-                          'accepted_actions': sum(item['actions'] for item in complete if item)}, indent=2))
+                          'accepted_actions': sum(item['actions'] for item in complete if item),
+                          'frozen_evaluations': sum(item is not None for item in evaluations)}, indent=2))
         return
-    if not 1 <= args.max_runs <= 18:
-        parser.error('--max-runs must be 1..18')
+    if not 1 <= args.max_runs <= (90 if args.action == 'evaluate' else 18):
+        parser.error('--max-runs exceeds the predeclared matrix')
     if active_unreal():
         raise RuntimeError('Another Unreal process is active')
     with exclusive_experiment():
         count = 0
+        if args.action == 'evaluate':
+            if any(validated(job) is None for job in jobs):
+                raise RuntimeError('All 18 training runs must pass before frozen evaluation')
+            for item in evaluation_plan(protocol):
+                if validated_evaluation(item):
+                    continue
+                checkpoint = final_checkpoint(item['training'])
+                print(f"Evaluating Run_{item['run_id']} from Run_{item['training']['run_id']} seed={item['seed']}", flush=True)
+                subprocess.run(evaluation_command(item, checkpoint), cwd=ROOT, check=True)
+                print('Validated frozen', validated_evaluation(item), flush=True)
+                count += 1
+                if count >= args.max_runs:
+                    break
+            return
         for job in jobs:
             if validated(job):
                 continue

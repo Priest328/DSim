@@ -4,6 +4,7 @@ from pathlib import Path
 
 from benchmark_contract import episode_budgets
 from cpp_smoke import validate_tactical_hybrid_geometry
+from hybrid_medium_30_pilot import plan, evaluation_plan, evaluation_command
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +34,18 @@ class HybridMedium30ProtocolTests(unittest.TestCase):
         validate_tactical_hybrid_geometry(lines, candidate, 4, 8, budgets)
         with self.assertRaises(RuntimeError):
             validate_tactical_hybrid_geometry(lines[:-1], candidate, 4, 8, budgets)
+
+    def test_frozen_evaluation_uses_predeclared_ids_and_one_episode(self):
+        protocol = json.loads((ROOT / 'Python/DSimBridge/configs/hybrid_medium_30_pilot_v1.json').read_text())
+        items = list(evaluation_plan(protocol))
+        self.assertEqual(len(items), 90)
+        self.assertEqual([item['run_id'] for item in items], list(range(9500, 9590)))
+        self.assertEqual(items[0]['training'], list(plan(protocol))[0])
+        cmd = evaluation_command(items[0], ROOT / 'checkpoint.json')
+        self.assertEqual(cmd[cmd.index('--total-episodes') + 1], '1')
+        self.assertEqual(cmd[cmd.index('--shared-q-epsilon') + 1], '0')
+        self.assertNotIn('--tactical-hybrid-v1-30-pilot', cmd)
+        self.assertNotIn('--shared-q-episode-checkpoints', cmd)
 
 
 if __name__ == '__main__':
