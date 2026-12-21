@@ -88,16 +88,21 @@ class FinalEpisodeVecEnv(DummyVecEnv):
 
 
 def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...], probe_action: str | None = None,
-          timing_ledger: bool = False, active_timer_clock: bool = False):
+          timing_ledger: bool = False, active_timer_clock: bool = False,
+          physical_terminal_probe: str | None = None):
     if sha(ROOT/'Content/Maps/L_TestMap.umap') != MAP_SHA or sha(ROOT/'Python/DSimBridge/configs/tactical_medium_v2.json') != SCENARIO_SHA:
         raise RuntimeError('Frozen map or scenario changed')
     if episodes < 1 or checkpoints[-1] != episodes or tuple(sorted(set(checkpoints))) != checkpoints:
         raise ValueError('Checkpoints must be increasing and end at episode budget')
+    if physical_terminal_probe and (episodes > 2 or probe_action is None or
+            seed in {13023, 13021, 13022, 19900, 29900}):
+        raise ValueError('Physical terminal probes require at most two diagnostic episodes, a declared probe policy, and a non-pilot seed')
     ensure_idle()
     args = SimpleNamespace(steps=episodes*256, n_steps=256, eval_episodes=5,
         time_scale=1.0, train_seed=seed, eval_seed=seed, goal_only=False,
         config_sha256=SCENARIO_SHA, checkpoint_every=0, tactical_medium=True,
-        natural_episodes=episodes, timing_ledger=timing_ledger, active_timer_clock=active_timer_clock)
+        natural_episodes=episodes, timing_ledger=timing_ledger, active_timer_clock=active_timer_clock,
+        physical_terminal_probe=physical_terminal_probe)
     started = time.monotonic()
     out, env, process = open_run(run_id, 'train', args)
     model = None
@@ -225,6 +230,7 @@ def main():
     parser.add_argument('--probe-action',choices=('TowardGoal','TowardCover','RandomMove'))
     parser.add_argument('--timing-ledger',action='store_true')
     parser.add_argument('--active-timer-clock',action='store_true')
+    parser.add_argument('--physical-terminal-probe',choices=('Crash','Passive'),help='Isolated UE physics-to-PPO diagnostic, never policy-quality data')
     args=parser.parse_args()
     if args.mode=='dry-run':
         print(json.dumps(vars(args),indent=2)); return
@@ -232,7 +238,7 @@ def main():
         print(evaluate(args.run_id,args.seed,args.checkpoint,args.episodes,args.active_timer_clock))
     else:
         print(train(args.run_id,args.seed,args.episodes,tuple(args.checkpoints),args.probe_action,
-                    args.timing_ledger,args.active_timer_clock))
+                    args.timing_ledger,args.active_timer_clock,args.physical_terminal_probe))
 
 
 if __name__=='__main__': main()

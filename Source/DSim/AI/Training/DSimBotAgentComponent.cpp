@@ -331,6 +331,9 @@ bool UDSimBotAgentComponent::SubmitActionWithObservation(const FDSimAction& Acti
 	default: break;
 	}
 	Backend->RecordAction(Action);
+	if (CurrentId.StepIndex == 0)
+		if (ADSimSimulationManager* Manager = UDSimBlueprintFunctionLibrary::GetSimulationManager(this))
+			Manager->SchedulePPOPhysicalTerminalProbe(CurrentId.Agent.PairIndex);
 	return true;
 }
 

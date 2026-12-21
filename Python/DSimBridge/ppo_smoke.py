@@ -92,6 +92,8 @@ def open_run(run_id: int, role: str, args):
             command.append('-DSimGymPauseTrace')
         if getattr(args, 'active_timer_clock', False):
             command.append('-DSimPPOActiveTimerClock')
+        if getattr(args, 'physical_terminal_probe', None):
+            command.append(f'-DSimPPOPhysicalTerminalProbe={args.physical_terminal_probe}')
     import zipfile
     with zipfile.ZipFile(out/'source_snapshot.zip','x',zipfile.ZIP_DEFLATED) as snapshot:
         for folder in ('Source','Python','Config'):

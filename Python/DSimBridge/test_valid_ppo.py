@@ -10,7 +10,7 @@ import numpy as np
 from gymnasium import spaces
 
 from valid_ppo import ExecutedActionPPO
-from ppo_natural_episodes import FinalEpisodeVecEnv
+from ppo_natural_episodes import FinalEpisodeVecEnv, train
 
 
 class EarlyEndEnv(gym.Env):
@@ -54,6 +54,12 @@ class ZeroActionTerminalEnv(EarlyEndEnv):
 
 
 class ValidPPOTests(unittest.TestCase):
+    def test_physical_terminal_probe_cannot_enter_pilot_budget_or_seed(self):
+        with self.assertRaisesRegex(ValueError, 'Physical terminal probes'):
+            train(9999, 9703, 30, (10, 30), 'RandomMove', physical_terminal_probe='Passive')
+        with self.assertRaisesRegex(ValueError, 'Physical terminal probes'):
+            train(9999, 13023, 1, (1,), 'RandomMove', physical_terminal_probe='Crash')
+
     def test_optimizer_updates_and_checkpoint_reloads_deterministically(self):
         model = ExecutedActionPPO("MlpPolicy", EarlyEndEnv(), n_steps=2, batch_size=2,
                                   n_epochs=1, seed=3, device="cpu", verbose=0)

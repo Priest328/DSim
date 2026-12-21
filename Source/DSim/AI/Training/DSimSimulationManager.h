@@ -199,6 +199,7 @@ public:
 
 	bool RequestGymReset(int32 PairIndex, int32 RequestedRunId, int32 RequestedEpisodeId);
 	void SetPairDecisionPaused(int32 PairIndex, bool bPaused);
+	void SchedulePPOPhysicalTerminalProbe(int32 PairIndex);
 	void SetPairBrainPaused(int32 PairIndex, bool bPaused);
 	bool IsPairDecisionPaused(int32 PairIndex) const;
 	bool IsFixedWorkloadQuotaReached(int32 PairIndex) const;
@@ -278,6 +279,10 @@ private:
 	void ConfigureAlgorithmForPair(int32 PairIndex);
 
 	void HandleEpisodeTimeout(int32 PairIndex);
+	void HandlePPOPhysicalTerminalProbe(int32 PairIndex);
+	bool bPPOProbeSawDive = false;
+	bool bPPOProbeApproaching = false;
+	int32 PPOProbeApproachSteps = 0;
 	void ScheduleNextEpisodeForPair(int32 PairIndex);
 	void SavePairOutputs(int32 PairIndex, EDSimEpisodeFinishReason FinishReason);
 

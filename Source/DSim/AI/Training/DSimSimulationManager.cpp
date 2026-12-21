@@ -1591,6 +1591,136 @@ void ADSimSimulationManager::SetPairDecisionPaused(int32 PairIndex, bool bPaused
 	}
 }
 
+void ADSimSimulationManager::SchedulePPOPhysicalTerminalProbe(int32 PairIndex)
+{
+	FString Mode;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("DSimPPOPhysicalTerminalProbe="), Mode)) return;
+	if ((Mode != TEXT("Crash") && Mode != TEXT("Passive")) || PairIndex != 0 || !PairConfigs.IsValidIndex(PairIndex) ||
+		!PairConfigs[PairIndex].bGymControlled || PairConfigs[PairIndex].EpisodesCount > 2 || RequestedFixedSimulationFPS != 60 ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) ||
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveV2")))
+		UE_LOG(LogTemp, Fatal, TEXT("[PPOPhysicalProbe] Requires pair-zero fixed-60 Gym physical AttackDiveV2"));
+	bPPOProbeSawDive = false;
+	bPPOProbeApproaching = false;
+	PPOProbeApproachSteps = 0;
+	FTimerHandle Handle;
+	FTimerDelegate Delegate;
+	Delegate.BindUObject(this, &ADSimSimulationManager::HandlePPOPhysicalTerminalProbe, PairIndex);
+	GetWorldTimerManager().SetTimer(Handle, Delegate, 0.2f, false);
+}
+
+void ADSimSimulationManager::HandlePPOPhysicalTerminalProbe(int32 PairIndex)
+{
+	if (!PairConfigs.IsValidIndex(PairIndex) || !PairRuntimes.IsValidIndex(PairIndex) ||
+		!PairRuntimes[PairIndex].bEpisodeRunning || PairRuntimes[PairIndex].CurrentEpisodeId != 1) return;
+	if (PairRuntimes[PairIndex].bDecisionPaused)
+	{
+		FTimerHandle Handle;
+		FTimerDelegate Delegate;
+		Delegate.BindUObject(this, &ADSimSimulationManager::HandlePPOPhysicalTerminalProbe, PairIndex);
+		GetWorldTimerManager().SetTimer(Handle, Delegate, 0.05f, false);
+		return;
+	}
+	ADSimDronePawn* Drone = PairConfigs[PairIndex].Drone;
+	ADSimCharacter* Bot = PairConfigs[PairIndex].Bot;
+	UBoxComponent* Root = IsValid(Drone) ? Cast<UBoxComponent>(Drone->GetRootComponent()) : nullptr;
+	if (!Root || !IsValid(Bot)) UE_LOG(LogTemp, Fatal, TEXT("[PPOPhysicalProbe] Missing physical drone or bot"));
+	FString Mode;
+	FParse::Value(FCommandLine::Get(), TEXT("DSimPPOPhysicalTerminalProbe="), Mode);
+	if (Mode == TEXT("Passive"))
+	{
+		if (!bPPOProbeApproaching)
+		{
+			if (Drone->IsAttackDiveActive()) bPPOProbeSawDive = true;
+			if (!bPPOProbeSawDive || Drone->IsAttackDiveActive())
+			{
+				FTimerHandle Handle;
+				FTimerDelegate Delegate;
+				Delegate.BindUObject(this, &ADSimSimulationManager::HandlePPOPhysicalTerminalProbe, PairIndex);
+				GetWorldTimerManager().SetTimer(Handle, Delegate, 0.05f, false);
+				return;
+			}
+			Drone->StopAutopilotLogic();
+			const FVector BotLocation = Bot->GetActorLocation();
+			const FVector Candidates[] = { FVector(120,0,0), FVector(-120,0,0), FVector(0,120,0), FVector(0,-120,0) };
+			FVector Offset = FVector::ZeroVector;
+			for (const FVector& Candidate : Candidates)
+			{
+				const FVector StartCandidate = BotLocation + Candidate;
+				FCollisionQueryParams SightParams;
+				SightParams.AddIgnoredActor(Drone);
+				SightParams.AddIgnoredActor(Bot);
+				if (!GetWorld()->OverlapBlockingTestByChannel(StartCandidate, Drone->GetActorQuat(), ECC_WorldStatic,
+					FCollisionShape::MakeBox(Root->GetScaledBoxExtent())) &&
+					!GetWorld()->LineTraceTestByChannel(StartCandidate, BotLocation, ECC_Visibility, SightParams))
+				{ Offset = Candidate; break; }
+			}
+			if (Offset.IsNearlyZero() || !Drone->SetActorLocation(BotLocation + Offset, false, nullptr, ETeleportType::TeleportPhysics))
+				UE_LOG(LogTemp, Fatal, TEXT("[PPOPhysicalProbe] No clear physical post-dive approach"));
+			bPPOProbeApproaching = true;
+			UE_LOG(LogTemp, Display, TEXT("[PPOPhysicalProbe] mode=Passive phase=approach_start pair=%d episode=%d attack_active=%d bot_distance=%.3f"),
+				PairIndex, PairRuntimes[PairIndex].CurrentEpisodeId, Drone->IsAttackDiveActive() ? 1 : 0,
+				FVector::Dist(Drone->GetActorLocation(), Bot->GetActorLocation()));
+			FTimerHandle Handle;
+			FTimerDelegate Delegate;
+			Delegate.BindUObject(this, &ADSimSimulationManager::HandlePPOPhysicalTerminalProbe, PairIndex);
+			GetWorldTimerManager().SetTimer(Handle, Delegate, 1.f / 60.f, false);
+			return;
+		}
+		if (++PPOProbeApproachSteps > 30)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[PPOPhysicalProbe] Passive contact did not occur within 30 physical steps"));
+			return;
+		}
+		const FVector ToBot = Bot->GetActorLocation() - Drone->GetActorLocation();
+		const FVector Requested = ToBot.GetClampedToMaxSize(30.f);
+		FHitResult Hit;
+		Drone->AddActorWorldOffset(Requested, true, &Hit);
+		UE_LOG(LogTemp, Display, TEXT("[PPOPhysicalProbe] mode=Passive phase=step pair=%d episode=%d step=%d saw_dive=1 attack_active=%d bot_distance=%.3f requested=%s overlapping=%d terminal=%d"),
+			PairIndex, PairRuntimes[PairIndex].CurrentEpisodeId, PPOProbeApproachSteps, Drone->IsAttackDiveActive() ? 1 : 0,
+			FVector::Dist(Drone->GetActorLocation(), Bot->GetActorLocation()), *Requested.ToString(), Root->IsOverlappingActor(Bot) ? 1 : 0,
+			PairRuntimes[PairIndex].bEpisodeRunning ? 0 : 1);
+		if (PairRuntimes[PairIndex].bEpisodeRunning)
+		{
+			FTimerHandle Handle;
+			FTimerDelegate Delegate;
+			Delegate.BindUObject(this, &ADSimSimulationManager::HandlePPOPhysicalTerminalProbe, PairIndex);
+			GetWorldTimerManager().SetTimer(Handle, Delegate, 1.f / 60.f, false);
+		}
+		return;
+	}
+	Drone->StopAutopilotLogic();
+	const FVector Start = Drone->GetActorLocation() + FVector(0, 0, 3000);
+	if (FVector::Dist(Start, Bot->GetActorLocation()) < 1000.f ||
+		GetWorld()->OverlapBlockingTestByChannel(Start, Drone->GetActorQuat(), ECC_WorldStatic,
+		FCollisionShape::MakeBox(Root->GetScaledBoxExtent())) ||
+		!Drone->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics))
+		UE_LOG(LogTemp, Fatal, TEXT("[PPOPhysicalProbe] Unsafe isolated drone placement"));
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Wall = GetWorld()->SpawnActor<AActor>(Start + FVector(500, 0, 0), FRotator::ZeroRotator, Spawn);
+	if (!Wall) UE_LOG(LogTemp, Fatal, TEXT("[PPOPhysicalProbe] Could not spawn environment wall"));
+	Wall->Tags.Add(TEXT("Environment"));
+	UBoxComponent* Box = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(Box);
+	Box->SetBoxExtent(FVector(50, 500, 500));
+	Box->SetCollisionObjectType(ECC_WorldStatic);
+	Box->SetCollisionResponseToAllChannels(ECR_Block);
+	Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Box->RegisterComponent();
+	Wall->SetActorLocation(Start + FVector(500, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+	FHitResult Hit;
+	const FVector Requested(1000, 0, 0);
+	Drone->AddActorWorldOffset(Requested, true, &Hit);
+	UE_LOG(LogTemp, Display, TEXT("[PPOPhysicalProbe] mode=Crash pair=%d episode=%d bot_distance=%.3f requested=%s applied=%s blocking=%d actor=%s terminal=%d"),
+		PairIndex, PairRuntimes[PairIndex].CurrentEpisodeId, FVector::Dist(Drone->GetActorLocation(), Bot->GetActorLocation()),
+		*Requested.ToString(), *(Drone->GetActorLocation() - Start).ToString(), Hit.bBlockingHit ? 1 : 0,
+		*GetNameSafe(Hit.GetActor()), PairRuntimes[PairIndex].bEpisodeRunning ? 0 : 1);
+	if (!Hit.bBlockingHit || Hit.GetActor() != Wall)
+		UE_LOG(LogTemp, Error, TEXT("[PPOPhysicalProbe] Expected genuine wall blocking hit"));
+	Wall->Destroy();
+}
+
 void ADSimSimulationManager::NotifyBotReachedGoal(AActor* BotActor)
 {
 	const int32 PairIndex = FindPairIndexByBot(BotActor);
