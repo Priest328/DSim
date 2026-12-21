@@ -1,5 +1,9 @@
 # PPO на Tactical Medium V2: перевірка перед пілотом
 
+## Оновлення: `natural_episode_rollout_v1`
+
+Після початкового аудиту додано opt-in episode-aligned collector і runner; деталі та raw докази в [ppo_terminal_collector_contract.md](ppo_terminal_collector_contract.md). Старий boundary defect відтворено тестом, а новий режим пройшов mock boundary test та двоепізодний реальний UE smoke Run_8990 (81 accepted transitions, checkpoints 0/1/2). Frozen replay Run_8991/8992 має однакові дії й результати; checkpoint не змінився. **30-епізодний пілот ще NOT READY:** природні DroneCrashed/Timeout і source-attributed BotKilledByDrone у новому PPO runtime не перевірені. Нижче збережено первинний pre-repair аудит для простежуваності.
+
 ## Рішення
 
 **30-епізодний пілот не запущено: контракт PPO collector не проходить.** Це технічний blocker, а не результат навчання. Історичні Runs та зарезервовані holdout seeds 19900/29900 не змінено. Вихідний HEAD аудиту: `77b63dfc7a14ea895b24fd44997f3a6ca3894c63`.

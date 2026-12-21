@@ -64,7 +64,7 @@ def open_run(run_id: int, role: str, args):
     command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
                "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
                "-DSimGymControlled", "-DSimPairLimit=1",
-               f"-DSimEpisodeLimit={args.steps + 20 if role == 'train' else args.eval_episodes + 20}",
+               f"-DSimEpisodeLimit={getattr(args, 'natural_episodes', 0) + 1 if role == 'train' and getattr(args, 'tactical_medium', False) else args.steps + 20 if role == 'train' else args.eval_episodes + 20}",
                "-DSimExactEpisodeLimit", "-DSimStableCoverPairs=0",
                f"-DSimRunId={run_id}", f"-log=DSim_PPO_{run_id:03d}.log",
                f"-DSimGitSHA={subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}",
@@ -74,6 +74,19 @@ def open_run(run_id: int, role: str, args):
                "-DSimDifficulty=Medium", "-DSimDifficultyPairs=0",
                f"-DSimScenarioSeed={args.train_seed if role == 'train' else args.eval_seed}"]
     if args.goal_only:command.append('-DSimGoalOnlyValidation')
+    if getattr(args, 'tactical_medium', False):
+        command.extend(("-DSimBenchmarkArenas=1", "-DSimAllPairsRL", "-DSimFixedSimulationFPS=60",
+            "-DSimFixedPacedFPS=60", "-DSimTraceFixedSteps", "-DSimTraceNavigation",
+            "-DSimQuantizeNavBlockDetection", "-DSimDeterministicBTService",
+            "-DSimQuantizeFixedTimers", "-DSimDronePhysicalCollision",
+            "-DSimAutonomousHornbeamProbe", "-DSimDroneLocalAvoidanceProbe",
+            "-DSimAutonomousCoverAttackProbe", "-DSimAutonomousExposedRouteProbe",
+            "-DSimTacticalCoverPointV2", "-DSimTacticalGoalV2", "-DSimReachableLocalGoalV2",
+            "-DSimTacticalGoalDistanceCm=3000", "-DSimTacticalLateralOffsetCm=600",
+            "-DSimTacticalBotSpeedCmS=-1", "-DSimTacticalSightAudit", "-DSimAttackDiveV2",
+            "-DSimAttackV2Horizon=1.5", "-DSimAttackV2Correction=0.1",
+            "-DSimAttackV2TurnRate=180", "-DSimAttackV2Duration=3",
+            "-DSimAttackV2AimOffsetZ=-32"))
     import zipfile
     with zipfile.ZipFile(out/'source_snapshot.zip','x',zipfile.ZIP_DEFLATED) as snapshot:
         for folder in ('Source','Python','Config'):
@@ -93,12 +106,15 @@ def open_run(run_id: int, role: str, args):
         "world_time_scale": args.time_scale, "observation_version": 2, "reward_schema_version": 2,
         "stable_cover_pairs": [0],
         "goal_only_validation": args.goal_only,
+        "tactical_medium_v2": bool(getattr(args, 'tactical_medium', False)),
+        "natural_episode_budget": getattr(args, 'natural_episodes', None),
         "source_snapshot_sha256": hashlib.sha256((out/'source_snapshot.zip').read_bytes()).hexdigest(),
         "checkpoint_every_valid_steps": args.checkpoint_every,
         "config_sha256": args.config_sha256,
         "ue_version": "5.8", "build_target": "DSimEditor Win64 Development"
     }, indent=2), encoding="utf-8")
-    env = TraceEnv(DSimGymEnv(timeout=120, observation_version=2), out / "python_trace.jsonl")
+    env = TraceEnv(DSimGymEnv(timeout=120, observation_version=2,
+                             natural_timeout_terminal=bool(getattr(args, 'tactical_medium', False))), out / "python_trace.jsonl")
     process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     return out, env, process
 
