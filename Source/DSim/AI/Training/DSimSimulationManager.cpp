@@ -788,6 +788,9 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	Runtime.bEpisodeSaveSucceeded = true;
 	Runtime.SharedQAttributedTerminalReward = 0.0;
 	Runtime.PausedWorldSeconds = 0.0f;
+	Runtime.TimeoutInitialFrameAdjustment = 0.0f;
+	Runtime.PPOActiveTimerSecondsAtFinish = 0.0;
+	Runtime.GymTimingLedgerRows = TEXT("event,run_id,pair_index,episode_id,frame,world_seconds,timer_elapsed_seconds,timer_remaining_seconds,paused_world_seconds,active_world_seconds\n");
 	Runtime.bDecisionPaused = false;
 	Runtime.LastEpisodeResult = FDSimEpisodeResult();
 
@@ -990,6 +993,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	const float InitialFixedFrame = bQuantizeFixedTimers && RequestedFixedSimulationFPS > 0 &&
 		GetWorld() && FMath::IsNearlyZero(GetWorld()->GetTimeSeconds())
 		? 1.0f / RequestedFixedSimulationFPS : 0.0f;
+	Runtime.TimeoutInitialFrameAdjustment = InitialFixedFrame;
 
 	GetWorldTimerManager().SetTimer(
 		Runtime.TimeoutTimerHandle,
@@ -1022,6 +1026,32 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 	}
 
 	Runtime.bEpisodeRunning = false;
+	const float TimerElapsedAtFinish = GetWorldTimerManager().GetTimerElapsed(Runtime.TimeoutTimerHandle);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimPPOActiveTimerClock")))
+	{
+		if (TimerElapsedAtFinish < 0.f || !Config.bGymControlled || RequestedFixedSimulationFPS != 60)
+			UE_LOG(LogTemp, Fatal, TEXT("[PPOClock] Missing active timer or invalid fixed Gym configuration"));
+		Runtime.PPOActiveTimerSecondsAtFinish = static_cast<double>(TimerElapsedAtFinish) + Runtime.TimeoutInitialFrameAdjustment;
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimGymPauseTrace")))
+	{
+		const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		const double OpenPause = Runtime.bDecisionPaused ? WorldNow - Runtime.PauseBeganAt : 0.0;
+		UE_LOG(LogTemp, Display, TEXT("[GymTimingLedger] event=terminal run=%d pair=%d episode=%d frame=%llu world=%.9f start=%.9f paused_total=%.9f open_pause=%.9f active_world=%.9f timer_elapsed=%.9f timer_remaining=%.9f reason=%d"),
+			RunId, PairIndex, Runtime.CurrentEpisodeId, static_cast<unsigned long long>(GFrameCounter), WorldNow,
+			Runtime.EpisodeStartedAt, Runtime.PausedWorldSeconds, OpenPause,
+			WorldNow - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds - OpenPause,
+			GetWorldTimerManager().GetTimerElapsed(Runtime.TimeoutTimerHandle),
+			GetWorldTimerManager().GetTimerRemaining(Runtime.TimeoutTimerHandle), static_cast<int32>(FinishReason));
+		Runtime.GymTimingLedgerRows += FString::Printf(TEXT("terminal,%d,%d,%d,%llu,%.9f,%.9f,%.9f,%.9f,%.9f\n"),
+			RunId, PairIndex, Runtime.CurrentEpisodeId, static_cast<unsigned long long>(GFrameCounter), WorldNow,
+			TimerElapsedAtFinish, GetWorldTimerManager().GetTimerRemaining(Runtime.TimeoutTimerHandle),
+			Runtime.PausedWorldSeconds, WorldNow - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds - OpenPause);
+		const FString TimingFile = BuildRunDirectory() /
+			FString::Printf(TEXT("gym_timing_pair_%02d_ep_%03d.csv"), PairIndex, Runtime.CurrentEpisodeId);
+		if (!FFileHelper::SaveStringToFile(Runtime.GymTimingLedgerRows, *TimingFile))
+			UE_LOG(LogTemp, Error, TEXT("[PPOClock] Could not write timing ledger %s"), *TimingFile);
+	}
 	if (bTraceFixedSteps)
 		FixedEventTraceRows += FString::Printf(TEXT("%lld,%d,%d,terminal_%d,,,,0,0,0,0\n"),
 			FixedWorldSteps, PairIndex, Runtime.CurrentEpisodeId, static_cast<int32>(FinishReason));
@@ -1082,7 +1112,9 @@ void ADSimSimulationManager::FinishEpisodeForPair(int32 PairIndex, EDSimEpisodeF
 	}
 
 	Runtime.CompletedEpisodes++;
-	Runtime.CompletedSimulationSeconds += GetWorld() ? FMath::Max(0.0, static_cast<double>(GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds)) : 0.0;
+	Runtime.CompletedSimulationSeconds += FParse::Param(FCommandLine::Get(), TEXT("DSimPPOActiveTimerClock"))
+		? Runtime.PPOActiveTimerSecondsAtFinish
+		: GetWorld() ? FMath::Max(0.0, static_cast<double>(GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds)) : 0.0;
 	bool bEpisodeBarrierPublished = false;
 	if (bSharedQLearner && !bSharedQEvaluationOnly)
 	{
@@ -1537,11 +1569,19 @@ void ADSimSimulationManager::SetPairDecisionPaused(int32 PairIndex, bool bPaused
 	Runtime.bDecisionPaused = bPaused;
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimGymPauseTrace")))
 	{
-		UE_LOG(LogTemp, Display, TEXT("[GymPause] pair=%d episode=%d paused=%d world=%.6f bot=%s drone=%s"),
-			PairIndex, Runtime.CurrentEpisodeId, bPaused ? 1 : 0,
-			GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f,
-			IsValid(Config.Bot) ? *Config.Bot->GetActorLocation().ToString() : TEXT("invalid"),
-			IsValid(Config.Drone) ? *Config.Drone->GetActorLocation().ToString() : TEXT("invalid"));
+		const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		UE_LOG(LogTemp, Display, TEXT("[GymTimingLedger] event=%s run=%d pair=%d episode=%d frame=%llu world=%.9f start=%.9f paused_total=%.9f timer_elapsed=%.9f timer_remaining=%.9f active_world=%.9f"),
+			bPaused ? TEXT("pause") : TEXT("resume"), RunId, PairIndex, Runtime.CurrentEpisodeId,
+			static_cast<unsigned long long>(GFrameCounter), WorldNow, Runtime.EpisodeStartedAt,
+			Runtime.PausedWorldSeconds, GetWorldTimerManager().GetTimerElapsed(Runtime.TimeoutTimerHandle),
+			GetWorldTimerManager().GetTimerRemaining(Runtime.TimeoutTimerHandle),
+			WorldNow - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds);
+		Runtime.GymTimingLedgerRows += FString::Printf(TEXT("%s,%d,%d,%d,%llu,%.9f,%.9f,%.9f,%.9f,%.9f\n"),
+			bPaused ? TEXT("pause") : TEXT("resume"), RunId, PairIndex, Runtime.CurrentEpisodeId,
+			static_cast<unsigned long long>(GFrameCounter), WorldNow,
+			GetWorldTimerManager().GetTimerElapsed(Runtime.TimeoutTimerHandle),
+			GetWorldTimerManager().GetTimerRemaining(Runtime.TimeoutTimerHandle),
+			Runtime.PausedWorldSeconds, WorldNow - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds);
 	}
 }
 
@@ -2288,7 +2328,9 @@ void ADSimSimulationManager::AppendEpisodeSummary(
 		ExternalSummary.StateRepresentationMode = Config.StateRepresentationMode;
 		ExternalSummary.FinishReason = FinishReason;
 		ExternalSummary.TotalReward = Runtime.LastEpisodeResult.TotalReward;
-		ExternalSummary.EpisodeDuration = GetWorld() ? GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds : 0.0f;
+		ExternalSummary.EpisodeDuration = FParse::Param(FCommandLine::Get(), TEXT("DSimPPOActiveTimerClock"))
+			? Runtime.PPOActiveTimerSecondsAtFinish
+			: GetWorld() ? GetWorld()->GetTimeSeconds() - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds : 0.0f;
 		ExternalSummary.TowardGoalCount = Runtime.LastEpisodeResult.TowardGoalCount;
 		ExternalSummary.TowardCoverCount = Runtime.LastEpisodeResult.TowardCoverCount;
 		ExternalSummary.RandomMoveCount = Runtime.LastEpisodeResult.RandomMoveCount;

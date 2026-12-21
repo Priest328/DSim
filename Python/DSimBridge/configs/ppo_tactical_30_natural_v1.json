@@ -7,6 +7,7 @@
   "scenario_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
   "arena_count": 1,
   "clock": "fixed_60_hz_paced",
+  "ppo_time_accounting": "opt_in_timer_manager_active_v1",
   "training_seeds": [13020, 13021, 13022],
   "training_run_ids": [9000, 9001, 9002],
   "natural_episodes_per_seed": 30,

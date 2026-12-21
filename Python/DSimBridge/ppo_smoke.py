@@ -64,7 +64,7 @@ def open_run(run_id: int, role: str, args):
     command = [str(EDITOR), str(ROOT / "DSim.uproject"), "/Game/Maps/L_TestMap",
                "-game", "-nullrhi", "-unattended", "-nosplash", "-DSimPythonPolicy",
                "-DSimGymControlled", "-DSimPairLimit=1",
-               f"-DSimEpisodeLimit={getattr(args, 'natural_episodes', 0) + 1 if role == 'train' and getattr(args, 'tactical_medium', False) else args.steps + 20 if role == 'train' else args.eval_episodes + 20}",
+               f"-DSimEpisodeLimit={getattr(args, 'natural_episodes', 0) if role == 'train' and getattr(args, 'tactical_medium', False) else args.steps + 20 if role == 'train' else args.eval_episodes + 20}",
                "-DSimExactEpisodeLimit", "-DSimStableCoverPairs=0",
                f"-DSimRunId={run_id}", f"-log=DSim_PPO_{run_id:03d}.log",
                f"-DSimGitSHA={subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}",
@@ -88,6 +88,10 @@ def open_run(run_id: int, role: str, args):
             "-DSimAttackV2Horizon=1.5", "-DSimAttackV2Correction=0.1",
             "-DSimAttackV2TurnRate=180", "-DSimAttackV2Duration=3",
             "-DSimAttackV2AimOffsetZ=-32"))
+        if getattr(args, 'timing_ledger', False):
+            command.append('-DSimGymPauseTrace')
+        if getattr(args, 'active_timer_clock', False):
+            command.append('-DSimPPOActiveTimerClock')
     import zipfile
     with zipfile.ZipFile(out/'source_snapshot.zip','x',zipfile.ZIP_DEFLATED) as snapshot:
         for folder in ('Source','Python','Config'):

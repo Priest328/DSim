@@ -1,5 +1,9 @@
 # PPO natural terminal і межа rollout
 
+## Active-clock та exact-episode доповнення
+
+Run_8997 виправив opt-in PPO duration: природний Timeout має 65.0000 с за 135 виконаних дій, тоді як старий world-minus-pause показував 67.2168 с. Run_8998 завершився з UE `Complete=true`, зберіг повний `run_summary.json` і traces без додаткового reset. Причину й межі доказу наведено в [ppo_timing_terminal_resolution.md](ppo_timing_terminal_resolution.md). PassiveBotOverlap, DroneCrashed та реальна UE межа 256 дій ще не закриті, тому пілот заблоковано.
+
 ## Додатковий фізичний terminal gate
 
 Нові Run_8994 і Run_8995 підтвердили через UE→Gym path відповідно source-attributed `AttackDiveV2` BotKilledByDrone та natural Timeout із одноразовою −0.2 reward у фінальному executed transition. Проте Timeout CSV показав 67.2168 simulated seconds за налаштування 65; PassiveBotOverlap, DroneCrashed і UE 256-action boundary лишаються неперевіреними. Підсумок і точні докази: [ppo_medium_30_episode_results.md](ppo_medium_30_episode_results.md). Рішення щодо 30-епізодного пілоту: **NOT READY**.

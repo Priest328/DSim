@@ -10,6 +10,7 @@ import numpy as np
 from gymnasium import spaces
 
 from valid_ppo import ExecutedActionPPO
+from ppo_natural_episodes import FinalEpisodeVecEnv
 
 
 class EarlyEndEnv(gym.Env):
@@ -131,6 +132,16 @@ class ValidPPOTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Cannot attribute Unreal terminal reward"):
             model.learn_natural_episodes(1)
         self.assertEqual(model.num_timesteps, 0)
+
+    def test_exact_episode_vec_env_does_not_create_extra_reset(self):
+        source = EarlyEndEnv()
+        env = FinalEpisodeVecEnv(source, 2)
+        model = ExecutedActionPPO("MlpPolicy", env, n_steps=2, batch_size=2,
+                                  n_epochs=1, seed=3, device="cpu", verbose=0)
+        model.enable_natural_episode_rollouts()
+        model.learn_natural_episodes(2)
+        self.assertEqual(env.completed_episodes, 2)
+        self.assertEqual(source.episode, 2)
 
 
 if __name__ == "__main__":

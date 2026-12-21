@@ -1,10 +1,14 @@
 # PPO Tactical Medium V2: final terminal gate
 
+## Новий результат щодо годинника й артефактів
+
+Виявлену в Run_8995 розбіжність пояснено timing ledger Run_8997 і виправлено для opt-in PPO: CSV Timeout тепер 65.0000 simulated seconds при незмінній terminal reward. Run_8998 створив UE `Complete=true` summary та повні raw traces після двох природних GoalReached. Повні before/after дані, точний механізм і обмеження — у [ppo_timing_terminal_resolution.md](ppo_timing_terminal_resolution.md). Інші terminal/256-action gates лишаються відкритими; 30-епізодну матрицю не запущено.
+
 ## Decision
 
 **30-episode pilot NOT STARTED; gate FAIL/INCOMPLETE.** The opt-in PPO collector worked in bounded real UE runs, but the complete natural-terminal and 256-action UE boundary contract has not been demonstrated. A natural Timeout produced a duration discrepancy that must be resolved before comparing policies. No 300-episode training was run.
 
-The immutable map hash is `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`; frozen scenario JSON hash is `2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A`. Baseline source HEAD was `7a42b9d7df5746451db541761929dc0c8217d93e`; each diagnostic Run includes its dirty source snapshot and exact UE CLI in `manifest.json`. Source-snapshot SHA-256: Run_8994 `ECEF353B3F58A6ECE951E07B0D21B7CAF14878829E9926B484AFC137B312D696`; Run_8995 `BBEC3DA7B60A6C45035D0D49D896D426F6DB1675925686611D3A2413886E7F42`. The predeclared future matrix is `Python/DSimBridge/configs/ppo_tactical_30_natural_v1.json`, SHA-256 `D267FF9EFEDB7CFE66553854EA3D82F59EED213ABE4065DDDDAF56830FD6D1C5`; training seeds 13020/13021/13022 and holdout seeds 19900/29900 remain unused.
+The immutable map hash is `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`; frozen scenario JSON hash is `2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A`. Baseline source HEAD was `7a42b9d7df5746451db541761929dc0c8217d93e`; each diagnostic Run includes its dirty source snapshot and exact UE CLI in `manifest.json`. Source-snapshot SHA-256: Run_8994 `ECEF353B3F58A6ECE951E07B0D21B7CAF14878829E9926B484AFC137B312D696`; Run_8995 `BBEC3DA7B60A6C45035D0D49D896D426F6DB1675925686611D3A2413886E7F42`. The predeclared future matrix is `Python/DSimBridge/configs/ppo_tactical_30_natural_v1.json`, now SHA-256 `AC03D816C04F3D3BE9C82726C0BB68077360777F5010054DBC2C363ABDC5DB71` after adding the opt-in timer clock. Run_8998 used seed 13020 for a two-episode diagnostic smoke; the 30-episode matrix was not started. Holdout seeds 19900/29900 remain unused.
 
 ## Real runtime evidence
 

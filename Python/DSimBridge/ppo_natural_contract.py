@@ -11,6 +11,13 @@ from stable_baselines3 import PPO
 
 def validate(run: Path):
     summary=json.loads((run/'training_summary.json').read_text(encoding='utf-8'))
+    ue_summary_path=run/'run_summary.json'
+    if ue_summary_path.exists():
+        ue_summary=json.loads(ue_summary_path.read_text(encoding='utf-8'))
+        if (not ue_summary['Complete'] or ue_summary['ErrorCount'] != 0 or
+            ue_summary['CompletedEpisodes'] != summary['completed_natural_episodes'] or
+            ue_summary['ExecutedActions'] != summary['accepted_transitions']):
+            raise ValueError('UE summary disagrees with PPO natural budget')
     checkpoints=json.loads((run/'checkpoint_episodes.json').read_text(encoding='utf-8'))
     with (run/'python_trace.jsonl').open(encoding='utf-8') as file:
         steps=[json.loads(line) for line in file if '"event": "step"' in line]

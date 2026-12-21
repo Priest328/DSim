@@ -17,6 +17,8 @@ import numpy as np
 import psutil
 import torch
 from stable_baselines3 import PPO
+from stable_baselines3.common.vec_env import DummyVecEnv
+from copy import deepcopy
 from stable_baselines3.common.logger import configure
 from stable_baselines3.common.monitor import Monitor
 
@@ -62,7 +64,31 @@ def save_rng_audit(out: Path, episode: int) -> tuple[str, str]:
     return path.name, sha(path)
 
 
-def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...], probe_action: str | None = None):
+class FinalEpisodeVecEnv(DummyVecEnv):
+    """Avoid SB3's implicit reset after the exact final natural UE episode."""
+
+    def __init__(self, env, episode_budget: int):
+        super().__init__([lambda: env])
+        self.episode_budget = episode_budget
+        self.completed_episodes = 0
+
+    def step_wait(self):
+        obs, self.buf_rews[0], terminated, truncated, info = self.envs[0].step(self.actions[0])
+        self.buf_infos[0] = info
+        self.buf_dones[0] = terminated or truncated
+        info['TimeLimit.truncated'] = truncated and not terminated
+        if self.buf_dones[0]:
+            self.completed_episodes += 1
+            info['terminal_observation'] = obs
+            if self.completed_episodes < self.episode_budget:
+                obs, self.reset_infos[0] = self.envs[0].reset()
+        self._save_obs(0, obs)
+        return (self._obs_from_buf(), np.copy(self.buf_rews),
+                np.copy(self.buf_dones), deepcopy(self.buf_infos))
+
+
+def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...], probe_action: str | None = None,
+          timing_ledger: bool = False, active_timer_clock: bool = False):
     if sha(ROOT/'Content/Maps/L_TestMap.umap') != MAP_SHA or sha(ROOT/'Python/DSimBridge/configs/tactical_medium_v2.json') != SCENARIO_SHA:
         raise RuntimeError('Frozen map or scenario changed')
     if episodes < 1 or checkpoints[-1] != episodes or tuple(sorted(set(checkpoints))) != checkpoints:
@@ -71,14 +97,15 @@ def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...], p
     args = SimpleNamespace(steps=episodes*256, n_steps=256, eval_episodes=5,
         time_scale=1.0, train_seed=seed, eval_seed=seed, goal_only=False,
         config_sha256=SCENARIO_SHA, checkpoint_every=0, tactical_medium=True,
-        natural_episodes=episodes)
+        natural_episodes=episodes, timing_ledger=timing_ledger, active_timer_clock=active_timer_clock)
     started = time.monotonic()
     out, env, process = open_run(run_id, 'train', args)
     model = None
     completed = False
     monitored = Monitor(env, str(out/'monitor'))
+    vectorized = FinalEpisodeVecEnv(monitored, episodes)
     try:
-        model = ExecutedActionPPO('MlpPolicy', monitored, n_steps=256, batch_size=64,
+        model = ExecutedActionPPO('MlpPolicy', vectorized, n_steps=256, batch_size=64,
             seed=seed, verbose=0, device='cpu')
         model.enable_natural_episode_rollouts()
         if probe_action is not None:
@@ -116,6 +143,7 @@ def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...], p
                 pending_rollout_samples=0, git_sha=subprocess.check_output(
                     ['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()))
         completed = True
+        time.sleep(2)  # allow UE to write its final summary and timing artifacts
     finally:
         close_run(monitored, process)
     if completed:
@@ -143,7 +171,8 @@ def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...], p
     return out
 
 
-def evaluate(run_id: int, seed: int, checkpoint: Path, episodes: int):
+def evaluate(run_id: int, seed: int, checkpoint: Path, episodes: int,
+             active_timer_clock: bool = False):
     if sha(ROOT/'Content/Maps/L_TestMap.umap') != MAP_SHA or sha(ROOT/'Python/DSimBridge/configs/tactical_medium_v2.json') != SCENARIO_SHA:
         raise RuntimeError('Frozen map or scenario changed')
     if episodes < 1 or not checkpoint.is_file():
@@ -153,7 +182,7 @@ def evaluate(run_id: int, seed: int, checkpoint: Path, episodes: int):
     args = SimpleNamespace(steps=1, n_steps=256, eval_episodes=episodes,
         time_scale=1.0, train_seed=seed, eval_seed=seed, goal_only=False,
         config_sha256=SCENARIO_SHA, checkpoint_every=0, tactical_medium=True,
-        natural_episodes=episodes)
+        natural_episodes=episodes, active_timer_clock=active_timer_clock)
     out, env, process = open_run(run_id, 'evaluation', args)
     try:
         model = PPO.load(checkpoint, device='cpu')
@@ -194,13 +223,16 @@ def main():
     parser.add_argument('--checkpoints',type=int,nargs='+',default=(10,30))
     parser.add_argument('--checkpoint',type=Path)
     parser.add_argument('--probe-action',choices=('TowardGoal','TowardCover','RandomMove'))
+    parser.add_argument('--timing-ledger',action='store_true')
+    parser.add_argument('--active-timer-clock',action='store_true')
     args=parser.parse_args()
     if args.mode=='dry-run':
         print(json.dumps(vars(args),indent=2)); return
     if args.mode=='evaluate':
-        print(evaluate(args.run_id,args.seed,args.checkpoint,args.episodes))
+        print(evaluate(args.run_id,args.seed,args.checkpoint,args.episodes,args.active_timer_clock))
     else:
-        print(train(args.run_id,args.seed,args.episodes,tuple(args.checkpoints),args.probe_action))
+        print(train(args.run_id,args.seed,args.episodes,tuple(args.checkpoints),args.probe_action,
+                    args.timing_ledger,args.active_timer_clock))
 
 
 if __name__=='__main__': main()

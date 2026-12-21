@@ -155,6 +155,9 @@ struct FDSimExperimentPairRuntime
 	float EpisodeStartedAt = 0.0f;
 	float PausedWorldSeconds = 0.0f;
 	float PauseBeganAt = 0.0f;
+	float TimeoutInitialFrameAdjustment = 0.0f;
+	double PPOActiveTimerSecondsAtFinish = 0.0;
+	FString GymTimingLedgerRows;
 	float BotTimeDilation = 1.0f;
 	float DroneTimeDilation = 1.0f;
 	bool bDecisionPaused = false;
