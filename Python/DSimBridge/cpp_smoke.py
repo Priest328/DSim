@@ -460,7 +460,7 @@ def main() -> None:
         command.append('-DSimAutonomousCoverAttackProbe')
     if args.autonomous_exposed_route_probe:
         command.append('-DSimAutonomousExposedRouteProbe')
-        if args.shared_q or args.scripted_policy in ('TowardCover', 'Cycle', 'CoverThenGoal', 'Random'):
+        if args.shared_q or args.tactical_hybrid_v1_qualify or args.scripted_policy in ('TowardCover', 'Cycle', 'CoverThenGoal', 'Random'):
             command.append('-DSimTacticalCoverPointV2')
     if args.tactical_goal_v2:
         command.extend(('-DSimTacticalGoalV2', '-DSimReachableLocalGoalV2',

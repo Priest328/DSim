@@ -23,6 +23,8 @@
   "learner": {"synchronization": "one natural completed episode per participating collector", "initial_q": "fresh_empty", "alpha": 0.3, "gamma": 0.95, "epsilon": 0.2},
   "evaluation": {"arena_count": 1, "frozen": true, "epsilon": 0, "episode_seeds": [9720, 9721, 9722, 9730, 9820], "controls": ["EmptySharedQ", "TowardGoal", "CoverThenGoal"], "trained_run_id_rule": "9500 + training_run_ordinal * 5 + evaluation_seed_ordinal; training_run_ordinal is ascending training RunId", "control_run_id_rule": "9590 + control_ordinal * 5 + evaluation_seed_ordinal; controls ordered as listed"},
   "reserved_holdout_episode_seeds": [19900, 29900],
+  "control_run_id_overrides": {"9595": 9605},
+  "protocol_amendment": "Run_9595 failed before an episode because scripted TowardGoal omitted mandatory DSimTacticalCoverPointV2. Preserve it as a diagnostic; use fresh Run_9605 for the same predeclared control and EpisodeSeed 9720. No training or frozen evaluation changed.",
   "stopping_rules": ["stop on any accepted/finalized/committed mismatch", "stop on unattributed or duplicate natural terminal reward", "stop on invalid policy version or checkpoint", "stop on unexpected UE error"],
   "interpretation": "Compare total natural episodes; report actual transition counts and differing arena experience distributions. Paced fixed-step only. No claim of CPU parallel scaling or equal learning experience."
 }

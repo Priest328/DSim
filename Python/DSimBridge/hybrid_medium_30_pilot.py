@@ -107,7 +107,8 @@ def validated_evaluation(item):
 def control_plan(protocol):
     for control_ordinal, control in enumerate(protocol['evaluation']['controls']):
         for seed_ordinal, seed in enumerate(protocol['evaluation']['episode_seeds']):
-            yield {'run_id': 9590 + control_ordinal * 5 + seed_ordinal,
+            original_id = 9590 + control_ordinal * 5 + seed_ordinal
+            yield {'run_id': protocol.get('control_run_id_overrides', {}).get(str(original_id), original_id),
                    'seed': seed, 'control': control}
 
 

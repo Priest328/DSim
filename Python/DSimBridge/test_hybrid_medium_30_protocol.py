@@ -50,7 +50,7 @@ class HybridMedium30ProtocolTests(unittest.TestCase):
     def test_control_matrix_keeps_fixed_scenario_and_distinct_policies(self):
         protocol = json.loads((ROOT / 'Python/DSimBridge/configs/hybrid_medium_30_pilot_v1.json').read_text())
         items = list(control_plan(protocol))
-        self.assertEqual([item['run_id'] for item in items], list(range(9590, 9605)))
+        self.assertEqual([item['run_id'] for item in items], list(range(9590, 9595)) + [9605] + list(range(9596, 9605)))
         empty = control_command(items[0])
         goal = control_command(items[5])
         cover = control_command(items[10])
