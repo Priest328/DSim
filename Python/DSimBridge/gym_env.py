@@ -31,11 +31,12 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
     metadata = {"render_modes": []}
 
     def __init__(self, host: str = "127.0.0.1", port: int = 8765, timeout: float = 120.0,
-                 observation_version: int = 1):
+                 observation_version: int = 1, natural_timeout_terminal: bool = False):
         super().__init__()
         if observation_version not in (1, 2):
             raise ValueError("observation_version must be 1 or 2")
         self.observation_version = observation_version
+        self.natural_timeout_terminal = natural_timeout_terminal
         self.features = FEATURES if observation_version == 1 else FEATURES_V2
         self.scales = SCALES if observation_version == 1 else SCALES_V2
         self.action_space = spaces.Discrete(3)
@@ -239,8 +240,9 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
             if result.get("action_count") != self._episode_steps or result["aborted"]:
                 raise DSimBridgeError("Episode ended without a matching executed-action count")
             reason = result["finish_reason"].split("::")[-1]
-            terminated = reason in ("GoalReached", "BotKilledByDrone", "DroneCrashed")
-            truncated = reason == "Timeout"
+            terminated = reason in ("GoalReached", "BotKilledByDrone", "DroneCrashed") or (
+                self.natural_timeout_terminal and reason == "Timeout")
+            truncated = not self.natural_timeout_terminal and reason == "Timeout"
             if not (terminated or truncated):
                 raise DSimBridgeError(f"Unexpected finish reason: {reason}")
             reward = float(result.get("unassigned_reward", 0.0))
@@ -282,8 +284,11 @@ class DSimGymEnv(gym.Env[np.ndarray, int]):
             if end["aborted"]:
                 raise DSimBridgeError("Unreal aborted the episode")
             reason = end["finish_reason"].split("::")[-1]
-            if (reason == "Timeout") != truncated or (reason in ("GoalReached", "BotKilledByDrone", "DroneCrashed")) != terminated:
+            if (reason == "Timeout") != bool(truncated) or (
+                reason in ("GoalReached", "BotKilledByDrone", "DroneCrashed")) != bool(terminated):
                 raise DSimBridgeError(f"Inconsistent finish reason: {reason}")
+            if self.natural_timeout_terminal and reason == "Timeout":
+                terminated, truncated = True, False
             unassigned = float(end.get("unassigned_reward", 0.0))
             if not np.isfinite(unassigned):
                 raise DSimBridgeError("Invalid unassigned reward")

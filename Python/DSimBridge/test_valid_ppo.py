@@ -46,6 +46,12 @@ class BoundaryEndEnv(EarlyEndEnv):
         return np.array([0.0], dtype=np.float32), 0.0, True, False, {"action_executed": True}
 
 
+class ZeroActionTerminalEnv(EarlyEndEnv):
+    def step(self, action):
+        return (np.array([0.0], dtype=np.float32), -1.0, True, False,
+                {"action_executed": False})
+
+
 class ValidPPOTests(unittest.TestCase):
     def test_optimizer_updates_and_checkpoint_reloads_deterministically(self):
         model = ExecutedActionPPO("MlpPolicy", EarlyEndEnv(), n_steps=2, batch_size=2,
@@ -85,6 +91,46 @@ class ValidPPOTests(unittest.TestCase):
             model.learn(total_timesteps=4)
         self.assertEqual(model.num_timesteps, 2)
         self.assertEqual(model.unexecuted_actions_excluded, 0)
+
+    def test_natural_episode_rollout_attributes_terminal_at_full_boundary(self):
+        model = ExecutedActionPPO("MlpPolicy", BoundaryEndEnv(), n_steps=2, batch_size=2,
+                                  n_epochs=1, seed=3, device="cpu", verbose=0)
+        model.enable_natural_episode_rollouts()
+        model.learn_natural_episodes(1)
+        self.assertEqual(model.natural_episodes_completed, 1)
+        self.assertEqual(model.num_timesteps, 2)
+        self.assertEqual(model.rollout_buffer.buffer_size, 2)
+        self.assertEqual(model.unexecuted_actions_excluded, 1)
+        self.assertAlmostEqual(float(model.rollout_buffer.rewards[1, 0]), 1.5)
+        self.assertTrue(model.rollout_buffer.full)
+        self.assertGreater(model._n_updates, 0)
+
+    def test_natural_episode_checkpoint_does_not_change_continuation(self):
+        def make():
+            result = ExecutedActionPPO("MlpPolicy", EarlyEndEnv(), n_steps=4, batch_size=2,
+                                       n_epochs=1, seed=11, device="cpu", verbose=0)
+            result.enable_natural_episode_rollouts()
+            return result
+        baseline = make()
+        baseline.learn_natural_episodes(1)
+        baseline.learn_natural_episodes(3, reset_num_timesteps=False)
+        checked = make()
+        checked.learn_natural_episodes(1)
+        with tempfile.TemporaryDirectory() as directory:
+            checked.save(Path(directory) / "boundary.zip")
+        checked.learn_natural_episodes(3, reset_num_timesteps=False)
+        self.assertEqual(checked.num_timesteps, baseline.num_timesteps)
+        self.assertEqual(checked._n_updates, baseline._n_updates)
+        for name, value in baseline.policy.state_dict().items():
+            self.assertTrue(torch.equal(value, checked.policy.state_dict()[name]))
+
+    def test_terminal_without_executed_action_cannot_invent_transition(self):
+        model = ExecutedActionPPO("MlpPolicy", ZeroActionTerminalEnv(), n_steps=2, batch_size=2,
+                                  n_epochs=1, seed=3, device="cpu", verbose=0)
+        model.enable_natural_episode_rollouts()
+        with self.assertRaisesRegex(RuntimeError, "Cannot attribute Unreal terminal reward"):
+            model.learn_natural_episodes(1)
+        self.assertEqual(model.num_timesteps, 0)
 
 
 if __name__ == "__main__":

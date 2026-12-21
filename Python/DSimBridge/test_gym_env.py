@@ -122,11 +122,17 @@ class GymEnvTests(unittest.TestCase):
             raise errors[0]
 
     def test_two_episodes_and_reward_accounting(self):
+        self._two_episodes_and_reward_accounting(False)
+
+    def test_natural_timeout_is_terminal_for_finite_horizon_ppo(self):
+        self._two_episodes_and_reward_accounting(True)
+
+    def _two_episodes_and_reward_accounting(self, natural_timeout_terminal):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
 
-        env = DSimGymEnv(port=port, timeout=5)
+        env = DSimGymEnv(port=port, timeout=5, natural_timeout_terminal=natural_timeout_terminal)
         errors = []
 
         async def unreal():
@@ -181,7 +187,8 @@ class GymEnvTests(unittest.TestCase):
                 self.assertEqual(info["episode_id"], episode)
                 _, reward, terminated, truncated, info = env.step(episode - 1)
                 self.assertAlmostEqual(reward, 1.25)
-                self.assertEqual((terminated, truncated), (episode == 1, episode == 2))
+                self.assertEqual((terminated, truncated),
+                                 (True, False) if natural_timeout_terminal else (episode == 1, episode == 2))
                 self.assertEqual(info["episode_length"], 1)
                 with self.assertRaises(DSimBridgeError):
                     env.step(0)
