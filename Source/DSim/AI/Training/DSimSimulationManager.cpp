@@ -504,6 +504,7 @@ void ADSimSimulationManager::StartExperiment()
 	const bool bHybridGoalOnlyFourArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot"));
 	const bool bHybridTacticalMediumPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridTacticalMediumPilot"));
 	const bool bTacticalHybridMediumV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalHybridMediumV1"));
+	const bool bTacticalHybrid30Pilot = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalHybridMedium30Pilot"));
 	const bool bHybridGoalOnly = bHybridGoalOnlyPilot || bHybridGoalOnlyTwoArenaPilot || bHybridGoalOnlyFourArenaPilot;
 	const bool bHybridPilot = bHybridGoalOnly || bHybridTacticalMediumPilot;
 	if (bHybridGoalOnly && (static_cast<int32>(bHybridGoalOnlyPilot) + static_cast<int32>(bHybridGoalOnlyTwoArenaPilot) +
@@ -570,6 +571,16 @@ void ADSimSimulationManager::StartExperiment()
 		UE_LOG(LogTemp, Fatal, TEXT("[HybridTacticalMedium] Requires the frozen one-arena Tactical Medium V2 fixed-60-Hz shared-Q profile"));
 	if (bTacticalHybridMediumV1)
 	{
+		if (bTacticalHybrid30Pilot)
+		{
+			const TArray<int32> Expected = BenchmarkArenaCount == 1 ? TArray<int32>{30} :
+				BenchmarkArenaCount == 2 ? TArray<int32>{15, 15} : TArray<int32>{8, 8, 7, 7};
+			if (BenchmarkArenaCount != 1 && BenchmarkArenaCount != 2 && BenchmarkArenaCount != 4)
+				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] invalid 30-episode arena count"));
+			for (int32 PairIndex = 0; PairIndex < BenchmarkArenaCount; ++PairIndex)
+				if (PairConfigs[PairIndex].EpisodesCount != Expected[PairIndex])
+					UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] invalid 30-episode budget pair=%d"), PairIndex);
+		}
 		FString ScriptedPolicy, CoverNames;
 		const bool bHasScriptedPolicy = FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedPolicy, false);
 		if ((BenchmarkArenaCount != 1 && BenchmarkArenaCount != 2 && BenchmarkArenaCount != 4) ||
@@ -594,8 +605,12 @@ void ADSimSimulationManager::StartExperiment()
 			(bSharedQLearner ? (!bHybridTacticalMediumPilot || bHasScriptedPolicy || bHybridGoalOnly ||
 				!bSharedQEpisodeBarrier || SharedQInterval != 1 || RequestedFixedSimulationFPS != 60 ||
 				!bTacticalEpisodeProtocol ||
-				!((TacticalEpisodeCheckpoints == TEXT("1") && PairConfigs[0].EpisodesCount == 1) ||
-					(TacticalEpisodeCheckpoints == TEXT("1,2") && PairConfigs[0].EpisodesCount == 2)) ||
+				!(bTacticalHybrid30Pilot ?
+					((BenchmarkArenaCount == 1 && TacticalEpisodeCheckpoints == TEXT("30")) ||
+					 (BenchmarkArenaCount == 2 && TacticalEpisodeCheckpoints == TEXT("15")) ||
+					 (BenchmarkArenaCount == 4 && TacticalEpisodeCheckpoints == TEXT("8"))) :
+					((TacticalEpisodeCheckpoints == TEXT("1") && PairConfigs[0].EpisodesCount == 1) ||
+					 (TacticalEpisodeCheckpoints == TEXT("1,2") && PairConfigs[0].EpisodesCount == 2))) ||
 				bTacticalCheckpointProtocol || !SharedQActionBudgets.IsEmpty() ||
 				!FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit")) ||
 				!bTraceFixedSteps || !bQuantizeFixedTimers ||
@@ -609,7 +624,7 @@ void ADSimSimulationManager::StartExperiment()
 			if (!Pair.bEnabled || !IsValid(Pair.Bot) || !IsValid(Pair.Drone) ||
 				!FMath::IsNearlyEqual(Pair.EpisodeTimeoutSeconds, 65.f) || Pair.RewardSchemaVersion != 2 ||
 				Pair.ObservationVersion != 2 || !Pair.bStableCover ||
-				(bSharedQLearner && Pair.EpisodesCount != PairConfigs[0].EpisodesCount))
+				(bSharedQLearner && !bTacticalHybrid30Pilot && Pair.EpisodesCount != PairConfigs[0].EpisodesCount))
 				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] pair %d failed configuration gate"), PairIndex);
 		}
 	}

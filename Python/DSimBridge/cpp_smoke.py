@@ -15,15 +15,15 @@ ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
 
 
-def validate_tactical_hybrid_geometry(lines, candidate: dict, arenas: int, episodes: int) -> None:
+def validate_tactical_hybrid_geometry(lines, candidate: dict, arenas: int, episodes: int, budgets=None) -> None:
     geometry = [line for line in lines if '[TacticalHybridV1Geometry]' in line]
-    expected_geometry = arenas * episodes
+    expected_geometry = sum(budgets) if budgets else arenas * episodes
     if len(geometry) != expected_geometry:
         raise RuntimeError(f'Tactical Hybrid V1 expected {expected_geometry} geometry records, got {len(geometry)}')
     for pair in candidate['pairs'][:arenas]:
         expected = f"pair={pair['pair_index']} cover={pair['candidate_cover_actor']} "
         matched = [line for line in geometry if expected in line]
-        if len(matched) != episodes or any(not all(token in line for token in
+        if len(matched) != (budgets[pair['pair_index']] if budgets else episodes) or any(not all(token in line for token in
             ('projected=1', 'cover_path=1', 'exit_path=1', f"sight_hit={pair['candidate_cover_actor']}"))
             for line in matched):
             raise RuntimeError(f"Tactical Hybrid V1 pair {pair['pair_index']} failed runtime geometry evidence")
@@ -44,8 +44,9 @@ def valid_hybrid_pilot(args) -> bool:
 def valid_tactical_medium_fixed_pilot(args) -> bool:
     """Guard the historical one-arena profile or the narrow versioned multi-arena probe."""
     hybrid_v1 = getattr(args, 'tactical_hybrid_v1_sharedq', False)
+    hybrid_30 = getattr(args, 'tactical_hybrid_v1_30_pilot', False)
     boundary_checkpoints = getattr(args, 'shared_q_episode_checkpoint_targets', None) == (60, 120)
-    episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) in (((1,), (1, 2)) if hybrid_v1 else ((2, 5), (10, 30)))
+    episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) in (((1,), (1, 2), (30,), (15,), (8,)) if hybrid_v1 else ((2, 5), (10, 30)))
     frozen_evaluation = args.shared_q_evaluation_checkpoint is not None
     budget_mode = (args.shared_q_total_actions is not None and
                    1 <= args.shared_q_total_actions <= 120 and not boundary_checkpoints and
@@ -82,7 +83,10 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
             args.quantize_nav_block_detection and args.trace_fixed_steps and
             1 <= args.episodes <= 30 and
             (not hybrid_v1 or (args.parallel_seed_interleave and
-                args.total_episodes == args.benchmark_arenas * args.episodes and args.episodes in (1, 2))))
+                (args.total_episodes == args.benchmark_arenas * args.episodes and args.episodes in (1, 2) and not hybrid_30 or
+                 hybrid_30 and args.total_episodes == 30 and
+                 {1: (30,), 2: (15, 15), 4: (8, 8, 7, 7)}[args.benchmark_arenas] == tuple(episode_budgets(30, args.benchmark_arenas)) and
+                 args.episodes == {1: 30, 2: 15, 4: 8}[args.benchmark_arenas]))))
 
 
 def main() -> None:
@@ -157,6 +161,7 @@ def main() -> None:
     parser.add_argument('--hybrid-tactical-medium-pilot', action='store_true', help='Narrow one-arena frozen Tactical Medium V2 fixed-60-Hz shared-Q training probe')
     parser.add_argument('--tactical-hybrid-v1-qualify', action='store_true', help='One natural episode per arena using the versioned candidate covers; scripted physical qualification only')
     parser.add_argument('--tactical-hybrid-v1-sharedq', action='store_true', help='Narrow 1/2/4-arena fixed-60-Hz shared-Q Medium correctness probe after physical qualification')
+    parser.add_argument('--tactical-hybrid-v1-30-pilot', action='store_true', help='Predeclared 30-total-natural-episode paced shared-Q Medium pilot')
     parser.add_argument('--shared-q-scripted-control', action='store_true', help='Diagnostic fixed TowardGoal action choice with real shared-Q updates')
     parser.add_argument('--shared-q-action-audit', action='store_true', help='Log selected shared-Q state, Q values, action and cover observation')
     parser.add_argument('--sync-transitions', type=int, help='Per-arena accepted-transition interval')
@@ -184,7 +189,7 @@ def main() -> None:
                                    not (args.shared_q and (args.fixed_simulation_fps is None or args.hybrid_goalonly_pilot) or fixed_collision_probe)):
         parser.error('Crash probe requires one shared-Q episode or a one-arena fixed-60-Hz scripted action budget')
     bounded_tactical_thirty = (args.hybrid_tactical_medium_pilot and
-                               args.shared_q_episode_checkpoints == (10, 30) and
+                               (args.shared_q_episode_checkpoints == (10, 30) or args.tactical_hybrid_v1_30_pilot) and
                                valid_tactical_medium_fixed_pilot(args))
     if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
@@ -209,9 +214,18 @@ def main() -> None:
         if args.config_sha256 and args.config_sha256.upper() != candidate_hash:
             parser.error('Tactical Hybrid V1 configuration checksum mismatch')
         args.config_sha256 = candidate_hash
+        if args.tactical_hybrid_v1_30_pilot and not args.tactical_hybrid_v1_sharedq:
+            parser.error('30-episode pilot requires the versioned shared-Q scenario')
+        expected_budgets = {1: (30,), 2: (15, 15), 4: (8, 8, 7, 7)}.get(args.benchmark_arenas)
         if (args.benchmark_arenas not in (1, 2, 4) or args.pair_limit != args.benchmark_arenas or
             args.difficulty_pairs != ','.join(map(str, range(args.benchmark_arenas))) or
-            args.total_episodes != args.benchmark_arenas * args.episodes or args.episodes not in (1, 2) or
+            (args.tactical_hybrid_v1_30_pilot and
+             (args.total_episodes != 30 or tuple(episode_budgets(30, args.benchmark_arenas)) != expected_budgets or
+              args.episodes != max(expected_budgets) or args.fixed_clock_mode != 'paced' or
+              args.shared_q_evaluation_checkpoint is not None or
+              args.shared_q_episode_checkpoints != (max(expected_budgets),))) or
+            (not args.tactical_hybrid_v1_30_pilot and
+             (args.total_episodes != args.benchmark_arenas * args.episodes or args.episodes not in (1, 2))) or
             (args.tactical_hybrid_v1_qualify and args.episodes != 1) or
             (args.tactical_hybrid_v1_qualify and (args.scripted_policy not in ('TowardGoal', 'TowardCover', 'CoverThenGoal') or args.shared_q)) or
             (args.tactical_hybrid_v1_sharedq and (not args.shared_q or not args.hybrid_tactical_medium_pilot or args.scripted_policy is not None)) or
@@ -438,6 +452,8 @@ def main() -> None:
         candidate = json.loads((ROOT / 'Python/DSimBridge/configs/tactical_medium_hybrid_v1.json').read_text(encoding='utf-8'))
         command.extend(('-DSimTacticalHybridMediumV1', '-DSimTacticalHybridCoverNames=' + ','.join(
             pair['candidate_cover_actor'] for pair in candidate['pairs'])))
+        if args.tactical_hybrid_v1_30_pilot:
+            command.append('-DSimTacticalHybridMedium30Pilot')
     if args.drone_local_avoidance_probe:
         command.append('-DSimDroneLocalAvoidanceProbe')
     if args.autonomous_cover_attack_probe:
@@ -693,7 +709,7 @@ def main() -> None:
     log = ROOT / "Saved" / "Logs" / f"DSim_Cpp_{args.run_id:03d}.log"
     if args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq:
         lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
-        validate_tactical_hybrid_geometry(lines, candidate, args.benchmark_arenas, args.episodes)
+        validate_tactical_hybrid_geometry(lines, candidate, args.benchmark_arenas, args.episodes, budgets)
     wall_seconds = time.monotonic() - started
     all_rows = []
     for path in out.rglob("episode_summary.csv"):
