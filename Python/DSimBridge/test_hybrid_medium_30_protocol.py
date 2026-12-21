@@ -4,7 +4,7 @@ from pathlib import Path
 
 from benchmark_contract import episode_budgets
 from cpp_smoke import validate_tactical_hybrid_geometry
-from hybrid_medium_30_pilot import plan, evaluation_plan, evaluation_command
+from hybrid_medium_30_pilot import plan, evaluation_plan, evaluation_command, control_plan, control_command
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +46,18 @@ class HybridMedium30ProtocolTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index('--shared-q-epsilon') + 1], '0')
         self.assertNotIn('--tactical-hybrid-v1-30-pilot', cmd)
         self.assertNotIn('--shared-q-episode-checkpoints', cmd)
+
+    def test_control_matrix_keeps_fixed_scenario_and_distinct_policies(self):
+        protocol = json.loads((ROOT / 'Python/DSimBridge/configs/hybrid_medium_30_pilot_v1.json').read_text())
+        items = list(control_plan(protocol))
+        self.assertEqual([item['run_id'] for item in items], list(range(9590, 9605)))
+        empty = control_command(items[0])
+        goal = control_command(items[5])
+        cover = control_command(items[10])
+        self.assertIn('--shared-q-evaluation-checkpoint', empty)
+        self.assertNotIn('--shared-q-evaluation-checkpoint', goal)
+        self.assertEqual(goal[goal.index('--scripted-policy') + 1], 'TowardGoal')
+        self.assertEqual(cover[cover.index('--scripted-policy') + 1], 'CoverThenGoal')
 
 
 if __name__ == '__main__':

@@ -104,9 +104,53 @@ def validated_evaluation(item):
     return result
 
 
+def control_plan(protocol):
+    for control_ordinal, control in enumerate(protocol['evaluation']['controls']):
+        for seed_ordinal, seed in enumerate(protocol['evaluation']['episode_seeds']):
+            yield {'run_id': 9590 + control_ordinal * 5 + seed_ordinal,
+                   'seed': seed, 'control': control}
+
+
+def control_command(item):
+    placeholder = {'version': 1, 'arenas': 1, 'seed': item['seed'],
+                   'run_id': item['run_id'], 'budgets': [1]}
+    if item['control'] == 'EmptySharedQ':
+        return evaluation_command({'run_id': item['run_id'], 'seed': item['seed'], 'training': placeholder},
+                                  ROOT / 'Saved/Experiments/Run_9400/shared_q_policy_v0000.json')
+    cmd = evaluation_command({'run_id': item['run_id'], 'seed': item['seed'], 'training': placeholder},
+                             ROOT / 'Saved/Experiments/Run_9400/shared_q_policy_v0000.json')
+    for key in ('--shared-q-state-version', '--shared-q-alpha', '--shared-q-gamma',
+                '--shared-q-epsilon', '--sync-episodes', '--shared-q-evaluation-checkpoint'):
+        index = cmd.index(key)
+        del cmd[index:index + 2]
+    for key in ('--shared-q', '--hybrid-tactical-medium-pilot', '--tactical-hybrid-v1-sharedq'):
+        cmd.remove(key)
+    cmd += ['--tactical-hybrid-v1-qualify', '--scripted-policy', item['control']]
+    return cmd
+
+
+def validated_control(item):
+    run = ROOT / f"Saved/Experiments/Run_{item['run_id']}"
+    if not run.exists():
+        return None
+    if item['control'] == 'EmptySharedQ':
+        result = validate_run(run)
+        if not result['evaluation'] or result['episodes'] != 1:
+            raise ValueError(f"Invalid empty-Q control Run_{item['run_id']}")
+    else:
+        summary = json.loads((run / 'run_summary.json').read_text(encoding='utf-8'))
+        if not summary.get('Complete') or summary.get('ErrorCount') or summary.get('CompletedEpisodes') != 1:
+            raise ValueError(f"Invalid scripted control Run_{item['run_id']}")
+        result = {'episodes': 1}
+    manifest = json.loads((run / 'manifest.json').read_text(encoding='utf-8'))
+    if manifest['scenario_seed'] != item['seed']:
+        raise ValueError('Control seed mismatch')
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('status', 'execute', 'evaluate', 'report'))
+    parser.add_argument('action', choices=('status', 'execute', 'evaluate', 'controls', 'report'))
     parser.add_argument('--max-runs', type=int, default=18)
     args = parser.parse_args()
     protocol = json.loads(PROTOCOL.read_text(encoding='utf-8'))
@@ -122,17 +166,32 @@ def main():
     if args.action == 'report':
         complete = [validated(job) for job in jobs]
         evaluations = [validated_evaluation(item) for item in evaluation_plan(protocol)]
+        controls = [validated_control(item) for item in control_plan(protocol)]
         print(json.dumps({'complete_runs': sum(item is not None for item in complete),
                           'completed_episodes': sum(item['episodes'] for item in complete if item),
                           'accepted_actions': sum(item['actions'] for item in complete if item),
-                          'frozen_evaluations': sum(item is not None for item in evaluations)}, indent=2))
+                          'frozen_evaluations': sum(item is not None for item in evaluations),
+                          'controls': sum(item is not None for item in controls)}, indent=2))
         return
-    if not 1 <= args.max_runs <= (90 if args.action == 'evaluate' else 18):
+    if not 1 <= args.max_runs <= (90 if args.action == 'evaluate' else 15 if args.action == 'controls' else 18):
         parser.error('--max-runs exceeds the predeclared matrix')
     if active_unreal():
         raise RuntimeError('Another Unreal process is active')
     with exclusive_experiment():
         count = 0
+        if args.action == 'controls':
+            if validated(jobs[0]) is None:
+                raise RuntimeError('Initial empty Q checkpoint is unavailable')
+            for item in control_plan(protocol):
+                if validated_control(item):
+                    continue
+                print(f"Control Run_{item['run_id']} {item['control']} seed={item['seed']}", flush=True)
+                subprocess.run(control_command(item), cwd=ROOT, check=True)
+                print('Validated control', validated_control(item), flush=True)
+                count += 1
+                if count >= args.max_runs:
+                    break
+            return
         if args.action == 'evaluate':
             if any(validated(job) is None for job in jobs):
                 raise RuntimeError('All 18 training runs must pass before frozen evaluation')
