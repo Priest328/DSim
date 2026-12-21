@@ -1,0 +1,101 @@
+"""Resume the predeclared, sequential Hybrid Medium pilot without reusing RunIds."""
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from final_experiment_control import ROOT, active_unreal, exclusive_experiment
+from shared_q_contract import validate_run
+
+PROTOCOL = ROOT / 'Python/DSimBridge/configs/hybrid_medium_30_pilot_v1.json'
+RUNNER = ROOT / 'Python/DSimBridge/cpp_smoke.py'
+
+
+def plan(protocol):
+    for version in protocol['state_versions']:
+        for arenas in protocol['arena_counts']:
+            key = f'v{version}_a{arenas}'
+            for seed, run_id in zip(protocol['training_seeds'], protocol['training_run_ids'][key], strict=True):
+                yield {'version': version, 'arenas': arenas, 'seed': seed, 'run_id': run_id,
+                       'budgets': protocol['episode_budgets_by_arena_count'][str(arenas)]}
+
+
+def command(job):
+    arenas = job['arenas']
+    return [sys.executable, str(RUNNER), '--run-id', str(job['run_id']),
+            '--scenario-seed', str(job['seed']), '--pair-limit', str(arenas),
+            '--benchmark-arenas', str(arenas), '--episodes', str(max(job['budgets'])),
+            '--total-episodes', '30', '--timeout', '3600', '--difficulty', 'Medium',
+            '--difficulty-pairs', ','.join(map(str, range(arenas))), '--time-scale', '1',
+            '--shared-q', '--hybrid-tactical-medium-pilot', '--tactical-hybrid-v1-sharedq',
+            '--tactical-hybrid-v1-30-pilot', '--sync-episodes', '1',
+            '--shared-q-state-version', str(job['version']), '--shared-q-alpha', '0.3',
+            '--shared-q-gamma', '0.95', '--shared-q-epsilon', '0.2',
+            '--shared-q-episode-checkpoints', str(max(job['budgets'])),
+            '--fixed-simulation-fps', '60', '--fixed-clock-mode', 'paced',
+            '--trace-fixed-steps', '--trace-navigation', '--quantize-nav-block-detection',
+            '--deterministic-bt-service', '--quantize-fixed-timers', '--seeded-training-rng',
+            '--parallel-seed-interleave', '--exact-episode-limit', '--all-pairs-rl',
+            '--reward-version', '2', '--observation-version', '2', '--stable-cover',
+            '--drone-physical-collision', '--autonomous-hornbeam-probe',
+            '--drone-local-avoidance-probe', '--autonomous-cover-attack-probe',
+            '--autonomous-exposed-route-probe', '--tactical-goal-v2',
+            '--tactical-goal-distance-cm', '3000', '--tactical-lateral-offset-cm', '600',
+            '--tactical-bot-speed', '-1', '--attack-dive-version', '2']
+
+
+def validated(job):
+    run = ROOT / f"Saved/Experiments/Run_{job['run_id']}"
+    if not run.exists():
+        return None
+    result = validate_run(run)
+    summary = json.loads((run / 'run_summary.json').read_text(encoding='utf-8'))
+    manifest = json.loads((run / 'manifest.json').read_text(encoding='utf-8'))
+    if result['episodes'] != 30 or manifest['scenario_seed'] != job['seed'] or manifest['shared_q_state_version'] != job['version']:
+        raise ValueError(f"Run {job['run_id']} differs from frozen protocol")
+    if manifest['episode_budgets'] != job['budgets'] or summary.get('GlobalQUpdates') != result['actions']:
+        raise ValueError(f"Run {job['run_id']} budget or update mismatch")
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('action', choices=('status', 'execute', 'report'))
+    parser.add_argument('--max-runs', type=int, default=18)
+    args = parser.parse_args()
+    protocol = json.loads(PROTOCOL.read_text(encoding='utf-8'))
+    jobs = list(plan(protocol))
+    if args.action == 'status':
+        for job in jobs:
+            try:
+                result = validated(job)
+                print(job['run_id'], 'COMPLETE' if result else 'PENDING', result['actions'] if result else '')
+            except Exception as error:
+                print(job['run_id'], 'INVALID', error)
+        return
+    if args.action == 'report':
+        complete = [validated(job) for job in jobs]
+        print(json.dumps({'complete_runs': sum(item is not None for item in complete),
+                          'completed_episodes': sum(item['episodes'] for item in complete if item),
+                          'accepted_actions': sum(item['actions'] for item in complete if item)}, indent=2))
+        return
+    if not 1 <= args.max_runs <= 18:
+        parser.error('--max-runs must be 1..18')
+    if active_unreal():
+        raise RuntimeError('Another Unreal process is active')
+    with exclusive_experiment():
+        count = 0
+        for job in jobs:
+            if validated(job):
+                continue
+            print(f"Starting Run_{job['run_id']} v{job['version']} arenas={job['arenas']} seed={job['seed']}", flush=True)
+            subprocess.run(command(job), cwd=ROOT, check=True)
+            print('Validated', validated(job), flush=True)
+            count += 1
+            if count >= args.max_runs:
+                break
+
+
+if __name__ == '__main__':
+    main()

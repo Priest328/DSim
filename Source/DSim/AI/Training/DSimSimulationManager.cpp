@@ -604,8 +604,9 @@ void ADSimSimulationManager::StartExperiment()
 			CoverNames != TEXT("BP_Cover_C_0,BP_Cover_C_177,BP_Cover_C_213,BP_Cover_C_259") ||
 			(bSharedQLearner ? (!bHybridTacticalMediumPilot || bHasScriptedPolicy || bHybridGoalOnly ||
 				!bSharedQEpisodeBarrier || SharedQInterval != 1 || RequestedFixedSimulationFPS != 60 ||
-				!bTacticalEpisodeProtocol ||
-				!(bTacticalHybrid30Pilot ?
+				(!bSharedQEvaluationOnly && !bTacticalEpisodeProtocol) ||
+				!(bSharedQEvaluationOnly ? (BenchmarkArenaCount == 1 && PairConfigs[0].EpisodesCount == 1 &&
+					!bTacticalEpisodeProtocol && !bTacticalHybrid30Pilot) : bTacticalHybrid30Pilot ?
 					((BenchmarkArenaCount == 1 && TacticalEpisodeCheckpoints == TEXT("30")) ||
 					 (BenchmarkArenaCount == 2 && TacticalEpisodeCheckpoints == TEXT("15")) ||
 					 (BenchmarkArenaCount == 4 && TacticalEpisodeCheckpoints == TEXT("8"))) :

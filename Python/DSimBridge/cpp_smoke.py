@@ -67,7 +67,7 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
             args.fixed_simulation_fps == 60 and args.time_scale == 1 and
             args.max_fps in (None, 0) and args.sync_episodes == 1 and
             args.sync_transitions is None and args.fixed_actions is None and
-            (episode_mode if hybrid_v1 else (budget_mode or checkpoint_mode or episode_mode or evaluation_mode)) and
+            ((episode_mode or evaluation_mode) if hybrid_v1 else (budget_mode or checkpoint_mode or episode_mode or evaluation_mode)) and
             not args.shared_q_scripted_control and
             args.seeded_training_rng and args.all_pairs_rl and args.reward_version == 2 and
             args.observation_version == 2 and args.stable_cover and
