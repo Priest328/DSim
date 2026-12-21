@@ -15,6 +15,8 @@ Source revision audited: `82c75681b571efa9a575f6ff2e03d30bcf4426ed` on `experime
 
 ## Required qualification before a bounded multi-arena pilot
 
+The actor inventory and unvalidated versioned candidate configuration are recorded in [hybrid_medium_scenario_validation.md](hybrid_medium_scenario_validation.md) and `Python/DSimBridge/configs/tactical_medium_hybrid_v1.json`. The separate [performance status](hybrid_medium_performance.md) contains no measurements because the physical gate is still open.
+
 Create a **new versioned multi-arena tactical configuration** rather than changing the frozen one-arena JSON or map. For each existing physical pair, select and validate a local Hornbeam/cover actor, bot and drone start, goal, navigable direct and protected routes, physical collision, active StateTree, AttackDive V2 and independent EpisodeSeed stream. Log pair-specific world coordinates and effective settings. Then permit only the proven pair count with opt-in CLI/C++ guards. Run short natural-episode shared-Q contracts for state v1 and v2, paced and uncapped, checking accepted/finalized/committed counts, terminal reward attribution, policy versions, checkpoint hashes and no unexpected UE errors. Evaluate frozen checkpoints on one common arena only after those contracts pass.
 
 This qualification changes the *scenario configuration* for new multi-arena runs, even if the historical map asset and attack/reward/RL formulas stay unchanged. Those results must have a new scenario ID and hash and cannot be reported as runs under the frozen one-arena configuration. The requested 1/2/4 × v1/v2 × three-seed, 30-total-natural-episode matrix and scaling statistics remain **not measured**. No throughput, efficiency or policy-quality conclusion is claimed.

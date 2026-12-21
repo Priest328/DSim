@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "scenario_id": "TacticalMediumHybridV1",
+  "qualification_status": "actor_inventory_only_not_runtime_validated",
+  "map": "/Game/Maps/L_TestMap",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "source_scenario": "TacticalMediumV2_LateralHornbeam",
+  "source_scenario_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
+  "reward_schema": 2,
+  "observation_version": 2,
+  "episode_timeout_simulated_seconds": 65,
+  "attack_dive_version": 2,
+  "clock": "fixed_60_hz_paced_or_uncapped_after_validation",
+  "rng_rule": "existing independent per-pair seeded streams; runtime EpisodeSeed verification required",
+  "pairs": [
+    {"pair_index": 0, "bot_actor": "BP_ThirdPersonCharacter_C_1", "drone_actor": "BP_DronePawn_C_2", "candidate_cover_actor": "BP_Cover_C_0", "qualification": "historical_single_pair_only"},
+    {"pair_index": 1, "bot_actor": "BP_ThirdPersonCharacter_C_7", "drone_actor": "BP_DronePawn_C_3", "candidate_cover_actor": "BP_Cover_C_177", "qualification": "unvalidated"},
+    {"pair_index": 2, "bot_actor": "BP_ThirdPersonCharacter_C_9", "drone_actor": "BP_DronePawn_C_4", "candidate_cover_actor": "BP_Cover_C_213", "qualification": "unvalidated"},
+    {"pair_index": 3, "bot_actor": "BP_ThirdPersonCharacter_C_11", "drone_actor": "BP_DronePawn_C_5", "candidate_cover_actor": "BP_Cover_C_259", "qualification": "unvalidated"}
+  ],
+  "routing_enabled": false,
+  "notes": "Candidate actor inventory only. Explicit runtime-verified spawn, goal, NavMesh and LoS coordinates are intentionally absent; this file must not enable an experiment."
+}
