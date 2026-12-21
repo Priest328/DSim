@@ -34,7 +34,7 @@ class HybridPilotGuardTests(unittest.TestCase):
             attack_v2_horizon=1.5, attack_v2_correction=0.1, attack_v2_turn_rate=180,
             attack_v2_duration=3, attack_v2_aim_offset_z=-32, deterministic_bt_service=True,
             quantize_fixed_timers=True, quantize_nav_block_detection=True, trace_fixed_steps=True,
-            episodes=1, total_episodes=4, exact_episode_limit=True)
+            episodes=1, total_episodes=4, parallel_seed_interleave=True, exact_episode_limit=True)
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**options)))
         reset_probe = options | {'episodes': 2, 'total_episodes': 8,
                                  'shared_q_episode_checkpoints': (1, 2)}
@@ -48,6 +48,7 @@ class HybridPilotGuardTests(unittest.TestCase):
                              ('fixed_simulation_fps', 30), ('sync_episodes', 2),
                              ('trace_fixed_steps', False), ('total_episodes', 30)):
             self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(options | {field: value}))), field)
+        self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(options | {'parallel_seed_interleave': False}))))
 
     def test_only_one_arena_episode_barrier_fixed_clock(self):
         options = dict(shared_q=True, benchmark_arenas=1, pair_limit=1,

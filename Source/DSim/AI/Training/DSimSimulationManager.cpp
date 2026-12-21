@@ -573,6 +573,7 @@ void ADSimSimulationManager::StartExperiment()
 		FString ScriptedPolicy, CoverNames;
 		const bool bHasScriptedPolicy = FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedPolicy, false);
 		if ((BenchmarkArenaCount != 1 && BenchmarkArenaCount != 2 && BenchmarkArenaCount != 4) ||
+			!bParallelSeedInterleave ||
 			!FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousHornbeamProbe")) ||
 			!FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) ||
 			!FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousCoverAttackProbe")) ||

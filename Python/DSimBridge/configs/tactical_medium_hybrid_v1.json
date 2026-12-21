@@ -11,7 +11,7 @@
   "episode_timeout_simulated_seconds": 65,
   "attack_dive_version": 2,
   "clock": "fixed_60_hz_paced_or_uncapped_after_validation",
-  "rng_rule": "existing independent per-pair seeded streams; runtime EpisodeSeed verification required",
+  "rng_rule": "DSimParallelSeedInterleave; EpisodeSeed = base + ((EpisodeId - 1) * ArenaCount + PairIndex) * 7919; separate per-pair RNG streams",
   "route_parameters": {"goal_distance_cm": 3000, "lateral_offset_cm": 600, "bot_speed_cm_s": -1, "cover_point_offset_cm": 300},
   "supported_paced_arena_counts_for_short_probes": [1, 2, 4],
   "position_tolerance_cm": 2,

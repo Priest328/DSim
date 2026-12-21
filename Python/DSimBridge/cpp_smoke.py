@@ -81,7 +81,8 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
             args.deterministic_bt_service and args.quantize_fixed_timers and
             args.quantize_nav_block_detection and args.trace_fixed_steps and
             1 <= args.episodes <= 30 and
-            (not hybrid_v1 or (args.total_episodes == args.benchmark_arenas * args.episodes and args.episodes in (1, 2))))
+            (not hybrid_v1 or (args.parallel_seed_interleave and
+                args.total_episodes == args.benchmark_arenas * args.episodes and args.episodes in (1, 2))))
 
 
 def main() -> None:
@@ -217,6 +218,7 @@ def main() -> None:
             args.fixed_actions is not None or not args.drone_physical_collision or not args.tactical_goal_v2 or
             args.attack_dive_version != 2 or not args.stable_cover or not args.all_pairs_rl or
             args.reward_version != 2 or args.observation_version != 2 or args.time_scale != 1 or
+            not args.parallel_seed_interleave or
             args.attack_v2_horizon != 1.5 or args.attack_v2_correction != 0.1 or
             args.attack_v2_turn_rate != 180 or args.attack_v2_duration != 3 or args.attack_v2_aim_offset_z != -32 or
             not candidate['routing_enabled'] or candidate['scenario_id'] != 'TacticalMediumHybridV1' or
