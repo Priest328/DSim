@@ -15,6 +15,20 @@ ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
 
 
+def validate_tactical_hybrid_geometry(lines, candidate: dict, arenas: int, episodes: int) -> None:
+    geometry = [line for line in lines if '[TacticalHybridV1Geometry]' in line]
+    expected_geometry = arenas * episodes
+    if len(geometry) != expected_geometry:
+        raise RuntimeError(f'Tactical Hybrid V1 expected {expected_geometry} geometry records, got {len(geometry)}')
+    for pair in candidate['pairs'][:arenas]:
+        expected = f"pair={pair['pair_index']} cover={pair['candidate_cover_actor']} "
+        matched = [line for line in geometry if expected in line]
+        if len(matched) != episodes or any(not all(token in line for token in
+            ('projected=1', 'cover_path=1', 'exit_path=1', f"sight_hit={pair['candidate_cover_actor']}"))
+            for line in matched):
+            raise RuntimeError(f"Tactical Hybrid V1 pair {pair['pair_index']} failed runtime geometry evidence")
+
+
 def valid_hybrid_pilot(args) -> bool:
     arenas = (4 if getattr(args, 'hybrid_goalonly_four_arena_pilot', False) else
               2 if getattr(args, 'hybrid_goalonly_two_arena_pilot', False) else 1)
@@ -677,15 +691,7 @@ def main() -> None:
     log = ROOT / "Saved" / "Logs" / f"DSim_Cpp_{args.run_id:03d}.log"
     if args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq:
         lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
-        geometry = [line for line in lines if '[TacticalHybridV1Geometry]' in line]
-        if len(geometry) != args.benchmark_arenas:
-            raise RuntimeError(f'Tactical Hybrid V1 expected {args.benchmark_arenas} geometry records, got {len(geometry)}')
-        for pair in candidate['pairs'][:args.benchmark_arenas]:
-            expected = f"pair={pair['pair_index']} cover={pair['candidate_cover_actor']} "
-            matched = [line for line in geometry if expected in line]
-            if len(matched) != 1 or not all(token in matched[0] for token in
-                ('projected=1', 'cover_path=1', 'exit_path=1', f"sight_hit={pair['candidate_cover_actor']}")):
-                raise RuntimeError(f"Tactical Hybrid V1 pair {pair['pair_index']} failed runtime geometry evidence")
+        validate_tactical_hybrid_geometry(lines, candidate, args.benchmark_arenas, args.episodes)
     wall_seconds = time.monotonic() - started
     all_rows = []
     for path in out.rglob("episode_summary.csv"):

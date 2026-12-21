@@ -1,10 +1,22 @@
 import unittest
 from argparse import Namespace
 
-from cpp_smoke import valid_hybrid_pilot, valid_tactical_medium_fixed_pilot
+from cpp_smoke import valid_hybrid_pilot, valid_tactical_medium_fixed_pilot, validate_tactical_hybrid_geometry
 
 
 class HybridPilotGuardTests(unittest.TestCase):
+    def test_tactical_hybrid_geometry_requires_every_pair_on_every_reset(self):
+        candidate = {'pairs': [{'pair_index': i, 'candidate_cover_actor': f'Cover_{i}'} for i in range(2)]}
+        lines = [f'[TacticalHybridV1Geometry] pair={i} cover=Cover_{i} projected=1 '
+                 f'cover_path=1 exit_path=1 sight_hit=Cover_{i}'
+                 for _ in range(2) for i in range(2)]
+        validate_tactical_hybrid_geometry(lines, candidate, 2, 2)
+        with self.assertRaises(RuntimeError):
+            validate_tactical_hybrid_geometry(lines[:-1], candidate, 2, 2)
+        with self.assertRaises(RuntimeError):
+            validate_tactical_hybrid_geometry(lines[:-1] + [lines[-1].replace('exit_path=1', 'exit_path=0')],
+                                              candidate, 2, 2)
+
     def test_tactical_hybrid_v1_limits_natural_episodes_per_pair(self):
         options = dict(tactical_hybrid_v1_sharedq=True, hybrid_tactical_medium_pilot=True,
             shared_q=True, benchmark_arenas=4, pair_limit=4, goal_only=False,
