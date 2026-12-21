@@ -58,6 +58,28 @@ def validated(job):
         raise ValueError(f"Run {job['run_id']} differs from frozen protocol")
     if manifest['episode_budgets'] != job['budgets'] or summary.get('GlobalQUpdates') != result['actions']:
         raise ValueError(f"Run {job['run_id']} budget or update mismatch")
+    if summary.get('UnattributedRewardTotal') != 0 or summary.get('BarrierCount') != max(job['budgets']):
+        raise ValueError(f"Run {job['run_id']} reward or barrier mismatch")
+    if (summary.get('SynchronizedQAcceptedActionsByPair') != summary.get('SynchronizedQCommittedUpdatesByPair') or
+            summary.get('SynchronizedQAcceptedActionsByPair') != summary.get('SynchronizedQTransitionsByPair')):
+        raise ValueError(f"Run {job['run_id']} per-pair action accounting mismatch")
+    rows = []
+    for path in run.rglob('episode_summary.csv'):
+        with path.open(newline='', encoding='utf-8') as handle:
+            rows.extend(csv.DictReader(handle))
+    if len(rows) != 30 or any(row['FinishReason'].split('::')[-1] not in
+                              ('GoalReached', 'BotKilledByDrone', 'DroneCrashed', 'Timeout') for row in rows):
+        raise ValueError(f"Run {job['run_id']} contains an administrative or missing terminal")
+    expected_seeds = {job['seed'] + ((episode - 1) * job['arenas'] + pair) * 7919
+                      for pair, budget in enumerate(job['budgets']) for episode in range(1, budget + 1)}
+    actual_seeds = {int(row['EpisodeSeed']) for row in rows}
+    if len(actual_seeds) != 30 or actual_seeds != expected_seeds:
+        raise ValueError(f"Run {job['run_id']} has a duplicated or unexpected EpisodeSeed")
+    for path in (run / 'shared_q_rewards.csv',):
+        with path.open(newline='', encoding='utf-8') as handle:
+            rewards = list(csv.DictReader(handle))
+        if len(rewards) != 30 or any(abs(float(row['RemainingUnattributedReward'])) > 1e-8 for row in rewards):
+            raise ValueError(f"Run {job['run_id']} has an unattributed terminal reward")
     return result
 
 
@@ -101,6 +123,10 @@ def validated_evaluation(item):
             manifest['scenario_seed'] != item['seed'] or
             manifest['shared_q_evaluation_checkpoint_sha256'] != hashlib.sha256(checkpoint.read_bytes()).hexdigest()):
         raise ValueError(f"Run {item['run_id']} violates frozen evaluation contract")
+    with next(run.rglob('episode_summary.csv')).open(newline='', encoding='utf-8') as handle:
+        rows = list(csv.DictReader(handle))
+    if len(rows) != 1 or int(rows[0]['EpisodeSeed']) != item['seed']:
+        raise ValueError(f"Run {item['run_id']} used the wrong physical evaluation seed")
     return result
 
 
@@ -146,6 +172,10 @@ def validated_control(item):
     manifest = json.loads((run / 'manifest.json').read_text(encoding='utf-8'))
     if manifest['scenario_seed'] != item['seed']:
         raise ValueError('Control seed mismatch')
+    with next(run.rglob('episode_summary.csv')).open(newline='', encoding='utf-8') as handle:
+        rows = list(csv.DictReader(handle))
+    if len(rows) != 1 or int(rows[0]['EpisodeSeed']) != item['seed']:
+        raise ValueError(f"Control Run_{item['run_id']} used the wrong physical evaluation seed")
     return result
 
 

@@ -53,7 +53,7 @@ Run 9225 completed all eight UE episodes with two barriers and passed the indepe
 | Pair 1 | PASS, bounded paced Hybrid pilot | Local Hornbeam 177, route and protection; two natural resets and disjoint seeds in 9228/9230. |
 | Pair 2 | PASS, bounded paced Hybrid pilot | Local Hornbeam 213, natural AttackDiveV2 death in 9201, route and resets. |
 | Pair 3 | PASS, bounded paced Hybrid pilot | Runtime-activated pair, local Hornbeam 259, route and resets; Blueprint default remains disabled. |
-| One/two/four arenas | PASS for a separately predeclared **paced 60 Hz** 30-total-episode pilot | Short v1/v2 accounting and physical gates pass. No 30-episode run has occurred. |
+| One/two/four arenas | PASS for bounded **paced 60 Hz** Hybrid training | The subsequently predeclared pilot completed 18 runs (9400–9417), 30 total natural episodes per run, with exact Q accounting. See [pilot results](hybrid_medium_30_pilot_results.md). |
 | Uncapped fixed step | DIAGNOSTIC ONLY | Same-source v2 trace diverged at Pair 1 episode 2 local step 360; 13 cm maximum drone difference despite equal actions/outcomes. |
 
 Natural DroneCrashed was not observed on every pair. Cross-arena damage isolation has source and existing automation support, but this eight-episode sample cannot prove its absence under every contact geometry. Future pilot reports must retain source-attributed terminal logs and stop on a mismatched arena/target identity.
@@ -67,3 +67,7 @@ Natural DroneCrashed was not observed on every pair. Cross-arena damage isolatio
 - Each clean manifest records Git SHA `7e9878ad4117f952b8237dd59203444684033e91`, empty dirty status, the frozen map hash, new config SHA-256 `6A2C8EFC70444C7E8ED0147DFB9F92EE557546CD60C7C52E9063BBBBD68FFCE3C`, hardware, command and source snapshot hash. `git diff --check` passed before the source commits. No merge or push was performed.
 
 The clean-source paired trace audit is in [performance and clock analysis](hybrid_medium_performance.md). Freeze the 30-total-natural-episode matrix and evaluation seeds in a new protocol before any pilot; use paced 60 Hz as the reference and keep uncapped training gated.
+
+## Subsequent 30-episode qualification
+
+The protocol was committed before training, and the bounded pilot is now complete. Runs 9400–9417 passed the independent shared-Q contract with 540 natural episodes and 23,658 exact committed updates; 90 frozen episodes and 15 controls were also completed. [Pilot results](hybrid_medium_30_pilot_results.md) supersede the earlier statement that no 30-episode run existed. The outcome supports technical paced-mode readiness but does not show learned-policy superiority over the 5/5 empty-Q and scripted controls. Uncapped Medium remains a separate gate.
