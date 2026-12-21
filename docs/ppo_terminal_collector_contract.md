@@ -1,5 +1,9 @@
 # PPO natural terminal і межа rollout
 
+## Додатковий фізичний terminal gate
+
+Нові Run_8994 і Run_8995 підтвердили через UE→Gym path відповідно source-attributed `AttackDiveV2` BotKilledByDrone та natural Timeout із одноразовою −0.2 reward у фінальному executed transition. Проте Timeout CSV показав 67.2168 simulated seconds за налаштування 65; PassiveBotOverlap, DroneCrashed і UE 256-action boundary лишаються неперевіреними. Підсумок і точні докази: [ppo_medium_30_episode_results.md](ppo_medium_30_episode_results.md). Рішення щодо 30-епізодного пілоту: **NOT READY**.
+
 ## Контракт та причина дефекту
 
 `UDSimBotAgentComponent::PublishTransition` публікує перехід після виконаної дії. Якщо природна подія настає, коли дія ще pending, `FinishEpisode` включає terminal reward у цей перехід. Якщо подія настає після `CompleteTransition`, UE надсилає окремий `episode_end` з `unassigned_reward`. Це винагорода за подію між рішеннями; відповідно до наявної семантики PPO вона належить останній виконаній дії поточного епізоду. Нової дії для неї немає.

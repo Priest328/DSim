@@ -75,7 +75,8 @@ def open_run(run_id: int, role: str, args):
                f"-DSimScenarioSeed={args.train_seed if role == 'train' else args.eval_seed}"]
     if args.goal_only:command.append('-DSimGoalOnlyValidation')
     if getattr(args, 'tactical_medium', False):
-        command.extend(("-DSimBenchmarkArenas=1", "-DSimAllPairsRL", "-DSimFixedSimulationFPS=60",
+        command.extend(("-FORCELOGFLUSH", "-DSimAttackDiveAudit", "-DSimRewardAudit",
+            "-DSimBenchmarkArenas=1", "-DSimAllPairsRL", "-DSimFixedSimulationFPS=60",
             "-DSimFixedPacedFPS=60", "-DSimTraceFixedSteps", "-DSimTraceNavigation",
             "-DSimQuantizeNavBlockDetection", "-DSimDeterministicBTService",
             "-DSimQuantizeFixedTimers", "-DSimDronePhysicalCollision",

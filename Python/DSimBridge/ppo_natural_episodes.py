@@ -62,7 +62,7 @@ def save_rng_audit(out: Path, episode: int) -> tuple[str, str]:
     return path.name, sha(path)
 
 
-def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...]):
+def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...], probe_action: str | None = None):
     if sha(ROOT/'Content/Maps/L_TestMap.umap') != MAP_SHA or sha(ROOT/'Python/DSimBridge/configs/tactical_medium_v2.json') != SCENARIO_SHA:
         raise RuntimeError('Frozen map or scenario changed')
     if episodes < 1 or checkpoints[-1] != episodes or tuple(sorted(set(checkpoints))) != checkpoints:
@@ -81,6 +81,17 @@ def train(run_id: int, seed: int, episodes: int, checkpoints: tuple[int, ...]):
         model = ExecutedActionPPO('MlpPolicy', monitored, n_steps=256, batch_size=64,
             seed=seed, verbose=0, device='cpu')
         model.enable_natural_episode_rollouts()
+        if probe_action is not None:
+            if probe_action not in {'TowardGoal','TowardCover','RandomMove'}:
+                raise ValueError('Unknown diagnostic PPO action')
+            selected = {'TowardGoal':0,'TowardCover':1,'RandomMove':2}[probe_action]
+            with torch.no_grad():
+                model.policy.action_net.weight.zero_()
+                model.policy.action_net.bias.fill_(-20)
+                model.policy.action_net.bias[selected] = 20
+            write_json(out/'diagnostic_policy.json',dict(probe_action=probe_action,
+                mechanism='categorical policy logits -20/+20; normal action execution and collector',
+                excluded_from_learning_comparison=True))
         model.set_logger(configure(str(out/'optimizer_metrics'), ['csv']))
         model.save(out/'ppo_ep000.zip')
         rng_name, rng_hash = save_rng_audit(out, 0)
@@ -166,6 +177,9 @@ def evaluate(run_id: int, seed: int, checkpoint: Path, episodes: int):
             checkpoint_sha256_before=before, checkpoint_sha256_after=sha(checkpoint),
             optimizer_steps_before=initial_steps, optimizer_steps_after=optimizer_steps(model),
             episodes=results))
+        # UE has sent episode_end; allow its asynchronous file logger to flush
+        # source-attribution lines before stopping the otherwise idle process.
+        time.sleep(2)
     finally:
         close_run(env, process)
     return out
@@ -179,13 +193,14 @@ def main():
     parser.add_argument('--episodes',type=int,default=30)
     parser.add_argument('--checkpoints',type=int,nargs='+',default=(10,30))
     parser.add_argument('--checkpoint',type=Path)
+    parser.add_argument('--probe-action',choices=('TowardGoal','TowardCover','RandomMove'))
     args=parser.parse_args()
     if args.mode=='dry-run':
         print(json.dumps(vars(args),indent=2)); return
     if args.mode=='evaluate':
         print(evaluate(args.run_id,args.seed,args.checkpoint,args.episodes))
     else:
-        print(train(args.run_id,args.seed,args.episodes,tuple(args.checkpoints)))
+        print(train(args.run_id,args.seed,args.episodes,tuple(args.checkpoints),args.probe_action))
 
 
 if __name__=='__main__': main()

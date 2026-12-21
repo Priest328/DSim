@@ -1,5 +1,9 @@
 # PPO на Tactical Medium V2: перевірка перед пілотом
 
+## Фінальний terminal gate
+
+Run_8994 підтвердив природний AttackDiveV2 BotKilledByDrone через PPO/Gym; Run_8995 підтвердив natural Timeout reward, але виявив 67.2168 simulated seconds за погодженого ліміту 65. PassiveBotOverlap, DroneCrashed та точна UE межа 256 actions ще не перевірені. Тому трисідовий 30-епізодний пілот не стартував. Див. [ppo_medium_30_episode_results.md](ppo_medium_30_episode_results.md).
+
 ## Оновлення: `natural_episode_rollout_v1`
 
 Після початкового аудиту додано opt-in episode-aligned collector і runner; деталі та raw докази в [ppo_terminal_collector_contract.md](ppo_terminal_collector_contract.md). Старий boundary defect відтворено тестом, а новий режим пройшов mock boundary test та двоепізодний реальний UE smoke Run_8990 (81 accepted transitions, checkpoints 0/1/2). Frozen replay Run_8991/8992 має однакові дії й результати; checkpoint не змінився. **30-епізодний пілот ще NOT READY:** природні DroneCrashed/Timeout і source-attributed BotKilledByDrone у новому PPO runtime не перевірені. Нижче збережено первинний pre-repair аудит для простежуваності.
