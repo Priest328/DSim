@@ -1,0 +1,28 @@
+{
+  "protocol_id": "HybridMedium30PilotV1",
+  "status": "predeclared_before_training",
+  "scenario_id": "TacticalMediumHybridV1",
+  "scenario_sha256": "6A2C8EFC70444C7E8ED0147DFB9F92EE557546CD60C7C52E9063BBBBD68FFCE3C",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "state_versions": [1, 2],
+  "arena_counts": [1, 2, 4],
+  "training_seeds": [11600, 11601, 11602],
+  "training_run_ids": {
+    "v1_a1": [9400, 9401, 9402],
+    "v1_a2": [9403, 9404, 9405],
+    "v1_a4": [9406, 9407, 9408],
+    "v2_a1": [9409, 9410, 9411],
+    "v2_a2": [9412, 9413, 9414],
+    "v2_a4": [9415, 9416, 9417]
+  },
+  "natural_episodes_total": 30,
+  "episode_budgets_by_arena_count": {"1": [30], "2": [15, 15], "4": [8, 8, 7, 7]},
+  "clock": {"fixed_simulation_fps": 60, "mode": "paced", "time_scale": 1},
+  "deterministic_controls": ["DSimDeterministicBTService", "DSimQuantizeFixedTimers", "DSimQuantizeNavBlockDetection", "DSimParallelSeedInterleave"],
+  "episode_seed_formula": "base + ((episode_id - 1) * arena_count + pair_index) * 7919",
+  "learner": {"synchronization": "one natural completed episode per participating collector", "initial_q": "fresh_empty", "alpha": 0.3, "gamma": 0.95, "epsilon": 0.2},
+  "evaluation": {"arena_count": 1, "frozen": true, "epsilon": 0, "episode_seeds": [9720, 9721, 9722, 9730, 9820], "controls": ["EmptySharedQ", "TowardGoal", "CoverThenGoal"]},
+  "reserved_holdout_episode_seeds": [19900, 29900],
+  "stopping_rules": ["stop on any accepted/finalized/committed mismatch", "stop on unattributed or duplicate natural terminal reward", "stop on invalid policy version or checkpoint", "stop on unexpected UE error"],
+  "interpretation": "Compare total natural episodes; report actual transition counts and differing arena experience distributions. Paced fixed-step only. No claim of CPU parallel scaling or equal learning experience."
+}
