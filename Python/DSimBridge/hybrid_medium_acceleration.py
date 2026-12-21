@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 from final_experiment_control import ROOT, active_unreal, exclusive_experiment
-from hybrid_medium_30_pilot import command as pilot_command
+from hybrid_medium_30_pilot import command as pilot_command, evaluation_command
 from shared_q_contract import validate_run
 
 CONFIG = ROOT / 'Python/DSimBridge/configs/hybrid_medium_acceleration_v1.json'
@@ -40,6 +40,37 @@ def command(job):
 
 def run_dir(job):
     return ROOT / f"Saved/Experiments/Run_{job['run_id']}"
+
+
+def evaluation_jobs(config):
+    seeds = config['training_probe']['evaluation_episode_seeds']
+    for ordinal, training in enumerate(jobs(config)):
+        for index, seed in enumerate(seeds):
+            yield dict(run_id=9900 + ordinal * len(seeds) + index, seed=seed, training=training)
+
+
+def evaluation_args(job):
+    training = job['training']
+    checkpoint = sorted(run_dir(training).glob('shared_q_policy_v*.json'))[-1]
+    return evaluation_command({'run_id': job['run_id'], 'seed': job['seed'],
+                               'training': training}, checkpoint)
+
+
+def validate_evaluation(job):
+    root = run_dir(job)
+    if not root.exists():
+        return None
+    result = validate_run(root)
+    training = job['training']
+    checkpoint = sorted(run_dir(training).glob('shared_q_policy_v*.json'))[-1]
+    manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
+    summary = json.loads((root / 'run_summary.json').read_text(encoding='utf-8'))
+    episodes = [row for file in root.rglob('episode_summary.csv') for row in rows(file)]
+    if (not result['evaluation'] or summary['GlobalQUpdates'] != 0 or len(episodes) != 1 or
+            manifest['scenario_seed'] != job['seed'] or int(episodes[0]['EpisodeSeed']) != job['seed'] or
+            manifest['shared_q_evaluation_checkpoint_sha256'] != hashlib.sha256(checkpoint.read_bytes()).hexdigest()):
+        raise ValueError(f"Run_{job['run_id']} violates frozen policy contract")
+    return result
 
 
 def rows(path):
@@ -118,27 +149,28 @@ def compare(pair):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('plan', 'status', 'execute', 'report'))
-    parser.add_argument('--max-runs', type=int, default=24)
+    parser.add_argument('action', choices=('plan', 'status', 'execute', 'evaluate', 'report'))
+    parser.add_argument('--max-runs', type=int, default=72)
     args = parser.parse_args()
     config = json.loads(CONFIG.read_text(encoding='utf-8'))
     planned = list(jobs(config))
     if args.action == 'plan':
         print(json.dumps([dict(job, command=command(job)) for job in planned], indent=2))
         return
-    if args.action == 'execute':
+    if args.action in ('execute', 'evaluate'):
         if active_unreal():
             raise RuntimeError('Another Unreal process is active')
         with exclusive_experiment():
             completed = 0
-            for job in planned:
-                if validate(job):
+            for job in (planned if args.action == 'execute' else list(evaluation_jobs(config))):
+                check = validate if args.action == 'execute' else validate_evaluation
+                if check(job):
                     continue
                 if completed >= args.max_runs:
                     break
                 print('starting', job, flush=True)
-                subprocess.run(command(job), cwd=ROOT, check=True)
-                validate(job)
+                subprocess.run(command(job) if args.action == 'execute' else evaluation_args(job), cwd=ROOT, check=True)
+                check(job)
                 completed += 1
     state = [(job, validate(job)) for job in planned]
     if args.action == 'status':
