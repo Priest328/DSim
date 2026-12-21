@@ -1,5 +1,9 @@
 """Regression: PPO must never store an unexecuted Unreal action."""
 import unittest
+import tempfile
+from pathlib import Path
+
+import torch
 
 import gymnasium as gym
 import numpy as np
@@ -43,6 +47,27 @@ class BoundaryEndEnv(EarlyEndEnv):
 
 
 class ValidPPOTests(unittest.TestCase):
+    def test_optimizer_updates_and_checkpoint_reloads_deterministically(self):
+        model = ExecutedActionPPO("MlpPolicy", EarlyEndEnv(), n_steps=2, batch_size=2,
+                                  n_epochs=1, seed=3, device="cpu", verbose=0)
+        before = {name: value.detach().clone() for name, value in model.policy.named_parameters()}
+        model.learn(total_timesteps=4)
+        self.assertEqual(model.num_timesteps, 4)
+        self.assertGreater(model._n_updates, 0)
+        self.assertTrue(any(not torch.equal(before[name], value)
+                            for name, value in model.policy.named_parameters()))
+        observation = np.array([0.25], dtype=np.float32)
+        action, _ = model.predict(observation, deterministic=True)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ppo.zip"
+            model.save(path)
+            loaded = ExecutedActionPPO.load(path, device="cpu")
+            self.assertEqual(loaded.num_timesteps, model.num_timesteps)
+            for name, value in model.policy.state_dict().items():
+                self.assertTrue(torch.equal(value, loaded.policy.state_dict()[name]))
+            self.assertEqual(int(action), int(loaded.predict(observation, deterministic=True)[0]))
+            self.assertEqual(loaded._n_updates, model._n_updates)
+
     def test_unexecuted_action_excluded_and_reward_attributed(self):
         model = ExecutedActionPPO("MlpPolicy", EarlyEndEnv(), n_steps=2, batch_size=2,
                                   n_epochs=1, seed=3, device="cpu", verbose=0)
