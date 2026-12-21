@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "protocol": "natural_episode_rollout_v1",
-  "status": "blocked_pending_final_runtime_contracts",
+  "status": "ready_for_bounded_pilot",
   "supersedes": "ppo_tactical_30_natural_v1.json",
   "seed_revision_reason": "Run_8998 used seed 13020 for a two-episode diagnostic; replace it before pilot training",
   "scenario_id": "TacticalMediumV2_LateralHornbeam",
@@ -27,5 +27,13 @@
   "checkpoint_rule": "After natural episode completion and PPO optimizer update; partial rollout is updated at boundary",
   "stop_rule": "Stop on missing/duplicate terminal reward, transition mismatch, checkpoint hash change, nonfinite value, unexpected UE error or incomplete natural episode budget",
   "comparison_rule": "Frozen deterministic inference across all three seeds; no best-seed selection",
-  "gate_rule": "Physical terminal attribution, active-time physics, and real UE rollout boundary must be reviewed before training"
+  "gate_rule": "Physical terminal attribution, active-time physics, and real UE rollout boundary must be reviewed before training",
+  "gate_evidence": {
+    "clean_source_git_sha": "2a0c36002b4bc071ce074da0f1de09d7342a6f42",
+    "bot_free_environment_crash_run": 9104,
+    "post_dive_passive_overlap_run": 9105,
+    "rollout_after_256_run": 9003,
+    "clean_natural_smoke_run": 9008,
+    "exact_256_terminal": "deterministic_unit_test_only"
+  }
 }
