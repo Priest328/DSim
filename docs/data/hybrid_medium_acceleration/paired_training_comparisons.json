@@ -1,0 +1,470 @@
+[
+  {
+    "paced_run": 9700,
+    "uncapped_run": 9701,
+    "state_version": 1,
+    "arenas": 1,
+    "seed": 11710,
+    "source_equal": true,
+    "actions": [
+      26,
+      26
+    ],
+    "updates": [
+      26,
+      26
+    ],
+    "episodes": [
+      2,
+      2
+    ],
+    "q_hashes": [
+      "497A06E316A6F2492A5B54D8E104AABEDE289023",
+      "6EC77B039EFF833C74FB2794F81357AA4336A691"
+    ],
+    "active_wall_seconds": [
+      14.559967800974846,
+      1.4041798003017902
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "129"
+      ],
+      "field": "bot_x",
+      "paced": "57.751",
+      "uncapped": "57.752"
+    }
+  },
+  {
+    "paced_run": 9702,
+    "uncapped_run": 9703,
+    "state_version": 1,
+    "arenas": 1,
+    "seed": 11711,
+    "source_equal": true,
+    "actions": [
+      27,
+      27
+    ],
+    "updates": [
+      27,
+      27
+    ],
+    "episodes": [
+      2,
+      2
+    ],
+    "q_hashes": [
+      "6C7707EFC2BAE28B06FF4B98E7BC6171AB3D7265",
+      "50D9BF8E2237BA5395CE88E394BD111B79D73C54"
+    ],
+    "active_wall_seconds": [
+      15.409867897629738,
+      1.4546266980469227
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "100"
+      ],
+      "field": "bot_y",
+      "paced": "5579.449",
+      "uncapped": "5579.448"
+    }
+  },
+  {
+    "paced_run": 9704,
+    "uncapped_run": 9705,
+    "state_version": 1,
+    "arenas": 2,
+    "seed": 11710,
+    "source_equal": true,
+    "actions": [
+      67,
+      67
+    ],
+    "updates": [
+      67,
+      67
+    ],
+    "episodes": [
+      4,
+      4
+    ],
+    "q_hashes": [
+      "29571DDA9AB7C1AA6D855FD18A59E57F62ACC3F9",
+      "7A608CFA0315AA3E309937F6C02A64042F60D065"
+    ],
+    "active_wall_seconds": [
+      25.18403260037303,
+      2.7572983019053936
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "129"
+      ],
+      "field": "bot_x",
+      "paced": "57.751",
+      "uncapped": "57.752"
+    }
+  },
+  {
+    "paced_run": 9706,
+    "uncapped_run": 9707,
+    "state_version": 1,
+    "arenas": 2,
+    "seed": 11711,
+    "source_equal": true,
+    "actions": [
+      86,
+      86
+    ],
+    "updates": [
+      86,
+      86
+    ],
+    "episodes": [
+      4,
+      4
+    ],
+    "q_hashes": [
+      "3C8ECFA05D6CEF9B27E9E39C1D782A8CD0B61FA3",
+      "8DBA335DA1BAA31A152915C9EEA45E2570ECCF3E"
+    ],
+    "active_wall_seconds": [
+      31.35459480062127,
+      2.694062400609255
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "100"
+      ],
+      "field": "bot_y",
+      "paced": "5579.449",
+      "uncapped": "5579.448"
+    }
+  },
+  {
+    "paced_run": 9708,
+    "uncapped_run": 9709,
+    "state_version": 1,
+    "arenas": 4,
+    "seed": 11710,
+    "source_equal": true,
+    "actions": [
+      165,
+      165
+    ],
+    "updates": [
+      165,
+      165
+    ],
+    "episodes": [
+      8,
+      8
+    ],
+    "q_hashes": [
+      "B474BD02B5FA0608594409B0292CAA540AC5B531",
+      "36EA31BA553C4AE31DA30263A7D6BFEF92E4B2A6"
+    ],
+    "active_wall_seconds": [
+      39.519133400171995,
+      3.521805200725794
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "129"
+      ],
+      "field": "bot_x",
+      "paced": "57.751",
+      "uncapped": "57.752"
+    }
+  },
+  {
+    "paced_run": 9710,
+    "uncapped_run": 9711,
+    "state_version": 1,
+    "arenas": 4,
+    "seed": 11711,
+    "source_equal": true,
+    "actions": [
+      159,
+      159
+    ],
+    "updates": [
+      159,
+      159
+    ],
+    "episodes": [
+      8,
+      8
+    ],
+    "q_hashes": [
+      "F53CA8CFC1FFF5F2FF18FFE8103948E5D55AC076",
+      "E6F66DC42832B93C5A4A3A1A11236D1DC7790E37"
+    ],
+    "active_wall_seconds": [
+      34.74053009971976,
+      2.8049873001873493
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "100"
+      ],
+      "field": "bot_y",
+      "paced": "5579.449",
+      "uncapped": "5579.448"
+    }
+  },
+  {
+    "paced_run": 9712,
+    "uncapped_run": 9713,
+    "state_version": 2,
+    "arenas": 1,
+    "seed": 11710,
+    "source_equal": true,
+    "actions": [
+      26,
+      26
+    ],
+    "updates": [
+      26,
+      26
+    ],
+    "episodes": [
+      2,
+      2
+    ],
+    "q_hashes": [
+      "8E4B9EB49760706FC69CACA20EDAB0DBCC60EB00",
+      "0D6003BBFFF99E0B8744BD6DF2D29CA07B0CF2ED"
+    ],
+    "active_wall_seconds": [
+      14.518946599215269,
+      1.3427843004465103
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "129"
+      ],
+      "field": "bot_x",
+      "paced": "57.751",
+      "uncapped": "57.752"
+    }
+  },
+  {
+    "paced_run": 9714,
+    "uncapped_run": 9715,
+    "state_version": 2,
+    "arenas": 1,
+    "seed": 11711,
+    "source_equal": true,
+    "actions": [
+      27,
+      27
+    ],
+    "updates": [
+      27,
+      27
+    ],
+    "episodes": [
+      2,
+      2
+    ],
+    "q_hashes": [
+      "6581579500624BD2AC2591F8AF809C3A7827E6D9",
+      "E5B4E65FFA73E9525037F5F1EACF6BC801605723"
+    ],
+    "active_wall_seconds": [
+      15.377869997173548,
+      1.4108003005385399
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "100"
+      ],
+      "field": "bot_y",
+      "paced": "5579.449",
+      "uncapped": "5579.448"
+    }
+  },
+  {
+    "paced_run": 9716,
+    "uncapped_run": 9717,
+    "state_version": 2,
+    "arenas": 2,
+    "seed": 11710,
+    "source_equal": true,
+    "actions": [
+      67,
+      67
+    ],
+    "updates": [
+      67,
+      67
+    ],
+    "episodes": [
+      4,
+      4
+    ],
+    "q_hashes": [
+      "ED90891AFB3873C29CE1DDF4C7515DC570FF040B",
+      "1C6EED81A48FAF7FD0E1E5A1453A61D46ECC2298"
+    ],
+    "active_wall_seconds": [
+      25.17052200064063,
+      2.265388000756502
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "129"
+      ],
+      "field": "bot_x",
+      "paced": "57.751",
+      "uncapped": "57.752"
+    }
+  },
+  {
+    "paced_run": 9718,
+    "uncapped_run": 9719,
+    "state_version": 2,
+    "arenas": 2,
+    "seed": 11711,
+    "source_equal": true,
+    "actions": [
+      92,
+      92
+    ],
+    "updates": [
+      92,
+      92
+    ],
+    "episodes": [
+      4,
+      4
+    ],
+    "q_hashes": [
+      "75AF4BFC570E7444DAE0A14CD8D042E12A2A6D1F",
+      "0C23BBC54417391B2B7A15E13D26B1DF954D86E3"
+    ],
+    "active_wall_seconds": [
+      34.63978750258684,
+      3.2489254996180534
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "100"
+      ],
+      "field": "bot_y",
+      "paced": "5579.449",
+      "uncapped": "5579.448"
+    }
+  },
+  {
+    "paced_run": 9720,
+    "uncapped_run": 9721,
+    "state_version": 2,
+    "arenas": 4,
+    "seed": 11710,
+    "source_equal": true,
+    "actions": [
+      259,
+      259
+    ],
+    "updates": [
+      259,
+      259
+    ],
+    "episodes": [
+      8,
+      8
+    ],
+    "q_hashes": [
+      "A6ED24654FEEA450565E2D50915A23CB07315AA1",
+      "FDBF40D04BBA5C481B06CF3896218A52694449E6"
+    ],
+    "active_wall_seconds": [
+      80.55323350057006,
+      5.507124099880457
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "129"
+      ],
+      "field": "bot_x",
+      "paced": "57.751",
+      "uncapped": "57.752"
+    }
+  },
+  {
+    "paced_run": 9722,
+    "uncapped_run": 9723,
+    "state_version": 2,
+    "arenas": 4,
+    "seed": 11711,
+    "source_equal": true,
+    "actions": [
+      138,
+      138
+    ],
+    "updates": [
+      138,
+      138
+    ],
+    "episodes": [
+      8,
+      8
+    ],
+    "q_hashes": [
+      "07434A38999D101096BF5C243543BE2127AC078F",
+      "078D2EA8D517451CC9995C2C1EDBB47DD8EF2477"
+    ],
+    "active_wall_seconds": [
+      24.308175299316645,
+      2.1814815998077393
+    ],
+    "first_transition_difference": null,
+    "first_step_difference": {
+      "key": [
+        "0",
+        "1",
+        "100"
+      ],
+      "field": "bot_y",
+      "paced": "5579.449",
+      "uncapped": "5579.448"
+    }
+  }
+]

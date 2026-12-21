@@ -1,5 +1,9 @@
 # TacticalMediumHybridV1 performance status
 
+## Fixed-action accelerated follow-up
+
+The five-repeat, 120-accepted-action scripted 1/2/4-arena comparison is reported in [Hybrid Medium acceleration validation](hybrid_medium_acceleration_validation.md), with [source-linked per-run results](data/hybrid_medium_acceleration/fixed_workload_runs.csv) and [confidence intervals](data/hybrid_medium_acceleration/fixed_workload_statistics.csv). It separates paced/uncapped clock gains from arena-count throughput, records actual world and arena ticks, and does not infer CPU scaling or learning superiority. Short shared-Q v1/v2 paired runs passed discrete/numerical contracts but showed an AttackDive cooldown-boundary physical divergence; uncapped Medium remains a diagnostic mode for RL training.
+
 ## Clean-source bounded measurements
 
 Runs 9228–9231 used clean source `7e9878ad4117f952b8237dd59203444684033e91`, scenario SHA-256 `6A2C8EFC70444C7E8ED0147DFB9F92EE557546CD60C7C52E9063BBBBD68FFCE3C`, map SHA-256 `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`, seed base 11503, four physical arenas, two natural episodes each, fixed 60 Hz and one episode barrier per arena. The paired modes used the same state version and seed list. `run_summary.WallSeconds` measures active simulation; `run_metrics.wall_seconds` includes runner startup/teardown. CPU is the sampled **normalized UE process** percentage, not total-machine usage.
