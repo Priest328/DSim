@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "protocol": "natural_episode_rollout_v1",
+  "status": "blocked_pending_final_runtime_contracts",
+  "supersedes": "ppo_tactical_30_natural_v1.json",
+  "seed_revision_reason": "Run_8998 used seed 13020 for a two-episode diagnostic; replace it before pilot training",
+  "scenario_id": "TacticalMediumV2_LateralHornbeam",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "scenario_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
+  "arena_count": 1,
+  "clock": "fixed_60_hz_paced",
+  "ppo_time_accounting": "opt_in_timer_manager_active_v1",
+  "training_seeds": [13023, 13021, 13022],
+  "training_run_ids": [9000, 9001, 9002],
+  "natural_episodes_per_seed": 30,
+  "checkpoint_episodes": [0, 10, 30],
+  "development_episode_seeds": [9720, 9721, 9722, 9730, 9820],
+  "evaluation_run_ids": "9010 + 15*training_seed_index + 5*checkpoint_index + development_seed_index",
+  "reserved_holdout_episode_seeds": [19900, 29900],
+  "model": {
+    "policy": "MlpPolicy", "actor_layers": [64, 64], "critic_layers": [64, 64],
+    "activation": "Tanh", "n_steps_target": 256, "batch_size": 64,
+    "n_epochs": 10, "gamma": 0.99, "gae_lambda": 0.95,
+    "learning_rate": 0.0003, "clip_range": 0.2, "ent_coef": 0,
+    "vf_coef": 0.5, "device": "cpu"
+  },
+  "checkpoint_rule": "After natural episode completion and PPO optimizer update; partial rollout is updated at boundary",
+  "stop_rule": "Stop on missing/duplicate terminal reward, transition mismatch, checkpoint hash change, nonfinite value, unexpected UE error or incomplete natural episode budget",
+  "comparison_rule": "Frozen deterministic inference across all three seeds; no best-seed selection",
+  "gate_rule": "Physical terminal attribution, active-time physics, and real UE rollout boundary must be reviewed before training"
+}
