@@ -1,5 +1,7 @@
 # PPO Tactical Medium V2: final terminal gate
 
+Current decision: **30-episode pilot NOT STARTED / NOT READY**. The latest physical runtime, pause-frame, rollout threshold, clean-source smoke and frozen replay evidence is in [ppo_final_runtime_gate.md](ppo_final_runtime_gate.md). Run_9003 crossed 256 accepted transitions inside an active episode and updated only after the natural terminal at 270; Run_9004 completed two natural episodes with exact executed-action accounting. PassiveBotOverlap and bot-free EnvironmentCollision DroneCrashed are still missing through PPO. `ppo_tactical_30_natural_v2.json` predeclares 13023/13021/13022 after diagnostic Run_8998 exposed 13020. The older tables below are retained as historical gate evidence, not the current gate status.
+
 ## Новий результат щодо годинника й артефактів
 
 Виявлену в Run_8995 розбіжність пояснено timing ledger Run_8997 і виправлено для opt-in PPO: CSV Timeout тепер 65.0000 simulated seconds при незмінній terminal reward. Run_8998 створив UE `Complete=true` summary та повні raw traces після двох природних GoalReached. Повні before/after дані, точний механізм і обмеження — у [ppo_timing_terminal_resolution.md](ppo_timing_terminal_resolution.md). Інші terminal/256-action gates лишаються відкритими; 30-епізодну матрицю не запущено.
