@@ -2,7 +2,7 @@
 
 ## Status
 
-**Four pairs passed the bounded physical route screen and short paced shared-Q contract.** This does not authorize a 30-episode study. The new configuration has a separate ID and effective per-pair world coordinates. The original one-arena scenario and map are unchanged.
+**Four pairs passed the bounded physical route screen and short paced shared-Q contract.** They are eligible for a separately predeclared **paced** 30-total-natural-episode pilot; that pilot has not been started. The new configuration has a separate ID and effective per-pair world coordinates. The original one-arena scenario and map are unchanged.
 
 The map hash is `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`; the unchanged original scenario hash is `2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A`. Candidate names came from a read-only audit at clean commit `6aa7d87`; Runs 9200–9220 used a dirty, evolving source tree and remain development diagnostics. Clean-source confirmation is still required.
 
@@ -35,6 +35,35 @@ All four `TacticalHybridV1Geometry` rows in Run 9201 record `projected=1`, `cove
 
 ## Remaining physical gates
 
-The bounded route screen qualifies all four pairs for further short paced controls. Repeated resets, rare DroneCrashed events on each pair, source-attributed attack rates, independent seed lists and cross-arena damage isolation need additional explicit checks before a 30-total-episode study. In particular, different trajectories are allowed; no equal-difficulty claim follows from the four route checks. Uncapped v2 state-sector sensitivity and physically diverging drone trajectories are separate clock risks.
+The bounded route screen qualifies all four pairs for short paced controls. Different trajectories are allowed; no equal-difficulty claim follows from the four route checks. Rare DroneCrashed events on each pair, source-attributed attack rates and exhaustive cross-arena damage isolation are not established by this sample. Uncapped v2 state-sector sensitivity and physically diverging drone trajectories are separate clock risks.
 
-The next evidence step is clean-source same-seed paced/uncapped pairing with per-transition and Q audits, followed by bounded multi-episode reset and isolation checks. Only then should a separate 30-total-natural-episode protocol be frozen.
+## Clean-source reset and RNG gate
+
+Runs 9228–9231 used clean committed source `7e9878ad4117f952b8237dd59203444684033e91`, scenario SHA-256 `6A2C8EFC70444C7E8ED0147DFB9F92EE557546CD60C7C52E9063BBBBD68FFCE3C`, one global learner, four pairs, two natural episodes per pair, and `DSimParallelSeedInterleave`. Run 9228 (v1 paced) has 8/8 complete episodes, 233 accepted/finalized/committed Q updates, policy version 2, two barriers, zero unattributed reward and eight unique EpisodeSeeds. Run 9230 (v2 paced) has 8/8 episodes, 276 exact updates and the same barrier/reward integrity. Their uncapped counterparts 9229/9231 also passed the independent shared-Q contract. No unexpected StateTree initialization error was logged.
+
+The earlier clean Runs 9226/9227 exposed a protocol defect: without `DSimParallelSeedInterleave`, Pair 0 episode 2 and Pair 1 episode 1 had the same EpisodeSeed. The new opt-in scenario now requires interleaving in both Python and C++ while preserving the historical seed behavior elsewhere. The verified formula is `base + ((EpisodeId - 1) * ArenaCount + PairIndex) * 7919`. The raw per-pair EpisodeSeed rows in Runs 9228–9231 are unique within each run. Runs 9226/9227 remain diagnostic and are excluded from the final seed contract.
+
+Run 9225 completed all eight UE episodes with two barriers and passed the independent Q contract, but its Python runner initially expected only four geometry rows. The runner now checks one geometry row per pair per episode; a regression test covers missing and failed reset rows. Run 9225 is retained as a postprocessing-failure diagnostic, not counted as a clean complete control.
+
+### Readiness by pair and mode
+
+| Scope | Decision | Evidence and limit |
+|---|---|---|
+| Pair 0 | PASS, bounded paced Hybrid pilot | Physical routes 9201–9203; clean reset/shared-Q 9228/9230. |
+| Pair 1 | PASS, bounded paced Hybrid pilot | Local Hornbeam 177, route and protection; two natural resets and disjoint seeds in 9228/9230. |
+| Pair 2 | PASS, bounded paced Hybrid pilot | Local Hornbeam 213, natural AttackDiveV2 death in 9201, route and resets. |
+| Pair 3 | PASS, bounded paced Hybrid pilot | Runtime-activated pair, local Hornbeam 259, route and resets; Blueprint default remains disabled. |
+| One/two/four arenas | PASS for a separately predeclared **paced 60 Hz** 30-total-episode pilot | Short v1/v2 accounting and physical gates pass. No 30-episode run has occurred. |
+| Uncapped fixed step | DIAGNOSTIC ONLY | Same-source v2 trace diverged at Pair 1 episode 2 local step 360; 13 cm maximum drone difference despite equal actions/outcomes. |
+
+Natural DroneCrashed was not observed on every pair. Cross-arena damage isolation has source and existing automation support, but this eight-episode sample cannot prove its absence under every contact geometry. Future pilot reports must retain source-attributed terminal logs and stop on a mismatched arena/target identity.
+
+## Verification and provenance
+
+- UE 5.8 Development build PASS after the final seed-routing source edit: `Saved/Logs/TacticalHybridV1_SeedBuild.log`.
+- UE DSim Automation 17/17 PASS on that build: `Saved/Logs/TacticalHybridV1_AutomationFinal.log`. Two engine startup `LogAutomationTest: Error: Condition failed` lines occur before test initialization; no DSim test failed.
+- Python regression 91/91 PASS: `Saved/Logs/TacticalHybridV1_SeedPython.log` and `...ResetPython.log`. The second log includes the geometry-row regression test.
+- Independent `shared_q_contract.py` PASS for Runs 9228–9231; per-run outputs: `Saved/Logs/TacticalHybridV1_<RunId>.contract.log`. Complete UE summaries and raw transition, lifecycle, barrier, step, navigation and performance traces remain under `Saved/Experiments/Run_<RunId>/`.
+- Each clean manifest records Git SHA `7e9878ad4117f952b8237dd59203444684033e91`, empty dirty status, the frozen map hash, new config SHA-256 `6A2C8EFC70444C7E8ED0147DFB9F92EE557546CD60C7C52E9063BBBBD68FFCE3C`, hardware, command and source snapshot hash. `git diff --check` passed before the source commits. No merge or push was performed.
+
+The clean-source paired trace audit is in [performance and clock analysis](hybrid_medium_performance.md). Freeze the 30-total-natural-episode matrix and evaluation seeds in a new protocol before any pilot; use paced 60 Hz as the reference and keep uncapped training gated.
