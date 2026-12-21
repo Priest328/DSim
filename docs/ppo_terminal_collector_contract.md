@@ -2,6 +2,8 @@
 
 Latest targeted runtime gate: [ppo_final_runtime_gate.md](ppo_final_runtime_gate.md). Run_9003 verified that a real 256-sample threshold can be crossed inside an active natural episode and PPO waits until the 270th accepted action and terminal before updating. Run_9004 completed two mixed natural outcomes with 40/40 reconciled executed actions. Clean-tree Run_9005 and frozen same-seed Runs_9006/9007 passed artifact and checkpoint-integrity checks. A source-attributed PassiveBotOverlap and a bot-free EnvironmentCollision DroneCrashed remain unobserved through the current UE→Gym→PPO path. The revised pilot matrix is `ppo_tactical_30_natural_v2.json` (seeds 13023/13021/13022), still **NOT READY**.
 
+The final clean-tree Run_9008 additionally completed exactly two natural GoalReached episodes with 109/109 executed transitions, UE `Complete=true`, `ErrorCount=0`, checkpoints 0/1/2 and independent contract PASS. It is the clean-source final smoke; it does not resolve the two missing physical terminal categories.
+
 ## Active-clock та exact-episode доповнення
 
 Run_8997 виправив opt-in PPO duration: природний Timeout має 65.0000 с за 135 виконаних дій, тоді як старий world-minus-pause показував 67.2168 с. Run_8998 завершився з UE `Complete=true`, зберіг повний `run_summary.json` і traces без додаткового reset. Причину й межі доказу наведено в [ppo_timing_terminal_resolution.md](ppo_timing_terminal_resolution.md). PassiveBotOverlap, DroneCrashed та реальна UE межа 256 дій ще не закриті, тому пілот заблоковано.

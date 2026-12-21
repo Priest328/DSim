@@ -2,6 +2,8 @@
 
 Current follow-up: [ppo_final_runtime_gate.md](ppo_final_runtime_gate.md). The active 65-second clock result below remains valid. Later Run_8999 showed no bot/drone position or velocity change over 11 Gym pause intervals; Run_9003 verified real post-256 natural rollout behavior, and Runs_9004–9007 supplied mixed natural outcomes and clean-source frozen replay. The revised pilot matrix is `ppo_tactical_30_natural_v2.json` with seeds 13023/13021/13022, still blocked by missing PassiveBotOverlap and bot-free EnvironmentCollision DroneCrashed through the PPO bridge.
 
+Run_9008 supplied the final clean-tree two-natural-episode PPO smoke: 109 executed/finalized actions, UE `Complete=true`, `ErrorCount=0`, checkpoint integrity and optimizer steps 0/10/20. It did not encounter the two missing physical terminal categories.
+
 ## Decision
 
 **PPO 30-natural-episode pilot remains NOT READY.** The 67.2168-second CSV discrepancy is explained and corrected behind opt-in `-DSimPPOActiveTimerClock`, and exact natural-episode UE artifacts now work. PassiveBotOverlap, physical DroneCrashed and the real 256-accepted-action boundary remain unvalidated through UE→Gym→PPO. Run_8998 used seed 13020 for a two-episode diagnostic smoke, so that predeclared training seed has been exposed to diagnostics; no 30-episode pilot or final holdout evaluation was run.
