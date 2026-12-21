@@ -790,7 +790,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	Runtime.PausedWorldSeconds = 0.0f;
 	Runtime.TimeoutInitialFrameAdjustment = 0.0f;
 	Runtime.PPOActiveTimerSecondsAtFinish = 0.0;
-	Runtime.GymTimingLedgerRows = TEXT("event,run_id,pair_index,episode_id,frame,world_seconds,timer_elapsed_seconds,timer_remaining_seconds,paused_world_seconds,active_world_seconds\n");
+	Runtime.GymTimingLedgerRows = TEXT("event,run_id,pair_index,episode_id,frame,world_seconds,timer_elapsed_seconds,timer_remaining_seconds,paused_world_seconds,active_world_seconds,bot_x,bot_y,bot_z,bot_vx,bot_vy,bot_vz,drone_x,drone_y,drone_z,drone_vx,drone_vy,drone_vz\n");
 	Runtime.bDecisionPaused = false;
 	Runtime.LastEpisodeResult = FDSimEpisodeResult();
 
@@ -1576,12 +1576,18 @@ void ADSimSimulationManager::SetPairDecisionPaused(int32 PairIndex, bool bPaused
 			Runtime.PausedWorldSeconds, GetWorldTimerManager().GetTimerElapsed(Runtime.TimeoutTimerHandle),
 			GetWorldTimerManager().GetTimerRemaining(Runtime.TimeoutTimerHandle),
 			WorldNow - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds);
-		Runtime.GymTimingLedgerRows += FString::Printf(TEXT("%s,%d,%d,%d,%llu,%.9f,%.9f,%.9f,%.9f,%.9f\n"),
+		const FVector BotLocation = IsValid(Config.Bot) ? Config.Bot->GetActorLocation() : FVector::ZeroVector;
+		const FVector BotVelocity = IsValid(Config.Bot) ? Config.Bot->GetVelocity() : FVector::ZeroVector;
+		const FVector DroneLocation = IsValid(Config.Drone) ? Config.Drone->GetActorLocation() : FVector::ZeroVector;
+		const FVector DroneVelocity = IsValid(Config.Drone) ? Config.Drone->GetVelocity() : FVector::ZeroVector;
+		Runtime.GymTimingLedgerRows += FString::Printf(TEXT("%s,%d,%d,%d,%llu,%.9f,%.9f,%.9f,%.9f,%.9f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n"),
 			bPaused ? TEXT("pause") : TEXT("resume"), RunId, PairIndex, Runtime.CurrentEpisodeId,
 			static_cast<unsigned long long>(GFrameCounter), WorldNow,
 			GetWorldTimerManager().GetTimerElapsed(Runtime.TimeoutTimerHandle),
 			GetWorldTimerManager().GetTimerRemaining(Runtime.TimeoutTimerHandle),
-			Runtime.PausedWorldSeconds, WorldNow - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds);
+			Runtime.PausedWorldSeconds, WorldNow - Runtime.EpisodeStartedAt - Runtime.PausedWorldSeconds,
+			BotLocation.X, BotLocation.Y, BotLocation.Z, BotVelocity.X, BotVelocity.Y, BotVelocity.Z,
+			DroneLocation.X, DroneLocation.Y, DroneLocation.Z, DroneVelocity.X, DroneVelocity.Y, DroneVelocity.Z);
 	}
 }
 
