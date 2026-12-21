@@ -592,7 +592,9 @@ void ADSimSimulationManager::StartExperiment()
 			CoverNames != TEXT("BP_Cover_C_0,BP_Cover_C_177,BP_Cover_C_213,BP_Cover_C_259") ||
 			(bSharedQLearner ? (!bHybridTacticalMediumPilot || bHasScriptedPolicy || bHybridGoalOnly ||
 				!bSharedQEpisodeBarrier || SharedQInterval != 1 || RequestedFixedSimulationFPS != 60 ||
-				!bTacticalEpisodeProtocol || TacticalEpisodeCheckpoints != TEXT("1") ||
+				!bTacticalEpisodeProtocol ||
+				!((TacticalEpisodeCheckpoints == TEXT("1") && PairConfigs[0].EpisodesCount == 1) ||
+					(TacticalEpisodeCheckpoints == TEXT("1,2") && PairConfigs[0].EpisodesCount == 2)) ||
 				bTacticalCheckpointProtocol || !SharedQActionBudgets.IsEmpty() ||
 				!FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit")) ||
 				!bTraceFixedSteps || !bQuantizeFixedTimers ||
@@ -605,7 +607,8 @@ void ADSimSimulationManager::StartExperiment()
 			const auto& Pair = PairConfigs[PairIndex];
 			if (!Pair.bEnabled || !IsValid(Pair.Bot) || !IsValid(Pair.Drone) ||
 				!FMath::IsNearlyEqual(Pair.EpisodeTimeoutSeconds, 65.f) || Pair.RewardSchemaVersion != 2 ||
-				Pair.ObservationVersion != 2 || !Pair.bStableCover || (bSharedQLearner && Pair.EpisodesCount != 1))
+				Pair.ObservationVersion != 2 || !Pair.bStableCover ||
+				(bSharedQLearner && Pair.EpisodesCount != PairConfigs[0].EpisodesCount))
 				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] pair %d failed configuration gate"), PairIndex);
 		}
 	}

@@ -31,7 +31,7 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
     """Guard the historical one-arena profile or the narrow versioned multi-arena probe."""
     hybrid_v1 = getattr(args, 'tactical_hybrid_v1_sharedq', False)
     boundary_checkpoints = getattr(args, 'shared_q_episode_checkpoint_targets', None) == (60, 120)
-    episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) in (((1,),) if hybrid_v1 else ((2, 5), (10, 30)))
+    episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) in (((1,), (1, 2)) if hybrid_v1 else ((2, 5), (10, 30)))
     frozen_evaluation = args.shared_q_evaluation_checkpoint is not None
     budget_mode = (args.shared_q_total_actions is not None and
                    1 <= args.shared_q_total_actions <= 120 and not boundary_checkpoints and
@@ -67,7 +67,7 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
             args.deterministic_bt_service and args.quantize_fixed_timers and
             args.quantize_nav_block_detection and args.trace_fixed_steps and
             1 <= args.episodes <= 30 and
-            (not hybrid_v1 or (args.total_episodes == args.benchmark_arenas and args.episodes == 1)))
+            (not hybrid_v1 or (args.total_episodes == args.benchmark_arenas * args.episodes and args.episodes in (1, 2))))
 
 
 def main() -> None:
@@ -196,7 +196,8 @@ def main() -> None:
         args.config_sha256 = candidate_hash
         if (args.benchmark_arenas not in (1, 2, 4) or args.pair_limit != args.benchmark_arenas or
             args.difficulty_pairs != ','.join(map(str, range(args.benchmark_arenas))) or
-            args.total_episodes != args.benchmark_arenas or args.episodes != 1 or
+            args.total_episodes != args.benchmark_arenas * args.episodes or args.episodes not in (1, 2) or
+            (args.tactical_hybrid_v1_qualify and args.episodes != 1) or
             (args.tactical_hybrid_v1_qualify and (args.scripted_policy not in ('TowardGoal', 'TowardCover', 'CoverThenGoal') or args.shared_q)) or
             (args.tactical_hybrid_v1_sharedq and (not args.shared_q or not args.hybrid_tactical_medium_pilot or args.scripted_policy is not None)) or
             args.fixed_actions is not None or not args.drone_physical_collision or not args.tactical_goal_v2 or

@@ -5,7 +5,7 @@ from cpp_smoke import valid_hybrid_pilot, valid_tactical_medium_fixed_pilot
 
 
 class HybridPilotGuardTests(unittest.TestCase):
-    def test_tactical_hybrid_v1_requires_one_natural_episode_per_pair(self):
+    def test_tactical_hybrid_v1_limits_natural_episodes_per_pair(self):
         options = dict(tactical_hybrid_v1_sharedq=True, hybrid_tactical_medium_pilot=True,
             shared_q=True, benchmark_arenas=4, pair_limit=4, goal_only=False,
             difficulty='Medium', difficulty_pairs='0,1,2,3', fixed_simulation_fps=60,
@@ -24,6 +24,9 @@ class HybridPilotGuardTests(unittest.TestCase):
             quantize_fixed_timers=True, quantize_nav_block_detection=True, trace_fixed_steps=True,
             episodes=1, total_episodes=4, exact_episode_limit=True)
         self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**options)))
+        reset_probe = options | {'episodes': 2, 'total_episodes': 8,
+                                 'shared_q_episode_checkpoints': (1, 2)}
+        self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**reset_probe)))
         for count in (1, 2):
             self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**(options | {
                 'benchmark_arenas': count, 'pair_limit': count, 'total_episodes': count,
