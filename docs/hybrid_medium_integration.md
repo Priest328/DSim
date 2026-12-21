@@ -1,26 +1,17 @@
-# Hybrid Medium integration audit
+# Tactical Medium Hybrid V1 integration
 
-## Decision
+## Scope and source identity
 
-**BLOCKED for two and four arenas on the frozen TacticalMediumV2_LateralHornbeam configuration.** No multi-arena Medium run or 30-episode Hybrid pilot was launched. The existing one-arena fixed-step shared-Q mode and the four-arena GoalOnly mode are separate validated scopes; neither establishes that all four physical pairs execute this tactical Medium scenario.
+The original `TacticalMediumV2_LateralHornbeam` JSON and `L_TestMap` remain unchanged. The new opt-in `DSimTacticalHybridMediumV1` route uses the four measured local cover actors and validates every active pair at episode start. Without this flag the historical Pair 0 route and one-arena guard are retained. The candidate configuration lives at `Python/DSimBridge/configs/tactical_medium_hybrid_v1.json`; the Python runner records its SHA-256 in new manifests. The map SHA-256 is `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`; the historical scenario SHA-256 is `2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A`.
 
-Source revision audited: `82c75681b571efa9a575f6ff2e03d30bcf4426ed` on `experiment/reliability-validation`, clean at the start of this audit. `L_TestMap.umap` SHA-256: `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`. Frozen scenario JSON SHA-256: `2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A`.
+## Implemented safeguards
 
-## Confirmed source constraints
+The new runtime path chooses one named Hornbeam per pair, derives local bot/drone/goal positions from its transformed trunk BodySetup, rejects blocking spawn overlaps, requires an exposed initial ECC_Visibility trace, and checks complete NavMesh paths bot-to-goal, bot-to-cover and cover-to-goal. It also requires the selected cover actor to block the protected line of sight. Configuration guards restrict the new path to 1/2/4 physical pairs, 65 simulated-second timeout, Reward/Observation v2, stable cover and AttackDive V2's frozen parameters. Shared-Q diagnostic runs additionally require fixed 60 Hz, deterministic AI controls, one-episode barriers, fresh training and exactly one natural episode per arena. This is intentionally a short contract path; it does not permit a 30-episode matrix.
 
-1. `Python/DSimBridge/configs/tactical_medium_v2.json` declares `arena_count: 1`. Its route is defined relative to the single real actor `BP_Cover_C_0`.
-2. `ADSimSimulationManager::StartEpisodeForPair` rejects `DSimAutonomousHornbeamProbe` for every `PairIndex != 0`. Its bot/drone start positions and goal are constructed from `BP_Cover_C_0`, with only pair-zero navigation and collision checks. Reusing these world coordinates for another pair would not create an equivalent local scenario.
-3. The C++ `DSimHybridTacticalMediumPilot` guard requires `BenchmarkArenaCount == 1`, `DSimDifficultyPairs=0`, and a valid pair zero. The Python `valid_tactical_medium_fixed_pilot` guard independently requires `benchmark_arenas == pair_limit == 1` and `difficulty_pairs == '0'`.
-4. The 2/4-arena fixed-step shared-Q guards are explicitly GoalOnly. Passing their previous correctness tests does not validate Medium NavMesh, Hornbeam collision, StateTree attack, or terminal accounting on pairs 1–3.
+Source files: `Source/DSim/AI/Training/DSimSimulationManager.cpp`, `Python/DSimBridge/cpp_smoke.py`, and `Python/DSimBridge/test_hybrid_pilot_cli.py`. The map, attack implementation, RL formulas and historical data were not edited.
 
-## Required qualification before a bounded multi-arena pilot
+## Evidence and limits
 
-The actor inventory and unvalidated versioned candidate configuration are recorded in [hybrid_medium_scenario_validation.md](hybrid_medium_scenario_validation.md) and `Python/DSimBridge/configs/tactical_medium_hybrid_v1.json`. The separate [performance status](hybrid_medium_performance.md) contains no measurements because the physical gate is still open.
+Four-pair scripted controls and 1/2/4-arena v1/v2 shared-Q correctness diagnostics are detailed in [scenario validation](hybrid_medium_scenario_validation.md). Each pair may have a different trajectory and terminal outcome. The common contract is functional navigation, physical cover, unchanged observation/action/reward meanings, independent pair identity and exact Q accounting. One seed and one episode per pair cannot establish equivalent difficulty, training quality or reliable scaling. Paired paced/uncapped traces differ in drone trajectory and Q values; uncapped Medium remains a diagnostic mode. See [performance status](hybrid_medium_performance.md).
 
-Create a **new versioned multi-arena tactical configuration** rather than changing the frozen one-arena JSON or map. For each existing physical pair, select and validate a local Hornbeam/cover actor, bot and drone start, goal, navigable direct and protected routes, physical collision, active StateTree, AttackDive V2 and independent EpisodeSeed stream. Log pair-specific world coordinates and effective settings. Then permit only the proven pair count with opt-in CLI/C++ guards. Run short natural-episode shared-Q contracts for state v1 and v2, paced and uncapped, checking accepted/finalized/committed counts, terminal reward attribution, policy versions, checkpoint hashes and no unexpected UE errors. Evaluate frozen checkpoints on one common arena only after those contracts pass.
-
-This qualification changes the *scenario configuration* for new multi-arena runs, even if the historical map asset and attack/reward/RL formulas stay unchanged. Those results must have a new scenario ID and hash and cannot be reported as runs under the frozen one-arena configuration. The requested 1/2/4 × v1/v2 × three-seed, 30-total-natural-episode matrix and scaling statistics remain **not measured**. No throughput, efficiency or policy-quality conclusion is claimed.
-
-## Verification this audit
-
-Read-only inspection of the current C++ guards, Python runner validation and frozen scenario JSON; SHA-256 hashes recomputed from local files. No UE build or Automation was run because no source or runtime configuration was changed. No historical run data was modified, and no new training was started.
+Before a future 30-total-natural-episode pilot, repeat clean-source multi-episode resets, inspect per-pair EpisodeSeed and state/action coverage, audit cross-arena damage, and predeclare the pilot matrix and frozen evaluation. Do not mix the new scenario's results with the historical one-arena Medium data.

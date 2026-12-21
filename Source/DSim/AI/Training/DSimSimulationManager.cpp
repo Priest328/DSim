@@ -503,6 +503,7 @@ void ADSimSimulationManager::StartExperiment()
 	const bool bHybridGoalOnlyTwoArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot"));
 	const bool bHybridGoalOnlyFourArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot"));
 	const bool bHybridTacticalMediumPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridTacticalMediumPilot"));
+	const bool bTacticalHybridMediumV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalHybridMediumV1"));
 	const bool bHybridGoalOnly = bHybridGoalOnlyPilot || bHybridGoalOnlyTwoArenaPilot || bHybridGoalOnlyFourArenaPilot;
 	const bool bHybridPilot = bHybridGoalOnly || bHybridTacticalMediumPilot;
 	if (bHybridGoalOnly && (static_cast<int32>(bHybridGoalOnlyPilot) + static_cast<int32>(bHybridGoalOnlyTwoArenaPilot) +
@@ -527,7 +528,7 @@ void ADSimSimulationManager::StartExperiment()
 		float Actual = 0.f;
 		return FParse::Value(FCommandLine::Get(), Key, Actual) && FMath::IsNearlyEqual(Actual, Expected);
 	};
-	if (bHybridTacticalMediumPilot && (bHybridGoalOnly || !bSharedQLearner || bSharedQScriptedControl ||
+	if (bHybridTacticalMediumPilot && !bTacticalHybridMediumV1 && (bHybridGoalOnly || !bSharedQLearner || bSharedQScriptedControl ||
 		!bSharedQEpisodeBarrier || SharedQInterval != 1 || BenchmarkArenaCount != 1 || RequestedFixedSimulationFPS != 60 ||
 		!PairConfigs.IsValidIndex(0) || !PairConfigs[0].bEnabled ||
 		!FMath::IsNearlyEqual(PairConfigs[0].EpisodeTimeoutSeconds, 65.f) ||
@@ -567,6 +568,47 @@ void ADSimSimulationManager::StartExperiment()
 		!bQuantizeFixedTimers || !bTraceFixedSteps || !FixedActionBudgets.IsEmpty() ||
 		bFixedTimeoutProbe || bFixedTrainingPilot))
 		UE_LOG(LogTemp, Fatal, TEXT("[HybridTacticalMedium] Requires the frozen one-arena Tactical Medium V2 fixed-60-Hz shared-Q profile"));
+	if (bTacticalHybridMediumV1)
+	{
+		FString ScriptedPolicy, CoverNames;
+		const bool bHasScriptedPolicy = FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedPolicy, false);
+		if ((BenchmarkArenaCount != 1 && BenchmarkArenaCount != 2 && BenchmarkArenaCount != 4) ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousHornbeamProbe")) ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousCoverAttackProbe")) ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousExposedRouteProbe")) ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalGoalV2")) ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalCoverPointV2")) ||
+			!FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveV2")) ||
+			!HasFrozenTacticalValue(TEXT("DSimTacticalGoalDistanceCm="), 3000.f) ||
+			!HasFrozenTacticalValue(TEXT("DSimTacticalLateralOffsetCm="), 600.f) ||
+			!HasFrozenTacticalValue(TEXT("DSimTacticalBotSpeedCmS="), -1.f) ||
+			!HasFrozenTacticalValue(TEXT("DSimAttackV2Horizon="), 1.5f) ||
+			!HasFrozenTacticalValue(TEXT("DSimAttackV2Correction="), 0.1f) ||
+			!HasFrozenTacticalValue(TEXT("DSimAttackV2TurnRate="), 180.f) ||
+			!HasFrozenTacticalValue(TEXT("DSimAttackV2Duration="), 3.f) ||
+			!HasFrozenTacticalValue(TEXT("DSimAttackV2AimOffsetZ="), -32.f) ||
+			!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalHybridCoverNames="), CoverNames, false) ||
+			CoverNames != TEXT("BP_Cover_C_0,BP_Cover_C_177,BP_Cover_C_213,BP_Cover_C_259") ||
+			(bSharedQLearner ? (!bHybridTacticalMediumPilot || bHasScriptedPolicy || bHybridGoalOnly ||
+				!bSharedQEpisodeBarrier || SharedQInterval != 1 || RequestedFixedSimulationFPS != 60 ||
+				!bTacticalEpisodeProtocol || TacticalEpisodeCheckpoints != TEXT("1") ||
+				bTacticalCheckpointProtocol || !SharedQActionBudgets.IsEmpty() ||
+				!FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit")) ||
+				!bTraceFixedSteps || !bQuantizeFixedTimers ||
+				!FParse::Param(FCommandLine::Get(), TEXT("DSimDeterministicBTService")) ||
+				!FParse::Param(FCommandLine::Get(), TEXT("DSimQuantizeNavBlockDetection"))) :
+				(!bHasScriptedPolicy || bHybridTacticalMediumPilot)))
+			UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] invalid guarded scenario profile"));
+		for (int32 PairIndex = 0; PairIndex < BenchmarkArenaCount; ++PairIndex)
+		{
+			const auto& Pair = PairConfigs[PairIndex];
+			if (!Pair.bEnabled || !IsValid(Pair.Bot) || !IsValid(Pair.Drone) ||
+				!FMath::IsNearlyEqual(Pair.EpisodeTimeoutSeconds, 65.f) || Pair.RewardSchemaVersion != 2 ||
+				Pair.ObservationVersion != 2 || !Pair.bStableCover || (bSharedQLearner && Pair.EpisodesCount != 1))
+				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] pair %d failed configuration gate"), PairIndex);
+		}
+	}
 	if (bFixedTimeoutProbe && (RequestedFixedSimulationFPS <= 0 || !FixedActionBudgets.IsEmpty() ||
 		BenchmarkArenaCount != 1 || !FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Timeout probe requires one GoalOnly fixed-clock arena and no action quota"));
@@ -803,12 +845,25 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	ApplyScenarioDifficulty(PairIndex);
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimAutonomousHornbeamProbe")))
 	{
-		if (PairIndex != 0 || !FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) ||
+		const bool bHybridMediumV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalHybridMediumV1"));
+		if ((!bHybridMediumV1 && PairIndex != 0) || !FParse::Param(FCommandLine::Get(), TEXT("DSimDronePhysicalCollision")) ||
 			!IsValid(Config.Drone) || !IsValid(Config.Bot))
-			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] requires pair zero and physical collision"));
+			UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] invalid pair or physical collision"));
+		FString CoverName = TEXT("BP_Cover_C_0");
+		if (bHybridMediumV1)
+		{
+			FString CoverList;
+			TArray<FString> Names;
+			if (!FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalHybridCoverNames="), CoverList, false))
+				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] missing per-pair cover names"));
+			CoverList.ParseIntoArray(Names, TEXT(","), true);
+			if (Names.Num() != 4 || !Names.IsValidIndex(PairIndex) || Names[PairIndex].IsEmpty())
+				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] invalid cover list for pair %d"), PairIndex);
+			CoverName = Names[PairIndex];
+		}
 		ADSimCoverActor* Tree = nullptr;
 		for (TActorIterator<ADSimCoverActor> It(GetWorld()); It; ++It)
-			if (It->GetName() == TEXT("BP_Cover_C_0")) { Tree = *It; break; }
+			if (It->GetName() == CoverName) { Tree = *It; break; }
 		const UBodySetup* Body = Tree && Tree->MeshComp && Tree->MeshComp->GetStaticMesh()
 			? Tree->MeshComp->GetStaticMesh()->GetBodySetup() : nullptr;
 		if (!Body || Body->AggGeom.BoxElems.IsEmpty())
@@ -844,6 +899,8 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 			const bool bBlocked = GetWorld()->LineTraceSingleByChannel(SightHit, DroneStart, BotStart, ECC_Visibility, SightParams);
 			UE_LOG(LogTemp, Display, TEXT("[TacticalSpawnVisibility] offset=%.3f blocked=%d actor=%s start=%s end=%s"),
 				LateralOffset, bBlocked ? 1 : 0, *GetNameSafe(SightHit.GetActor()), *DroneStart.ToString(), *BotStart.ToString());
+			if (bHybridMediumV1 && bBlocked)
+				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] pair=%d initial route is not exposed; hit=%s"), PairIndex, *GetNameSafe(SightHit.GetActor()));
 		}
 		if (bCoverAttackProbe)
 		{
@@ -882,6 +939,32 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 				GetWorld(), BotNav.Location, GoalNav.Location) : nullptr;
 			if (!Path || !Path->IsValid() || Path->IsPartial())
 				UE_LOG(LogTemp, Fatal, TEXT("[AutonomousHornbeamProbe] aligned bot-goal path is unreachable"));
+			if (bHybridMediumV1)
+			{
+				const FVector Away = (Tree->GetActorLocation() - DroneStart).GetSafeNormal2D();
+				const FVector Candidate = Tree->GetActorLocation() + Away * 300.f;
+				FNavLocation CoverNav;
+				const bool bCoverProjected = Nav && Nav->ProjectPointToNavigation(Candidate, CoverNav, FVector(100, 100, 300)) &&
+					FVector::Dist2D(Candidate, CoverNav.Location) <= 75.f;
+				UNavigationPath* CoverPath = bCoverProjected ? UNavigationSystemV1::FindPathToLocationSynchronously(
+					GetWorld(), BotNav.Location, CoverNav.Location) : nullptr;
+				UNavigationPath* ExitPath = bCoverProjected ? UNavigationSystemV1::FindPathToLocationSynchronously(
+					GetWorld(), CoverNav.Location, GoalNav.Location) : nullptr;
+				FCollisionQueryParams CoverSight(SCENE_QUERY_STAT(DSimTacticalHybridCover), false);
+				CoverSight.bTraceComplex = false;
+				CoverSight.AddIgnoredActor(Config.Drone);
+				FHitResult ProtectedHit;
+				const FVector ProtectedPoint(CoverNav.Location.X, CoverNav.Location.Y, BotStart.Z);
+				GetWorld()->LineTraceSingleByChannel(ProtectedHit, DroneStart, ProtectedPoint, ECC_Visibility, CoverSight);
+				const bool bCoverPath = CoverPath && CoverPath->IsValid() && !CoverPath->IsPartial();
+				const bool bExitPath = ExitPath && ExitPath->IsValid() && !ExitPath->IsPartial();
+				UE_LOG(LogTemp, Display, TEXT("[TacticalHybridV1Geometry] pair=%d cover=%s bot=%s drone=%s goal=%s protected=%s projected=%d cover_path=%d exit_path=%d sight_hit=%s"),
+					PairIndex, *CoverName, *BotStart.ToString(), *DroneStart.ToString(), *ProbeGoal.ToString(),
+					*ProtectedPoint.ToString(), bCoverProjected ? 1 : 0, bCoverPath ? 1 : 0, bExitPath ? 1 : 0,
+					*GetNameSafe(ProtectedHit.GetActor()));
+				if (!bCoverProjected || !bCoverPath || !bExitPath || ProtectedHit.GetActor() != Tree)
+					UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] pair=%d failed protected route qualification"), PairIndex);
+			}
 			Runtime.GoalSnapshot.Actor->SetActorLocation(ProbeGoal, false, nullptr, ETeleportType::TeleportPhysics);
 			if (ADSimCharacterAIController* Controller = Cast<ADSimCharacterAIController>(Config.Bot->GetController()))
 			{
@@ -893,6 +976,10 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		UE_LOG(LogTemp, Display, TEXT("[AutonomousHornbeamProbe] episode=%d cover_attack=%d exposed_route=%d tree=%s trunk=%s drone_start=%s bot_start=%s goal=%s"),
 			Runtime.CurrentEpisodeId, bCoverAttackProbe ? 1 : 0, bExposedRouteProbe ? 1 : 0, *GetNameSafe(Tree), *Center.ToString(), *DroneStart.ToString(), *BotStart.ToString(),
 			Runtime.GoalSnapshot.Actor ? *Runtime.GoalSnapshot.Actor->GetActorLocation().ToString() : TEXT("none"));
+		if (bHybridMediumV1)
+			UE_LOG(LogTemp, Display, TEXT("[TacticalHybridV1] pair=%d cover=%s bot=%s drone=%s goal=%s"), PairIndex,
+				*CoverName, *Config.Bot->GetActorLocation().ToString(), *Config.Drone->GetActorLocation().ToString(),
+				Runtime.GoalSnapshot.Actor ? *Runtime.GoalSnapshot.Actor->GetActorLocation().ToString() : TEXT("none"));
 	}
 	if (bUseScenarioSeed && ScenarioJitter > 0.0f && IsValid(Config.Drone) &&
 		(ScenarioDifficulty.IsEmpty() || ScenarioDifficultyPairs.Contains(PairIndex)))

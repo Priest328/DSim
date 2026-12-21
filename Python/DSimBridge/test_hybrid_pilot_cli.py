@@ -5,6 +5,35 @@ from cpp_smoke import valid_hybrid_pilot, valid_tactical_medium_fixed_pilot
 
 
 class HybridPilotGuardTests(unittest.TestCase):
+    def test_tactical_hybrid_v1_requires_one_natural_episode_per_pair(self):
+        options = dict(tactical_hybrid_v1_sharedq=True, hybrid_tactical_medium_pilot=True,
+            shared_q=True, benchmark_arenas=4, pair_limit=4, goal_only=False,
+            difficulty='Medium', difficulty_pairs='0,1,2,3', fixed_simulation_fps=60,
+            time_scale=1, max_fps=None, sync_episodes=1, sync_transitions=None,
+            fixed_actions=None, shared_q_total_actions=None,
+            shared_q_episode_checkpoint_targets=None, shared_q_episode_checkpoints=(1,),
+            shared_q_evaluation_checkpoint=None, shared_q_scripted_control=False,
+            seeded_training_rng=True, all_pairs_rl=True, reward_version=2,
+            observation_version=2, stable_cover=True, drone_physical_collision=True,
+            autonomous_hornbeam_probe=True, drone_local_avoidance_probe=True,
+            autonomous_cover_attack_probe=True, autonomous_exposed_route_probe=True,
+            trace_navigation=True, tactical_goal_v2=True, tactical_goal_distance_cm=3000,
+            tactical_lateral_offset_cm=600, tactical_bot_speed=-1, attack_dive_version=2,
+            attack_v2_horizon=1.5, attack_v2_correction=0.1, attack_v2_turn_rate=180,
+            attack_v2_duration=3, attack_v2_aim_offset_z=-32, deterministic_bt_service=True,
+            quantize_fixed_timers=True, quantize_nav_block_detection=True, trace_fixed_steps=True,
+            episodes=1, total_episodes=4, exact_episode_limit=True)
+        self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**options)))
+        for count in (1, 2):
+            self.assertTrue(valid_tactical_medium_fixed_pilot(Namespace(**(options | {
+                'benchmark_arenas': count, 'pair_limit': count, 'total_episodes': count,
+                'difficulty_pairs': ','.join(map(str, range(count)))}))))
+        for field, value in (('benchmark_arenas', 3), ('pair_limit', 2),
+                             ('shared_q_episode_checkpoints', (2,)), ('episodes', 2),
+                             ('fixed_simulation_fps', 30), ('sync_episodes', 2),
+                             ('trace_fixed_steps', False), ('total_episodes', 30)):
+            self.assertFalse(valid_tactical_medium_fixed_pilot(Namespace(**(options | {field: value}))), field)
+
     def test_only_one_arena_episode_barrier_fixed_clock(self):
         options = dict(shared_q=True, benchmark_arenas=1, pair_limit=1,
                        goal_only=True, fixed_simulation_fps=60, sync_episodes=1,
