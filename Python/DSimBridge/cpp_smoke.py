@@ -15,15 +15,16 @@ ROOT = Path(__file__).resolve().parents[2]
 EDITOR = Path(r"E:\UE\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe")
 
 
-def validate_tactical_hybrid_geometry(lines, candidate: dict, arenas: int, episodes: int, budgets=None) -> None:
+def validate_tactical_hybrid_geometry(lines, candidate: dict, arenas: int, episodes: int, budgets=None,
+                                      fixed_workload: bool = False) -> None:
     geometry = [line for line in lines if '[TacticalHybridV1Geometry]' in line]
     expected_geometry = sum(budgets) if budgets else arenas * episodes
-    if len(geometry) != expected_geometry:
+    if not fixed_workload and len(geometry) != expected_geometry:
         raise RuntimeError(f'Tactical Hybrid V1 expected {expected_geometry} geometry records, got {len(geometry)}')
     for pair in candidate['pairs'][:arenas]:
         expected = f"pair={pair['pair_index']} cover={pair['candidate_cover_actor']} "
         matched = [line for line in geometry if expected in line]
-        if len(matched) != (budgets[pair['pair_index']] if budgets else episodes) or any(not all(token in line for token in
+        if (len(matched) < 1 if fixed_workload else len(matched) != (budgets[pair['pair_index']] if budgets else episodes)) or any(not all(token in line for token in
             ('projected=1', 'cover_path=1', 'exit_path=1', f"sight_hit={pair['candidate_cover_actor']}"))
             for line in matched):
             raise RuntimeError(f"Tactical Hybrid V1 pair {pair['pair_index']} failed runtime geometry evidence")
@@ -162,6 +163,7 @@ def main() -> None:
     parser.add_argument('--tactical-hybrid-v1-qualify', action='store_true', help='One natural episode per arena using the versioned candidate covers; scripted physical qualification only')
     parser.add_argument('--tactical-hybrid-v1-sharedq', action='store_true', help='Narrow 1/2/4-arena fixed-60-Hz shared-Q Medium correctness probe after physical qualification')
     parser.add_argument('--tactical-hybrid-v1-30-pilot', action='store_true', help='Predeclared 30-total-natural-episode paced shared-Q Medium pilot')
+    parser.add_argument('--tactical-hybrid-v1-fixed-workload', action='store_true', help='Guarded Tactical Hybrid V1 scripted fixed-action workload')
     parser.add_argument('--shared-q-scripted-control', action='store_true', help='Diagnostic fixed TowardGoal action choice with real shared-Q updates')
     parser.add_argument('--shared-q-action-audit', action='store_true', help='Log selected shared-Q state, Q values, action and cover observation')
     parser.add_argument('--sync-transitions', type=int, help='Per-arena accepted-transition interval')
@@ -191,9 +193,9 @@ def main() -> None:
     bounded_tactical_thirty = (args.hybrid_tactical_medium_pilot and
                                (args.shared_q_episode_checkpoints == (10, 30) or args.tactical_hybrid_v1_30_pilot) and
                                valid_tactical_medium_fixed_pilot(args))
-    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty:
+    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
-    if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or (args.benchmark_arenas != 1 and not (args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq)) or
+    if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or (args.benchmark_arenas != 1 and not (args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload)) or
                                            args.difficulty != 'Medium' or args.drone_crash_probe or args.drone_map_probe or
                                            args.drone_attack_probe or (args.fixed_actions is None and not args.tactical_goal_v2)):
         parser.error('Autonomous Hornbeam probe requires one physical Medium arena and a bounded diagnostic')
@@ -207,7 +209,7 @@ def main() -> None:
         parser.error('Exposed route probe requires autonomous cover attack and navigation tracing')
     if args.tactical_goal_v2 and not args.autonomous_exposed_route_probe:
         parser.error('Tactical goal v2 requires the exposed Hornbeam route')
-    if args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq:
+    if args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload:
         candidate_path = ROOT / 'Python/DSimBridge/configs/tactical_medium_hybrid_v1.json'
         candidate = json.loads(candidate_path.read_text(encoding='utf-8'))
         candidate_hash = hashlib.sha256(candidate_path.read_bytes()).hexdigest().upper()
@@ -224,12 +226,16 @@ def main() -> None:
               args.episodes != max(expected_budgets) or args.fixed_clock_mode != 'paced' or
               args.shared_q_evaluation_checkpoint is not None or
               args.shared_q_episode_checkpoints != (max(expected_budgets),))) or
-            (not args.tactical_hybrid_v1_30_pilot and
+            (not args.tactical_hybrid_v1_30_pilot and not args.tactical_hybrid_v1_fixed_workload and
              (args.total_episodes != args.benchmark_arenas * args.episodes or args.episodes not in (1, 2))) or
             (args.tactical_hybrid_v1_qualify and args.episodes != 1) or
             (args.tactical_hybrid_v1_qualify and (args.scripted_policy not in ('TowardGoal', 'TowardCover', 'CoverThenGoal') or args.shared_q)) or
             (args.tactical_hybrid_v1_sharedq and (not args.shared_q or not args.hybrid_tactical_medium_pilot or args.scripted_policy is not None)) or
-            args.fixed_actions is not None or not args.drone_physical_collision or not args.tactical_goal_v2 or
+            (args.tactical_hybrid_v1_fixed_workload and (args.shared_q or args.scripted_policy != 'TowardGoal' or
+             args.fixed_actions is None or not 1 <= args.fixed_actions <= 240 or args.total_episodes is not None or
+             args.fixed_simulation_fps != 60 or args.episodes != 1000000)) or
+            (args.fixed_actions is not None and not args.tactical_hybrid_v1_fixed_workload) or
+            not args.drone_physical_collision or not args.tactical_goal_v2 or
             args.attack_dive_version != 2 or not args.stable_cover or not args.all_pairs_rl or
             args.reward_version != 2 or args.observation_version != 2 or args.time_scale != 1 or
             not args.parallel_seed_interleave or
@@ -322,7 +328,7 @@ def main() -> None:
         parser.error('Fixed training pilot requires one explicit seeded GoalOnly pair and 1..10 episodes')
     if args.fixed_clock_mode == 'paced' and args.fixed_simulation_fps is None:
         parser.error('Paced fixed clock requires --fixed-simulation-fps')
-    if args.trace_fixed_steps and (args.fixed_simulation_fps is None or not (args.benchmark_arenas == 1 or args.fixed_training_pilot or args.hybrid_goalonly_two_arena_pilot or args.hybrid_goalonly_four_arena_pilot or args.tactical_hybrid_v1_sharedq)):
+    if args.trace_fixed_steps and (args.fixed_simulation_fps is None or not (args.benchmark_arenas == 1 or args.fixed_training_pilot or args.hybrid_goalonly_two_arena_pilot or args.hybrid_goalonly_four_arena_pilot or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload)):
         parser.error('Fixed-step trace requires a validated pilot and a fixed simulation clock')
     if args.deterministic_bt_service and args.fixed_simulation_fps is None:
         parser.error('Deterministic BT service requires a fixed simulation clock')
@@ -448,7 +454,7 @@ def main() -> None:
         command.append('-DSimDroneCollisionTrace')
     if args.autonomous_hornbeam_probe:
         command.append('-DSimAutonomousHornbeamProbe')
-    if args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq:
+    if args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload:
         candidate = json.loads((ROOT / 'Python/DSimBridge/configs/tactical_medium_hybrid_v1.json').read_text(encoding='utf-8'))
         command.extend(('-DSimTacticalHybridMediumV1', '-DSimTacticalHybridCoverNames=' + ','.join(
             pair['candidate_cover_actor'] for pair in candidate['pairs'])))
@@ -460,7 +466,7 @@ def main() -> None:
         command.append('-DSimAutonomousCoverAttackProbe')
     if args.autonomous_exposed_route_probe:
         command.append('-DSimAutonomousExposedRouteProbe')
-        if args.shared_q or args.tactical_hybrid_v1_qualify or args.scripted_policy in ('TowardCover', 'Cycle', 'CoverThenGoal', 'Random'):
+        if args.shared_q or args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_fixed_workload or args.scripted_policy in ('TowardCover', 'Cycle', 'CoverThenGoal', 'Random'):
             command.append('-DSimTacticalCoverPointV2')
     if args.tactical_goal_v2:
         command.extend(('-DSimTacticalGoalV2', '-DSimReachableLocalGoalV2',
@@ -605,6 +611,7 @@ def main() -> None:
         "hybrid_goalonly_two_arena_pilot": args.hybrid_goalonly_two_arena_pilot,
         "hybrid_goalonly_four_arena_pilot": args.hybrid_goalonly_four_arena_pilot,
         "hybrid_tactical_medium_pilot": args.hybrid_tactical_medium_pilot,
+        "tactical_hybrid_v1_fixed_workload": args.tactical_hybrid_v1_fixed_workload,
         "shared_q_scripted_control": args.shared_q_scripted_control,
         "synchronization_interval": {"transitions_per_arena": args.sync_transitions, "episodes_per_arena": args.sync_episodes},
         "shared_q_hyperparameters": {"alpha": args.shared_q_alpha, "gamma": args.shared_q_gamma, "epsilon": args.shared_q_epsilon} if args.shared_q else None,
@@ -707,9 +714,10 @@ def main() -> None:
             process.kill()
             process.wait()
     log = ROOT / "Saved" / "Logs" / f"DSim_Cpp_{args.run_id:03d}.log"
-    if args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq:
+    if args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload:
         lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
-        validate_tactical_hybrid_geometry(lines, candidate, args.benchmark_arenas, args.episodes, budgets)
+        validate_tactical_hybrid_geometry(lines, candidate, args.benchmark_arenas, args.episodes, budgets,
+                                          fixed_workload=args.tactical_hybrid_v1_fixed_workload)
     wall_seconds = time.monotonic() - started
     all_rows = []
     for path in out.rglob("episode_summary.csv"):
