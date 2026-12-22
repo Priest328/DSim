@@ -3,6 +3,7 @@
 #include "DSim/AI/ML/DSimSarsaAlgorithmComponent.h"
 #include "DSim/AI/ML/DSimDoubleQLearningAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
+#include "DSim/AI/Training/DSimSynchronizedQCore.h"
 #include "DSim/AI/Training/Tests/DSimTestPolicyBackend.h"
 #include "DSim/Character/DSimCharacter.h"
 #include "DSim/Actors/DSimCoverActor.h"
@@ -17,7 +18,7 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FDSimQUpdateTest, "DSim.Learning.QUpdate",
  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 void FDSimQUpdateTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 {
- for (const TCHAR* Name : {TEXT("Episodic"), TEXT("TD"), TEXT("SARSA"), TEXT("DoubleQ")})
+ for (const TCHAR* Name : {TEXT("Episodic"), TEXT("TD"), TEXT("SARSA"), TEXT("DoubleQ"), TEXT("TacticalTDV1")})
  { Names.Add(Name); Commands.Add(Name); }
 }
 bool FDSimQUpdateTest::RunTest(const FString& Kind)
@@ -81,7 +82,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestEqual(TEXT("Other arena Q unchanged"),B->FindStateByPackedKey(0)->FindAction(Action)->QValue,0.f);
   CheckResume(A,B);
  }
- else
+ else if (Kind==TEXT("DoubleQ"))
  {
   auto* A=NewObject<UDSimDoubleQLearningAlgorithmComponent>(OwnerA);
   auto* B=NewObject<UDSimDoubleQLearningAlgorithmComponent>(OwnerB);
@@ -95,6 +96,36 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestEqual(TEXT("Other arena A unchanged"),B->QData.QTableA[0].FindAction(Action)->QValue,0.f);
   TestEqual(TEXT("Other arena B unchanged"),B->QData.QTableB[0].FindAction(Action)->QValue,0.f);
   CheckResume(A,B);
+ }
+ else if (Kind==TEXT("TacticalTDV1"))
+ {
+  auto* TD=NewObject<UDSimTDQLearningAlgorithmComponent>(OwnerA);
+  TestTrue(TEXT("Enable fresh tactical state encoding"),TD->SetTacticalV1Enabled(true));
+  auto* Legacy=NewObject<UDSimTDQLearningAlgorithmComponent>(OwnerB);
+  FDSimTDQStateKey LegacyKey; Legacy->FindOrAddState(LegacyKey);
+  TestFalse(TEXT("Reject legacy state table as tactical"),Legacy->SetTacticalV1Enabled(true));
+  FDSimObservation Start; Start.SchemaVersion=2; Start.Values.Init(0.f,13); Start.Values[0]=0.2f;
+  FDSimObservation Next=Start; Next.Values[0]=0.1f;
+  int32 Packed=0;
+  TestTrue(TEXT("Shared state encoding"),FDSimSynchronizedQCore::StateFromObservation(Start,Packed,1));
+  EBotAction Selected=EBotAction::None;
+  TestTrue(TEXT("Tactical action from recorded observation"),TD->SelectTacticalV1Action(Start,Selected));
+  FDSimStepResult Result; Result.StartObservation=Start; Result.Observation=Next;
+  Result.Action.DiscreteAction=Action; Result.Reward=1.f; Result.bTerminated=true;
+  TestTrue(TEXT("Finalized tactical TD transition"),TD->ApplyTacticalV1Transition(Result));
+  FDSimSynchronizedQCore Core;
+  TestTrue(TEXT("Configure reference TD"),Core.ConfigureEpisodes({0},1,0.3f,0.95f));
+  FDSimSyncQTransition Transition; Transition.PairIndex=0; Transition.EpisodeId=1; Transition.StepIndex=0;
+  Transition.State=Packed; Transition.Action=Action; Transition.Reward=1.f; Transition.bTerminal=true;
+  TestTrue(TEXT("Record reference"),Core.Record(Transition,1.0));
+  TestTrue(TEXT("Complete reference episode"),Core.CompleteEpisode(0,1,2.0));
+  TestTrue(TEXT("Commit reference"),Core.Synchronize(3.0));
+  TestTrue(TEXT("TD equals synchronized TD"),FMath::IsNearlyEqual(
+   TD->FindStateByPackedKey(Packed)->FindAction(Action)->QValue,Core.GetGlobalQ(Packed,Action),1e-7f));
+  TestEqual(TEXT("Exactly one TD update"),TD->GetTacticalV1Updates(),int64(1));
+  TD->SetEvaluationOnly(true);
+  TestTrue(TEXT("Frozen transition accepted"),TD->ApplyTacticalV1Transition(Result));
+  TestEqual(TEXT("Frozen transition does not update"),TD->GetTacticalV1Updates(),int64(1));
  }
  return true;
 }

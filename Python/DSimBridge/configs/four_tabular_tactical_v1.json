@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "study_id": "FourTabular_TacticalMediumV2_v1",
-  "status": "BLOCKED_PRE_RUNTIME_INTEGRATION",
+  "status": "TD_SHORT_RUNTIME_CONTRACT_PASS_OTHER_THREE_BLOCKED_NO_PILOT",
   "activation_rule": "No training or evaluation until all four per-algorithm UE transition, terminal, checkpoint and frozen-policy contracts pass on this exact profile.",
   "source_baseline_sha": "f91228f2d3c89f8ec61bdedad8bf092df3f12a09",
   "scenario": "TacticalMediumV2_LateralHornbeam",
@@ -16,6 +16,7 @@
   "state_encoding": "FDSimSynchronizedQCore::StateFromObservation version 1; encode the actual action-start and action-end Observation v2, not actor-position approximations",
   "actions": {"TowardGoal": 1, "TowardCover": 2, "RandomMove": 3},
   "algorithms": ["episodic_discounted_return", "td_q_learning", "sarsa", "double_q_learning"],
+  "implemented_adapter": {"td_q_learning": "DSimTacticalTabularTDV1; recorded Observation v2 to shared-Q state v1; episode-boundary model snapshot; two-episode runtime and frozen smoke verified"},
   "hyperparameters": {"alpha": 0.3, "gamma": 0.95, "epsilon_start": 0.2, "epsilon_min": 0.05, "epsilon_decay_per_natural_episode": 0.99, "initial_q": 0.0},
   "known_algorithm_difference": "Historical Episodic component clamps Q to [-1,1]. Any common clipping rule requires a separately versioned implementation and cannot be silently assumed here.",
   "pilot": {"natural_episodes_per_run": 10, "paired_training_seeds": [16020, 16021, 16022], "checkpoint_episodes": [0, 10], "development_episode_seeds": [9720, 9721, 9722, 9730, 9820], "run_ids": "allocate only after runtime gate", "stop_on": "transition, terminal reward, checkpoint, or frozen-evaluation contract failure"},

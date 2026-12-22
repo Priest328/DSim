@@ -1,6 +1,6 @@
 # Four tabular methods on Tactical Medium V2: integration gate
 
-Status: **blocked before runtime qualification**. Source baseline: `f91228f2d3c89f8ec61bdedad8bf092df3f12a09`, branch `experiment/reliability-validation`. This report records a verified source-level integration gap. No tactical training or evaluation was run, and no existing map, scenario, reward, attack, learner or experiment artifact was altered.
+Status: **TD V1 opt-in adapter implemented and short runtime contract passed; SARSA, Double Q and Episodic remain blocked.** Design baseline: `e21ce6a`; branch `experiment/reliability-validation`. The existing map, tactical scenario, rewards, AttackDive V2 and historical experiment artifacts were not altered.
 
 ## Common contract
 
@@ -8,14 +8,22 @@ The intended primary state is the existing shared-Q v1 encoding of the **actual 
 
 | Requirement | Source finding | Status |
 |---|---|---|
-| Same state semantics | The four legacy components call their own actor-position progress/lane discretizers; `TwoDThreatAware` still takes that 2D branch. Their base `RequestTrainingAction()` receives no observation. Shared-Q encodes `FDSimObservation` in the manager. | **FAIL**: no common opt-in observation adapter. |
-| Frozen tactical scenario | `DSimHybridTacticalMediumPilot` guard in [`DSimSimulationManager.cpp`](../Source/DSim/AI/Training/DSimSimulationManager.cpp) requires `bSharedQLearner`, and [`cpp_smoke.py`](../Python/DSimBridge/cpp_smoke.py) requires `--shared-q`. | **FAIL**: historical algorithms are rejected on the exact frozen profile. |
-| Episodic mathematical rule | [`DSimReinforcementLearningComp.cpp`](../Source/DSim/AI/ML/DSimReinforcementLearningComp.cpp) applies complete-episode discounted returns and clamps Q to [-1,1]. Replay episodes are retained, but this update does not sample the replay buffer. | Implemented historically; tactical observation/outcome contract untested. Clipping is an explicit algorithm difference. |
-| TD rule | [`DSimTDQLearningAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimTDQLearningAlgorithmComponent.cpp) uses max-next-Q and zero terminal bootstrap. | Implemented historically; tactical observation/outcome contract untested. |
+| Same state semantics | Legacy components still use actor-position grids by default. The opt-in TD path uses the recorded action-start/outcome Observation v2 with `StateFromObservation(..., 1)` and stores encoding version 1 in its JSON table. | **PASS for TD V1 only**; no SARSA/Double/Episodic adapter. |
+| Frozen tactical scenario | `DSimHybridTacticalMediumPilot` still guards shared-Q. A separate `-DSimTacticalTabularTDV1` guard allows only Pair 0 TD, fixed paced 60 Hz and the required tactical controls. | **PASS for short TD V1 runtime**; other legacy learners remain rejected. |
+| Episodic mathematical rule | [`DSimReinforcementLearningComp.cpp`](../Source/DSim/AI/ML/DSimReinforcementLearningComp.cpp) applies complete-episode discounted returns and clamps Q to [-1,1]. Replay episodes are retained, but this update does not sample the replay buffer. | Opt-in tactical adapter implemented; short real-runtime and mathematical contracts passed. Clipping is an explicit algorithm difference. |
+| TD rule | [`DSimTDQLearningAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimTDQLearningAlgorithmComponent.cpp) uses max-next-Q and zero terminal bootstrap. | Opt-in tactical adapter implemented; short real-runtime and mathematical contracts passed. |
 | SARSA rule | [`DSimSarsaAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimSarsaAlgorithmComponent.cpp) chooses the behavior next action before updating. | Implemented historically; adapter must preserve the *actual* selected `a′`, including policy/version order. |
 | Double Q rule | [`DSimDoubleQLearningAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimDoubleQLearningAlgorithmComponent.cpp) randomly picks a table, selects argmax from it and evaluates with the other; action policy reads both. | Implemented historically; adapter and checkpoint must preserve both tables and RNG state. |
-| Natural terminal attribution | [`DSimBotAgentComponent.cpp`](../Source/DSim/AI/Training/DSimBotAgentComponent.cpp) finalizes step results and calls `EndEpisode` for terminal reward. Shared-Q has separate exact-accounting checks. | **Unverified for the four legacy learners on tactical runtime.** |
-| Checkpoint and frozen policy | Base component supports full episode-boundary checkpoint and legacy table save/load; evaluation-only disables learning. | Existing generic support; must verify dual-table/replay/RNG and zero updates on this profile. |
+| Natural terminal attribution | TD backend retains the final executed transition until the next decision or natural `OnEpisodeCompleted`, then adds its unassigned terminal reward exactly once. Run summary enforces accepted/finalized/update counts. | **TD observed GoalReached and BotKilledByDrone**; Timeout and DroneCrashed remain runtime untested. |
+| Checkpoint and frozen policy | TD V1 saves `initial_table_ep_000.json` as an initialized model snapshot and natural episode `checkpoint_ep_NNN.json` through the existing full checkpoint. Evaluation rejects an unversioned/legacy table. | TD short load/frozen zero-update check passed; other learners untested. Episode-0 table is not a full-process resume checkpoint. |
+
+## Implemented TD V1 path and evidence
+
+[`DSimPolicyBackend.cpp`](../Source/DSim/AI/Training/DSimPolicyBackend.cpp) binds selected Observation v2, action and stable step ID to the executed result. [`DSimTDQLearningAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimTDQLearningAlgorithmComponent.cpp) reuses the historical `ApplyTDUpdate` rule with state keys from the shared encoder. Legacy behavior is unchanged without the flag. [`DSimSimulationManager.cpp`](../Source/DSim/AI/Training/DSimSimulationManager.cpp) narrows activation and persists `TacticalTDV1Updates`; a complete training run requires updates equal to executed actions. [`cpp_smoke.py`](../Python/DSimBridge/cpp_smoke.py) exposes the guarded CLI. [`validate_tactical_tabular_td_v1.py`](../Python/DSimBridge/validate_tactical_tabular_td_v1.py) checks raw transition IDs/rewards, update count, replay equality, checkpoint encoding and frozen model SHA.
+
+The focused C++ toy transition test compares terminal TD Q with `FDSimSynchronizedQCore` at `1e-7` tolerance. UE Development build PASS; DSim Automation **19/19 PASS** (including `TacticalTDV1`) in `Saved/Logs/FourTabularTD_FinalAutomation.log`; Python regression **98/98 PASS** under Python 3.12 with `requirements.txt`. Runtime evidence: failed guard diagnostic `Run_10300`; successful exploratory `Run_10301`–`10309`; final source short smoke `Run_10311` (30 actions/30 TD updates, episode 0 table and episode 1 full checkpoint), `Run_10312` (30/30 under stronger identity checks). `Run_10307/10308` have identical raw step/transition traces and Q values after two episodes; `Run_10309` frozen evaluation has zero updates and identical source-table SHA before/after. The independent contract passed for `10307/10308/10309` and `10311/10312`. Raw files and dirty-source snapshots remain under `Saved/Experiments/Run_<id>`; these are diagnostics, **not** predeclared pilot evidence.
+
+The runtime has not yet exercised natural Timeout or DroneCrashed through the TD adapter. These and a longer natural-episode checkpoint test are required before labeling TD fully qualified for a 30-episode comparison. The development episodes observed here do not establish learning quality.
 
 ## Minimal implementation path
 
@@ -30,8 +38,8 @@ The intended primary state is the existing shared-Q v1 encoding of the **actual 
 | Method | Historical mathematical implementation | Exact Tactical Medium V2 integration | 10-episode pilot | 30/300-episode comparison |
 |---|---|---|---|---|
 | Episodic return | Present | Blocked by state/route/outcome qualification | Not authorized | Not ready |
-| TD Q | Present | Blocked by state/route/outcome qualification | Not authorized | Not ready |
+| TD Q | Present | Opt-in adapter works in short UE runs; Timeout and DroneCrashed remain unverified | Not authorized for four-method pilot | Not yet ready |
 | SARSA | Present | Blocked by state/route/next-action qualification | Not authorized | Not ready |
 | Double Q | Present | Blocked by state/route/dual-table qualification | Not authorized | Not ready |
 
-Shared-Q v1/v2 results remain valid for their own protocol; they cannot substitute for these four methods. No UE build or Automation claim is made for new integration code because no integration code was added. The existing math tests in [`DSimLearningUpdateTests.cpp`](../Source/DSim/AI/Training/Tests/DSimLearningUpdateTests.cpp) do not close this runtime gate.
+Shared-Q v1/v2 results remain valid for their own protocol; they cannot substitute for these four methods. The added TD math test and short UE runs establish a narrow implemented path. They do not close the four-method runtime gate.

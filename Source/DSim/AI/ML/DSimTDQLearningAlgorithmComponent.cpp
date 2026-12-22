@@ -1,4 +1,5 @@
 #include "DSimTDQLearningAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimSynchronizedQCore.h"
 
 #include "DSimTDQLearningAlgorithmConfig.h"
 #include "DSim/Actors/DSimGoalActor.h"
@@ -122,7 +123,7 @@ void UDSimTDQLearningAlgorithmComponent::EndEpisode(EDSimEpisodeFinishReason Fin
 	const float TerminalReward = GetTerminalRewardForFinishReason(FinishReason);
 	if (!IsEvaluationOnly())
 	{
-		FlushPendingTransitionAsTerminal(TerminalReward);
+		if (!bTacticalV1Enabled) FlushPendingTransitionAsTerminal(TerminalReward);
 		DecayEpsilon();
 	}
 
@@ -176,6 +177,55 @@ EBotAction UDSimTDQLearningAlgorithmComponent::RequestTrainingAction()
 	bHasLastTransition = true;
 
 	return SelectedAction;
+}
+
+bool UDSimTDQLearningAlgorithmComponent::SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction)
+{
+	if (!bTacticalV1Enabled) return false;
+	int32 Packed = 0;
+	if (Observation.SchemaVersion != 2 || !FDSimSynchronizedQCore::StateFromObservation(Observation, Packed, 1)) return false;
+	FDSimTDQStateKey Key;
+	Key.PackedKey = Packed;
+	FDSimTDQStateData* State = IsEvaluationOnly() ? FindStateByPackedKey(Packed) : FindOrAddState(Key);
+	if (!State) { OutAction = EBotAction::TowardGoal; return true; }
+	const float SavedEpsilon = Epsilon;
+	if (IsEvaluationOnly()) Epsilon = 0.0f;
+	OutAction = SelectActionEpsilonGreedy(*State);
+	Epsilon = SavedEpsilon;
+	return OutAction == EBotAction::TowardGoal || OutAction == EBotAction::TowardCover || OutAction == EBotAction::RandomMove;
+}
+
+bool UDSimTDQLearningAlgorithmComponent::SetTacticalV1Enabled(bool bEnabled)
+{
+	if (!bEnabled) { bTacticalV1Enabled = false; return true; }
+	if (QTable.TacticalStateEncodingVersion != 1 &&
+		(IsEvaluationOnly() || !RuntimeContext.InitialTrainingFile.IsEmpty() || !QTable.AllStates.IsEmpty())) return false;
+	bTacticalV1Enabled = true;
+	QTable.TacticalStateEncodingVersion = 1;
+	return true;
+}
+
+bool UDSimTDQLearningAlgorithmComponent::ApplyTacticalV1Transition(const FDSimStepResult& Result)
+{
+	if (!bTacticalV1Enabled || Result.bAborted || Result.StartObservation.SchemaVersion != 2 ||
+		Result.Observation.SchemaVersion != 2 || Result.Action.Kind != EDSimActionKind::Discrete ||
+		(Result.Action.DiscreteAction != EBotAction::TowardGoal && Result.Action.DiscreteAction != EBotAction::TowardCover &&
+		 Result.Action.DiscreteAction != EBotAction::RandomMove) || !FMath::IsFinite(Result.Reward)) return false;
+	int32 StatePacked = 0, NextPacked = 0;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, StatePacked, 1) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextPacked, 1)) return false;
+	if (IsEvaluationOnly()) return true;
+	FDSimTDQStateKey StateKey; StateKey.PackedKey = StatePacked;
+	FDSimTDQStateKey NextKey; NextKey.PackedKey = NextPacked;
+	FindOrAddState(StateKey);
+	FDSimTDQStateData* Next = Result.bTerminated || Result.bTruncated ? nullptr : FindOrAddState(NextKey);
+	ApplyTDUpdate(StatePacked, Result.Action.DiscreteAction, Result.Reward, Next, Result.bTerminated || Result.bTruncated);
+	++TacticalV1Updates;
+	UE_LOG(LogTemp, Display, TEXT("[TacticalTDV1Update] pair=%d episode=%d step=%d state=%d action=%d reward=%.9g next=%d terminal=%d updates=%lld"),
+		Result.Id.Agent.PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex, StatePacked,
+		static_cast<int32>(Result.Action.DiscreteAction), Result.Reward, NextPacked,
+		Result.bTerminated || Result.bTruncated ? 1 : 0, TacticalV1Updates);
+	return true;
 }
 
 void UDSimTDQLearningAlgorithmComponent::AddTrainingReward(float Reward)
@@ -251,6 +301,7 @@ bool UDSimTDQLearningAlgorithmComponent::SaveTrainingData(const FString& FileNam
 
 FString UDSimTDQLearningAlgorithmComponent::GetAlgorithmName() const
 {
+	if (bTacticalV1Enabled) return TEXT("TD_Q_Learning_TacticalObservationV1");
 	return bUse2DState ? TEXT("TD_Q_Learning_2D") : TEXT("TD_Q_Learning_1D");
 }
 
@@ -269,6 +320,7 @@ void UDSimTDQLearningAlgorithmComponent::ResolveOwnerReferences()
 
 void UDSimTDQLearningAlgorithmComponent::InitializeEmptyTable()
 {
+	QTable.TacticalStateEncodingVersion = 0;
 	QTable.NumSections = FMath::Max(1, NumSections);
 	QTable.NumLanes = bUse2DState ? FMath::Max(1, NumLanes) : 1;
 	QTable.LaneHalfWidth = FMath::Max(1.0f, LaneHalfWidth);

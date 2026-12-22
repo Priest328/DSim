@@ -50,12 +50,21 @@ public:
 	virtual void AddReward(float Reward) override;
 	virtual float GetEpisodeReward() const override;
 	virtual void EndEpisode(EDSimEpisodeFinishReason Reason) override;
+	virtual void OnTransition(const FDSimStepResult& Result) override;
+	virtual void OnEpisodeCompleted(const FDSimEpisodeResult& Result) override;
 	virtual bool AllowsLegacyNone() const override { return true; }
 private:
 	UPROPERTY(Transient) TObjectPtr<UDSimBotTrainingAlgorithmComponent> Algorithm;
 	FString ScriptedPolicy;
 	int32 ScriptedStep=0;
 	FRandomStream ScriptedRandomStream;
+	bool bTacticalTDV1 = false;
+	bool bTacticalPending = false;
+	FDSimStepResult TacticalPending;
+	FDSimObservation TacticalSelectedObservation;
+	EBotAction TacticalSelectedAction = EBotAction::None;
+	bool bTacticalActionAccepted = false;
+	FDSimStepId TacticalCurrentId;
 };
 
 /** Opt-in collector: all Q updates are owned by the manager's central learner. */

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimAgentTypes.h"
 #include "DSimTDQLearningAlgorithmComponent.generated.h"
 
 class ADSimCharacter;
@@ -84,6 +85,9 @@ USTRUCT(BlueprintType)
 struct FDSimTDQTableData
 {
 	GENERATED_BODY()
+	// 0 is the historical actor-position grid; 1 is recorded Observation V2 / shared-Q state v1.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	int32 TacticalStateEncodingVersion = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int32 NumSections = 100;
@@ -133,8 +137,15 @@ public:
 	virtual bool SaveTrainingData(const FString& FileName) override;
 
 	virtual FString GetAlgorithmName() const override;
+	// Versioned observation-driven path; legacy actor-position training is unchanged.
+	bool SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction);
+	bool ApplyTacticalV1Transition(const FDSimStepResult& Result);
+	bool SetTacticalV1Enabled(bool bEnabled);
+	int64 GetTacticalV1Updates() const { return TacticalV1Updates; }
 
 private:
+	bool bTacticalV1Enabled = false;
+	int64 TacticalV1Updates = 0;
 	void ResolveOwnerReferences();
 	void InitializeEmptyTable();
 	void RebuildStateIndex();

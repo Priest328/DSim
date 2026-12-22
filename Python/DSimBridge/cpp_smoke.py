@@ -134,6 +134,7 @@ def main() -> None:
     parser.add_argument("--save-training", action="store_true")
     parser.add_argument("--double-q", action="store_true")
     parser.add_argument("--algorithm-source", type=int, choices=(0, 1, 2, 3))
+    parser.add_argument("--tactical-tabular-td-v1", action="store_true", help="Opt-in recorded-Observation-v2 TD learner on frozen Pair 0 tactical route")
     parser.add_argument("--memory-audit", action="store_true")
     parser.add_argument("--suspend-output-log-history", action="store_true")
     parser.add_argument("--memory-headroom-gb", type=float, default=0)
@@ -210,7 +211,7 @@ def main() -> None:
     if args.drone_local_avoidance_probe and not args.autonomous_hornbeam_probe:
         parser.error('Local avoidance probe requires the autonomous Hornbeam probe')
     if args.autonomous_cover_attack_probe and (not args.autonomous_hornbeam_probe or not args.drone_local_avoidance_probe or
-                                               (not args.shared_q and args.scripted_policy not in
+                                               (not args.shared_q and not args.tactical_tabular_td_v1 and args.scripted_policy not in
                                                 ('TowardGoal', 'TowardCover', 'CoverThenGoal', 'Random'))):
         parser.error('Autonomous cover attack probe requires the Hornbeam/local-avoidance diagnostic')
     if args.autonomous_exposed_route_probe and (not args.autonomous_cover_attack_probe or not args.trace_navigation):
@@ -357,7 +358,17 @@ def main() -> None:
     if args.fixed_actions is not None and (args.total_episodes is not None or not args.scripted_policy or
             not args.benchmark_arenas or args.fixed_actions < args.benchmark_arenas):
         parser.error('Fixed actions require scripted benchmark arenas and no episode budget')
-    if args.benchmark_arenas and (not args.all_pairs_rl or args.pair_limit != args.benchmark_arenas or args.only_pair is not None):
+    if args.tactical_tabular_td_v1 and not (args.benchmark_arenas == args.pair_limit == 1 and
+            args.only_pair == 0 and args.algorithm_source == 1 and not args.all_pairs_rl and
+            args.fixed_simulation_fps == 60 and args.fixed_clock_mode == 'paced' and args.time_scale == 1 and
+            args.difficulty == 'Medium' and args.difficulty_pairs == '0' and args.reward_version == 2 and
+            args.observation_version == 2 and args.stable_cover and args.seeded_training_rng and
+            args.tactical_goal_v2 and args.autonomous_exposed_route_probe and args.drone_physical_collision and
+            args.attack_dive_version == 2 and args.deterministic_bt_service and args.quantize_fixed_timers and
+            args.quantize_nav_block_detection and args.exact_episode_limit and not args.shared_q and
+            not args.scripted_policy):
+        parser.error('Tactical TD V1 requires frozen one-pair paced Medium profile and TD source pair 1')
+    if args.benchmark_arenas and not args.tactical_tabular_td_v1 and (not args.all_pairs_rl or args.pair_limit != args.benchmark_arenas or args.only_pair is not None):
         parser.error("Benchmark arenas require matching pair-limit, all-pairs-rl, and no only-pair")
     if args.benchmark_arenas and (args.difficulty != 'Medium' or (args.time_scale != 1 and not args.diagnostic_time_scale) or args.reward_version != 2 or not args.stable_cover):
         parser.error("Validated benchmark profile requires Medium, slomo 1, reward v2 and stable-cover")
@@ -481,7 +492,7 @@ def main() -> None:
         command.append('-DSimAutonomousCoverAttackProbe')
     if args.autonomous_exposed_route_probe:
         command.append('-DSimAutonomousExposedRouteProbe')
-        if args.shared_q or args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_fixed_workload or args.scripted_policy in ('TowardCover', 'Cycle', 'CoverThenGoal', 'Random'):
+        if args.shared_q or args.tactical_tabular_td_v1 or args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_fixed_workload or args.scripted_policy in ('TowardCover', 'Cycle', 'CoverThenGoal', 'Random'):
             command.append('-DSimTacticalCoverPointV2')
     if args.tactical_goal_v2:
         command.extend(('-DSimTacticalGoalV2', '-DSimReachableLocalGoalV2',
@@ -508,6 +519,8 @@ def main() -> None:
         command.append("-DSimPair0DoubleQ")
     if args.algorithm_source is not None:
         command.append(f"-DSimPair0AlgorithmSource={args.algorithm_source}")
+    if args.tactical_tabular_td_v1:
+        command.append('-DSimTacticalTabularTDV1')
     if args.memory_audit:
         command.append("-DSimMemoryAudit")
     if args.checkpoint_identity:
@@ -577,6 +590,7 @@ def main() -> None:
         "save_training": args.save_training, "pair0_double_q": args.double_q,
         "only_pair": args.only_pair,
         "algorithm_source": args.algorithm_source,
+        "tactical_tabular_td_v1": args.tactical_tabular_td_v1,
         "memory_audit": args.memory_audit,
         "suspend_output_log_history": args.suspend_output_log_history,
         "memory_headroom_gb": args.memory_headroom_gb,

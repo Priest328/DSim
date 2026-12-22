@@ -18,6 +18,7 @@
 #include "DSim/AI/ML/DSimReinforcementLearningConfig.h"
 #include "DSim/AI/ML/DSimDoubleQLearningAlgorithmComponent.h"
 #include "DSim/AI/ML/DSimDoubleQLearningAlgorithmConfig.h"
+#include "DSim/AI/ML/DSimTDQLearningAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
 #include "DSim/AI/Training/DSimBotAgentComponent.h"
 #include "DSim/AI/Training/DSimPolicyBackend.h"
@@ -87,7 +88,8 @@ void ADSimSimulationManager::BeginPlay()
 	if (BenchmarkArenaCount != 0)
 	{
 		if (BenchmarkArenaCount < 1 || BenchmarkArenaCount > 16 || PairConfigs.Num() < BenchmarkArenaCount ||
-			!FParse::Param(FCommandLine::Get(), TEXT("DSimAllPairsRL")))
+			(!FParse::Param(FCommandLine::Get(), TEXT("DSimAllPairsRL")) &&
+			 !FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1"))))
 			UE_LOG(LogTemp, Fatal, TEXT("[Benchmark] Requested %d arenas; configured pairs=%d; supported range=1..16. Existing physical pairs and AllPairsRL are required."), BenchmarkArenaCount, PairConfigs.Num());
 		for (int32 I=0; I<PairConfigs.Num(); ++I)
 		{
@@ -279,6 +281,15 @@ void ADSimSimulationManager::BeginPlay()
 		}
 	}
 	bSharedQLearner = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner"));
+	FString TacticalTDScriptedPolicy;
+	const bool bTacticalTDHasScriptedPolicy = FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), TacticalTDScriptedPolicy, false);
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")) &&
+		(bSharedQLearner || BenchmarkArenaCount != 1 || OnlyPair != 0 ||
+		 PairConfigs[0].AlgorithmClass != UDSimTDQLearningAlgorithmComponent::StaticClass() ||
+		 PairConfigs[0].ObservationVersion != 2 || PairConfigs[0].RewardSchemaVersion != 2 ||
+		 !PairConfigs[0].bStableCover || !bSeedTrainingRng ||
+		 bTacticalTDHasScriptedPolicy))
+		UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Requires seeded one-pair TD, observation/reward v2 and stable cover"));
 	if (bSharedQLearner)
 	{
 		FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQStateVersion="), SharedQStateVersion);
@@ -503,6 +514,14 @@ void ADSimSimulationManager::StartExperiment()
 	const bool bHybridGoalOnlyTwoArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot"));
 	const bool bHybridGoalOnlyFourArenaPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot"));
 	const bool bHybridTacticalMediumPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimHybridTacticalMediumPilot"));
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")) &&
+		(!bTacticalGoalPilot || !bFixedClockPaced || PacedFPS != 60 ||
+		 !FParse::Param(FCommandLine::Get(), TEXT("DSimAttackDiveV2")) ||
+		 !FParse::Param(FCommandLine::Get(), TEXT("DSimDeterministicBTService")) ||
+		 !bQuantizeFixedTimers || !FParse::Param(FCommandLine::Get(), TEXT("DSimQuantizeNavBlockDetection")) ||
+		 !FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalCoverPointV2")) ||
+		 !FParse::Param(FCommandLine::Get(), TEXT("DSimExactEpisodeLimit"))))
+		UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Requires fixed paced 60 Hz Tactical Medium V2 controls"));
 	const bool bTacticalHybridMediumV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalHybridMediumV1"));
 	const bool bTacticalHybrid30Pilot = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalHybridMedium30Pilot"));
 	const bool bThesisOvernight300 = FParse::Param(FCommandLine::Get(), TEXT("DSimThesisOvernight300"));
@@ -711,6 +730,15 @@ void ADSimSimulationManager::StartExperiment()
 		{
 			EnsureAlgorithmForPair(PairIndex);
 			ConfigureAlgorithmForPair(PairIndex);
+			if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")) &&
+				!CastChecked<UDSimTDQLearningAlgorithmComponent>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalV1Enabled(true))
+				UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Incompatible initial/evaluation state-encoding table"));
+			if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")) &&
+				!FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")) &&
+				ResumeCheckpointPath.IsEmpty() && !FullCheckpointIdentity.IsEmpty() &&
+				!PairRuntimes[PairIndex].ActiveAlgorithm->SaveTrainingData(
+					BuildPairDirectory(PairConfigs[PairIndex]) / TEXT("initial_table_ep_000.json")))
+				UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Initial table snapshot failed"));
 			if (!ResumeCheckpointPath.IsEmpty() && !PairRuntimes[PairIndex].ActiveAlgorithm->LoadFullCheckpoint(
 				ResumeCheckpointPath, FullCheckpointIdentity, ResumeEpisodeOffset))
 			{
@@ -1066,6 +1094,7 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		InitialId.EpisodeId = Runtime.CurrentEpisodeId;
 		Agent->BeginEpisode(InitialId, Runtime.ActiveAlgorithm);
 		if (!FixedActionBudgets.IsEmpty() || FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")) ||
 			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot")) ||
 			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot")) ||
 			FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot")) ||
@@ -1275,6 +1304,7 @@ void ADSimSimulationManager::HandleFixedWorkloadTransition(const FDSimStepResult
 {
 	const int32 PairIndex = Result.Id.Agent.PairIndex;
 	if ((FixedActionBudgets.IsEmpty() && !FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot")) &&
+		!FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")) &&
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyPilot")) &&
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyTwoArenaPilot")) &&
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimHybridGoalOnlyFourArenaPilot")) &&
@@ -2799,6 +2829,7 @@ void ADSimSimulationManager::WriteRunSummary()
 	const double WallSeconds = FMath::Max(0.0, FPlatformTime::Seconds() - RunWallStartedAt);
 	int32 ActiveArenas = 0, Episodes = 0, Goals = 0, Kills = 0, Crashes = 0, Timeouts = 0;
 	int64 Actions = 0;
+	int64 TacticalTDUpdates = 0;
 	bool bComplete = true;
 	TArray<TSharedPtr<FJsonValue>> Algorithms;
 	for (int32 PairIndex = 0; PairIndex < PairConfigs.Num(); ++PairIndex)
@@ -2809,6 +2840,13 @@ void ADSimSimulationManager::WriteRunSummary()
 		const FDSimExperimentPairRuntime& Runtime = PairRuntimes[PairIndex];
 		Episodes += Runtime.CompletedEpisodes;
 		Actions += Runtime.TotalExecutedActions;
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")))
+		{
+			const UDSimTDQLearningAlgorithmComponent* TD = Cast<UDSimTDQLearningAlgorithmComponent>(Runtime.ActiveAlgorithm);
+			if (!TD) bComplete = false;
+			else TacticalTDUpdates += TD->GetTacticalV1Updates();
+			bComplete &= Runtime.FixedObservedTransitions == Runtime.TotalExecutedActions;
+		}
 		Goals += Runtime.GoalReachedCount;
 		Kills += Runtime.BotKilledCount;
 		Crashes += Runtime.DroneCrashedCount;
@@ -2821,6 +2859,8 @@ void ADSimSimulationManager::WriteRunSummary()
 				? Runtime.ActivePolicyBackend->GetBackendName() : TEXT("Unknown"))));
 	}
 	bComplete &= PerformanceErrorCount == 0 && WrittenEpisodeKeys.Num() == Episodes;
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")))
+		bComplete &= TacticalTDUpdates == (FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")) ? 0 : Actions);
 	if (RequestedFixedSimulationFPS > 0) bComplete &= FixedStepMismatchCount == 0;
 	FString GitSha = TEXT("unknown");
 	FParse::Value(FCommandLine::Get(), TEXT("DSimGitSHA="), GitSha);
@@ -2834,6 +2874,11 @@ void ADSimSimulationManager::WriteRunSummary()
 	Json->SetNumberField(TEXT("WallSeconds"), WallSeconds);
 	Json->SetNumberField(TEXT("CompletedEpisodes"), Episodes);
 	Json->SetNumberField(TEXT("ExecutedActions"), static_cast<double>(Actions));
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")))
+	{
+		Json->SetStringField(TEXT("TabularStateEncoding"), TEXT("ObservationV2_SharedQStateV1"));
+		Json->SetNumberField(TEXT("TacticalTDV1Updates"), static_cast<double>(TacticalTDUpdates));
+	}
 	Json->SetBoolField(TEXT("IntermediateThreat"), FParse::Param(FCommandLine::Get(), TEXT("DSimIntermediateThreat")));
 	if (bSharedQLearner)
 	{
