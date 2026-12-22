@@ -15,7 +15,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import psutil
@@ -209,8 +209,13 @@ def validate_evaluation(run_id: int, seed: int, checkpoint: Path, before: str, k
 
 def state(**updates) -> dict:
     old = json.loads(STATUS.read_text(encoding='utf-8')) if STATUS.exists() else {}
+    if updates.get('state') == 'RUNNING':
+        for stale in ('measured_at_utc', 'available_ram_gb', 'available_commit_gb',
+                      'free_disk_gb', 'required_ram_gb', 'required_commit_gb',
+                      'required_disk_gb', 'completed_new_training_runs'):
+            old.pop(stale, None)
     old.update(updates)
-    old['updated_utc'] = datetime.utcnow().isoformat() + 'Z'
+    old['updated_utc'] = datetime.now(timezone.utc).isoformat()
     atomic(STATUS, old)
     return old
 
@@ -248,6 +253,7 @@ def run_job(job: dict, config: dict, command_override=None, validation=None) -> 
         writer.writerow(['elapsed_seconds','controller_pid','child_pids','cpu_time_seconds',
                          'resident_gb','private_commit_gb','available_ram_gb','available_commit_gb','free_disk_gb'])
         state(state='RUNNING', active_run_id=job['run_id'], child_pid=process.pid,
+              blockers=[],
               controller_pid=os.getpid(), active_log=str(log), active_kind=job['kind'],
               git_sha=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
               protocol_sha256=digest(CONFIG), resources=resources(config))
@@ -300,8 +306,38 @@ def report() -> dict:
             complete.append({'run_id': job['run_id'], 'kind': job['kind'], **validate(job, config)})
         except Exception as error:
             incomplete.append({'run_id': job['run_id'], 'kind': job['kind'], 'reason': str(error)})
-    result = {'complete': complete, 'incomplete': incomplete, 'protocol_sha256': digest(CONFIG)}
+    evaluations = []
+    for ordinal, job in enumerate(config['primary_queue']):
+        if not (EXPERIMENTS/f"Run_{job['run_id']}").exists():
+            continue
+        for seed_index, seed in enumerate(config['development_evaluation_episode_seeds']):
+            run_id = config['evaluation_first_run_id'] + 5*ordinal + seed_index
+            if not (EXPERIMENTS/f'Run_{run_id}').exists():
+                continue
+            try:
+                _, checkpoint = evaluation_command(job, run_id, seed)
+                row = validate_evaluation(run_id, seed, checkpoint, digest(checkpoint), job['kind'])
+                evaluations.append({'run_id': run_id, 'training_run_id': job['run_id'],
+                                    'kind': job['kind'], 'episode_seed': seed,
+                                    'finish_reason': row.get('FinishReason', row.get('reason')),
+                                    'return': row.get('TotalReward', row.get('return_value')),
+                                    'executed_actions': row.get('ExecutedActions', row.get('executed_actions')),
+                                    'checkpoint_sha256': digest(checkpoint)})
+            except Exception as error:
+                incomplete.append({'run_id': run_id, 'kind': job['kind']+'_frozen', 'reason': str(error)})
+    result = {'complete': complete, 'evaluations': evaluations,
+              'incomplete': incomplete, 'protocol_sha256': digest(CONFIG)}
     atomic(SAVED/'morning_report.json', result)
+    with (SAVED/'training_runs.csv').open('w',newline='',encoding='utf-8') as stream:
+        writer=csv.DictWriter(stream,fieldnames=['run_id','kind','episodes','actions','updates'])
+        writer.writeheader()
+        for item in complete:
+            writer.writerow({key:item[key] for key in writer.fieldnames})
+    with (SAVED/'evaluation_runs.csv').open('w',newline='',encoding='utf-8') as stream:
+        fields=['run_id','training_run_id','kind','episode_seed','finish_reason','return','executed_actions','checkpoint_sha256']
+        writer=csv.DictWriter(stream,fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(evaluations)
     lines = ['# Thesis overnight training status', '',
              f"Protocol SHA-256: `{result['protocol_sha256']}`", '',
              '| RunId | Kind | Episodes | Actions | Status |', '|---|---|---:|---:|---|']
@@ -329,7 +365,7 @@ def main() -> None:
         print(STATUS.read_text(encoding='utf-8') if STATUS.exists() else '{}')
         return
     if args.action == 'stop':
-        STOP.write_text(datetime.utcnow().isoformat()+'Z', encoding='utf-8')
+        STOP.write_text(datetime.now(timezone.utc).isoformat(), encoding='utf-8')
         print('Stop requested; controller will terminate its child process and preserve the incomplete RunId')
         return
     if args.action == 'report':
@@ -362,7 +398,7 @@ def main() -> None:
                 break
             result = run_job(job, config)
             completed.append(result)
-            state(state='RUN_COMPLETE', active_run_id=None, child_pid=None,
+            state(state='RUN_COMPLETE', active_run_id=None, child_pid=None, child_pids=[],
                   completed_runs=completed, last_completed_run_id=job['run_id'])
             report()
             if args.action == 'start':
@@ -376,8 +412,9 @@ def main() -> None:
                     run_job(evaluation_job, config, command,
                             lambda r=eval_id, s=seed, c=checkpoint, h=before, k=job['kind']:
                             validate_evaluation(r, s, c, h, k))
-                    state(state='EVALUATION_COMPLETE', active_run_id=None, child_pid=None,
+                    state(state='EVALUATION_COMPLETE', active_run_id=None, child_pid=None, child_pids=[],
                           last_evaluation_run_id=eval_id)
+                    report()
         else:
             state(state='QUEUE_COMPLETE', active_run_id=None, child_pid=None,
                   completed_runs=completed)
