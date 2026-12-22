@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimAgentTypes.h"
 #include "DSimDoubleQLearningAlgorithmComponent.generated.h"
 
 class ADSimCharacter;
@@ -86,6 +87,8 @@ USTRUCT(BlueprintType)
 struct FDSimDoubleQTableData
 {
 	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	int32 TacticalStateEncodingVersion = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int32 NumSections = 100;
@@ -121,6 +124,10 @@ friend class FDSimQUpdateTest;
 
 public:
 	UDSimDoubleQLearningAlgorithmComponent();
+	bool SetTacticalV1Enabled(bool bEnabled);
+	bool SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction);
+	bool ApplyTacticalV1Transition(const FDSimStepResult& Result);
+	int64 GetTacticalV1Updates() const { return TacticalV1Updates; }
 
 	virtual void InitializeAlgorithm(
 		const FDSimAlgorithmRuntimeContext& InContext,
@@ -141,6 +148,8 @@ public:
 	virtual FString GetAlgorithmName() const override;
 
 private:
+	bool bTacticalV1Enabled = false;
+	int64 TacticalV1Updates = 0;
 	void ResolveOwnerReferences();
 	void InitializeEmptyTables();
 	void RebuildStateIndexes();

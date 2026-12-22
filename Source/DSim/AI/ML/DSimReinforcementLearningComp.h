@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "DSim/AI/ML/DSimReinforcementLearningConfig.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimAgentTypes.h"
 #include "DSimReinforcementLearningComp.generated.h"
 
 class ADSimCharacterAIController;
@@ -123,6 +124,8 @@ USTRUCT(BlueprintType)
 struct FDSimRLData2D
 {
 	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	int32 TacticalStateEncodingVersion = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int32 NumSections = 100;
@@ -267,6 +270,10 @@ friend class FDSimQUpdateTest;
 
 public:
 	UDSimReinforcementLearningComp();
+	bool SetTacticalV1Enabled(bool bEnabled);
+	bool SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction);
+	bool ApplyTacticalV1Transition(const FDSimStepResult& Result);
+	int64 GetTacticalV1Updates() const { return TacticalV1Updates; }
 
 	void InitComponentData();
 
@@ -312,6 +319,8 @@ protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	bool bTacticalV1Enabled = false;
+	int64 TacticalV1Updates = 0;
 	void ResolveOwnerReferences();
 	void ApplyRLConfig(const UDSimReinforcementLearningConfig* Config);
 	const UDSimReinforcementLearningConfig* GetRLConfig() const;

@@ -18,7 +18,7 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FDSimQUpdateTest, "DSim.Learning.QUpdate",
  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 void FDSimQUpdateTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 {
- for (const TCHAR* Name : {TEXT("Episodic"), TEXT("TD"), TEXT("SARSA"), TEXT("DoubleQ"), TEXT("TacticalTDV1")})
+ for (const TCHAR* Name : {TEXT("Episodic"), TEXT("TD"), TEXT("SARSA"), TEXT("DoubleQ"), TEXT("TacticalTDV1"), TEXT("TacticalSarsaV1"), TEXT("TacticalDoubleQV1"), TEXT("TacticalEpisodicV1")})
  { Names.Add(Name); Commands.Add(Name); }
 }
 bool FDSimQUpdateTest::RunTest(const FString& Kind)
@@ -126,6 +126,84 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TD->SetEvaluationOnly(true);
   TestTrue(TEXT("Frozen transition accepted"),TD->ApplyTacticalV1Transition(Result));
   TestEqual(TEXT("Frozen transition does not update"),TD->GetTacticalV1Updates(),int64(1));
+ }
+ else if (Kind==TEXT("TacticalSarsaV1"))
+ {
+  auto* Sarsa=NewObject<UDSimSarsaAlgorithmComponent>(OwnerA);
+  TestTrue(TEXT("Enable fresh SARSA tactical encoding"),Sarsa->SetTacticalV1Enabled(true));
+  FDSimObservation Start; Start.SchemaVersion=2; Start.Values.Init(0.f,13); Start.Values[0]=0.2f;
+  FDSimObservation Next=Start; Next.Values[0]=0.1f;
+  int32 Packed=0;
+  TestTrue(TEXT("SARSA uses shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Start,Packed,1));
+  EBotAction NextAction=EBotAction::None;
+  Sarsa->Epsilon=0.f;
+  FDSimSarsaStateKey NextKey;
+  TestTrue(TEXT("Encoded SARSA next state"),FDSimSynchronizedQCore::StateFromObservation(Next,NextKey.PackedKey,1));
+  Sarsa->FindOrAddState(NextKey)->FindAction(Action)->QValue=0.5f;
+  TestTrue(TEXT("Behavior next action selected"),Sarsa->SelectTacticalV1Action(Next,NextAction));
+  TestEqual(TEXT("Next behavior action uses nonzero Q"),NextAction,Action);
+  FDSimStepResult Result; Result.StartObservation=Start; Result.Observation=Next;
+  Result.Action.DiscreteAction=Action; Result.Reward=1.f;
+  TestTrue(TEXT("Nonterminal SARSA transition"),Sarsa->ApplyTacticalV1Transition(Result,NextAction));
+  TestTrue(TEXT("SARSA bootstraps actual next behavior action"),FMath::IsNearlyEqual(
+   Sarsa->FindStateByPackedKey(Packed)->FindAction(Action)->QValue,0.3f*(1.f+0.95f*0.5f),1e-6f));
+  TestEqual(TEXT("One SARSA update"),Sarsa->GetTacticalV1Updates(),int64(1));
+  Result.bTerminated=true;
+  TestTrue(TEXT("Terminal SARSA transition"),Sarsa->ApplyTacticalV1Transition(Result,EBotAction::None));
+  TestEqual(TEXT("Terminal SARSA update counted"),Sarsa->GetTacticalV1Updates(),int64(2));
+  Sarsa->SetEvaluationOnly(true);
+  TestTrue(TEXT("Frozen SARSA accepts transition"),Sarsa->ApplyTacticalV1Transition(Result,EBotAction::None));
+  TestEqual(TEXT("Frozen SARSA has no update"),Sarsa->GetTacticalV1Updates(),int64(2));
+ }
+ else if (Kind==TEXT("TacticalDoubleQV1"))
+ {
+  auto* DoubleQ=NewObject<UDSimDoubleQLearningAlgorithmComponent>(OwnerA);
+  TestTrue(TEXT("Enable fresh Double Q tactical encoding"),DoubleQ->SetTacticalV1Enabled(true));
+  FDSimObservation Obs; Obs.SchemaVersion=2; Obs.Values.Init(0.f,13); Obs.Values[0]=0.2f;
+  int32 Packed=0;
+  TestTrue(TEXT("Double Q uses shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Obs,Packed,1));
+  EBotAction Selected=EBotAction::None;
+  TestTrue(TEXT("Combined-table behavior action"),DoubleQ->SelectTacticalV1Action(Obs,Selected));
+  DoubleQ->UpdateFirstTableProbability=1.f;
+  FDSimStepResult Result; Result.StartObservation=Obs; Result.Observation=Obs;
+  Result.Action.DiscreteAction=Action; Result.Reward=1.f; Result.bTerminated=true;
+  TestTrue(TEXT("First tactical Double Q transition"),DoubleQ->ApplyTacticalV1Transition(Result));
+  const int32 IndexA=*DoubleQ->StateIndexByPackedKeyA.Find(Packed);
+  const int32 IndexB=*DoubleQ->StateIndexByPackedKeyB.Find(Packed);
+  TestTrue(TEXT("Only table A changed"),FMath::IsNearlyEqual(DoubleQ->QData.QTableA[IndexA].FindAction(Action)->QValue,0.3f));
+  TestEqual(TEXT("Table B unchanged"),DoubleQ->QData.QTableB[IndexB].FindAction(Action)->QValue,0.f);
+  DoubleQ->UpdateFirstTableProbability=0.f;
+  TestTrue(TEXT("Second tactical Double Q transition"),DoubleQ->ApplyTacticalV1Transition(Result));
+  TestTrue(TEXT("Table B updated independently"),FMath::IsNearlyEqual(DoubleQ->QData.QTableB[IndexB].FindAction(Action)->QValue,0.3f));
+  DoubleQ->QData.QTableB[IndexB].FindAction(Action)->QValue=0.8f;
+  DoubleQ->UpdateFirstTableProbability=1.f;
+  Result.bTerminated=false; Result.Reward=0.f;
+  TestTrue(TEXT("Nonterminal cross-table update"),DoubleQ->ApplyTacticalV1Transition(Result));
+  TestTrue(TEXT("Other table evaluates selected action"),FMath::IsNearlyEqual(
+   DoubleQ->QData.QTableA[IndexA].FindAction(Action)->QValue,0.3f+0.3f*(0.95f*0.8f-0.3f),1e-6f));
+  DoubleQ->SetEvaluationOnly(true);
+  TestTrue(TEXT("Frozen Double Q accepts transition"),DoubleQ->ApplyTacticalV1Transition(Result));
+  TestEqual(TEXT("Frozen Double Q has no update"),DoubleQ->GetTacticalV1Updates(),int64(3));
+ }
+ else if (Kind==TEXT("TacticalEpisodicV1"))
+ {
+  auto* Episodic=NewObject<UDSimReinforcementLearningComp>(OwnerA);
+  TestTrue(TEXT("Enable fresh return learner tactical encoding"),Episodic->SetTacticalV1Enabled(true));
+  FDSimObservation Obs; Obs.SchemaVersion=2; Obs.Values.Init(0.f,13); Obs.Values[0]=0.2f;
+  int32 Packed=0;
+  TestTrue(TEXT("Return learner shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Obs,Packed,1));
+  FDSimStepResult Result; Result.StartObservation=Obs; Result.Observation=Obs;
+  Result.Action.DiscreteAction=Action; Result.Reward=1.f;
+  TestTrue(TEXT("First finalized return transition"),Episodic->ApplyTacticalV1Transition(Result));
+  Result.Reward=2.f; Result.bTerminated=true;
+  TestTrue(TEXT("Natural terminal return transition"),Episodic->ApplyTacticalV1Transition(Result));
+  TestEqual(TEXT("Chronological episode buffer"),Episodic->CurrentEpisode.Num(),2);
+  TestEqual(TEXT("No TD update before terminal"),Episodic->FindStateByPacked(Packed)->FindAction(Action)->QValue,0.f);
+  Episodic->EndEpisode(EDSimEpisodeFinishReason::GoalReached);
+  TestEqual(TEXT("Two return updates at natural terminal"),Episodic->GetTacticalV1Updates(),int64(2));
+  TestTrue(TEXT("Historical return clamp retained"),FMath::Abs(Episodic->FindStateByPacked(Packed)->FindAction(Action)->QValue)<=1.f);
+  TestTrue(TEXT("Backward returns then historical clamp"),FMath::IsNearlyEqual(
+   Episodic->FindStateByPacked(Packed)->FindAction(Action)->QValue,1.f));
  }
  return true;
 }

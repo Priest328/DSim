@@ -4,6 +4,7 @@
 #include "DSim/Actors/DSimGoalActor.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/Character/DSimCharacter.h"
+#include "DSim/AI/Training/DSimSynchronizedQCore.h"
 
 #include "HAL/FileManager.h"
 #include "JsonObjectConverter.h"
@@ -122,7 +123,7 @@ void UDSimSarsaAlgorithmComponent::EndEpisode(EDSimEpisodeFinishReason FinishRea
 	const float TerminalReward = GetTerminalRewardForFinishReason(FinishReason);
 	if (!IsEvaluationOnly())
 	{
-		FlushPendingTransitionAsTerminal(TerminalReward);
+		if (!bTacticalV1Enabled) FlushPendingTransitionAsTerminal(TerminalReward);
 		DecayEpsilon();
 	}
 
@@ -183,6 +184,58 @@ void UDSimSarsaAlgorithmComponent::AddTrainingReward(float Reward)
 {
 	// Reward is accumulated until the next state-action pair is observed.
 	PendingReward += Reward;
+}
+
+bool UDSimSarsaAlgorithmComponent::SetTacticalV1Enabled(bool bEnabled)
+{
+	if (!bEnabled) { bTacticalV1Enabled = false; return true; }
+	if (QTable.TacticalStateEncodingVersion != 1 &&
+		(IsEvaluationOnly() || !RuntimeContext.InitialTrainingFile.IsEmpty() || !QTable.AllStates.IsEmpty())) return false;
+	bTacticalV1Enabled = true;
+	QTable.TacticalStateEncodingVersion = 1;
+	return true;
+}
+
+bool UDSimSarsaAlgorithmComponent::SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction)
+{
+	if (!bTacticalV1Enabled || Observation.SchemaVersion != 2) return false;
+	int32 Packed = 0;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, Packed, 1)) return false;
+	FDSimSarsaStateKey Key; Key.PackedKey = Packed;
+	FDSimSarsaStateData* State = IsEvaluationOnly() ? FindStateByPackedKey(Packed) : FindOrAddState(Key);
+	if (!State) { OutAction = EBotAction::TowardGoal; return true; }
+	const float SavedEpsilon = Epsilon;
+	if (IsEvaluationOnly()) Epsilon = 0.0f;
+	OutAction = SelectActionEpsilonGreedy(*State);
+	Epsilon = SavedEpsilon;
+	return OutAction == EBotAction::TowardGoal || OutAction == EBotAction::TowardCover || OutAction == EBotAction::RandomMove;
+}
+
+bool UDSimSarsaAlgorithmComponent::ApplyTacticalV1Transition(const FDSimStepResult& Result, EBotAction NextAction)
+{
+	if (!bTacticalV1Enabled || Result.bAborted || Result.StartObservation.SchemaVersion != 2 ||
+		Result.Observation.SchemaVersion != 2 || Result.Action.Kind != EDSimActionKind::Discrete ||
+		(Result.Action.DiscreteAction != EBotAction::TowardGoal && Result.Action.DiscreteAction != EBotAction::TowardCover &&
+		 Result.Action.DiscreteAction != EBotAction::RandomMove) ||
+		!FMath::IsFinite(Result.Reward)) return false;
+	const bool bTerminal = Result.bTerminated || Result.bTruncated;
+	if (!bTerminal && NextAction != EBotAction::TowardGoal && NextAction != EBotAction::TowardCover &&
+		NextAction != EBotAction::RandomMove) return false;
+	int32 StatePacked = 0, NextPacked = 0;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, StatePacked, 1) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextPacked, 1)) return false;
+	if (IsEvaluationOnly()) return true;
+	FDSimSarsaStateKey StateKey; StateKey.PackedKey = StatePacked;
+	FDSimSarsaStateKey NextKey; NextKey.PackedKey = NextPacked;
+	FindOrAddState(StateKey);
+	FDSimSarsaStateData* Next = bTerminal ? nullptr : FindOrAddState(NextKey);
+	ApplySarsaUpdate(StatePacked, Result.Action.DiscreteAction, Result.Reward, Next, NextAction, bTerminal);
+	++TacticalV1Updates;
+	UE_LOG(LogTemp, Display, TEXT("[TacticalSarsaV1Update] pair=%d episode=%d step=%d state=%d action=%d reward=%.9g next=%d next_action=%d terminal=%d updates=%lld"),
+		Result.Id.Agent.PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex, StatePacked,
+		static_cast<int32>(Result.Action.DiscreteAction), Result.Reward, NextPacked, static_cast<int32>(NextAction),
+		bTerminal ? 1 : 0, TacticalV1Updates);
+	return true;
 }
 
 void UDSimSarsaAlgorithmComponent::SetGoalPosition(const FVector& NewGoalPosition)
@@ -257,6 +310,7 @@ bool UDSimSarsaAlgorithmComponent::SaveTrainingData(const FString& FileName)
 
 FString UDSimSarsaAlgorithmComponent::GetAlgorithmName() const
 {
+	if (bTacticalV1Enabled) return TEXT("SARSA_TacticalObservationV1");
 	return bUse2DState ? TEXT("SARSA_2D") : TEXT("SARSA_1D");
 }
 
@@ -285,6 +339,7 @@ void UDSimSarsaAlgorithmComponent::ResolveOwnerReferences()
 
 void UDSimSarsaAlgorithmComponent::InitializeEmptyTable()
 {
+	QTable.TacticalStateEncodingVersion = 0;
 	QTable.NumSections = FMath::Max(1, NumSections);
 	QTable.NumLanes = bUse2DState ? FMath::Max(1, NumLanes) : 1;
 	QTable.LaneHalfWidth = FMath::Max(1.0f, LaneHalfWidth);

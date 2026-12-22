@@ -1,45 +1,40 @@
-# Four tabular methods on Tactical Medium V2: integration gate
+# Four tabular methods: Tactical Medium V2 integration
 
-Status: **TD V1 opt-in adapter implemented and short runtime contract passed; SARSA, Double Q and Episodic remain blocked.** Design baseline: `e21ce6a`; branch `experiment/reliability-validation`. The existing map, tactical scenario, rewards, AttackDive V2 and historical experiment artifacts were not altered.
+Status: **four opt-in C++ runtime adapters implemented; short natural-episode tests passed; the four-method study remains gated.** Baseline commit `154ce6f` supplied the TD adapter. Runs below were generated from a dirty working tree with their source-file hashes in each `manifest.json`; they are integration diagnostics, not the predeclared pilot.
 
-## Common contract
+## Shared runtime contract
 
-The intended primary state is the existing shared-Q v1 encoding of the **actual Observation v2** at action start and outcome, implemented by [`FDSimSynchronizedQCore::StateFromObservation`](../Source/DSim/AI/Training/DSimSynchronizedQCore.cpp). It quantizes the relative goal X/Y coordinates at 100 cm and includes cover availability. The frozen scenario and map hashes, actions, clock, paired seeds and stop rules are in [`four_tabular_tactical_v1.json`](../Python/DSimBridge/configs/four_tabular_tactical_v1.json). State v2 would be a separate representation experiment. The encoding must be recorded with a source hash in every future run; the current source revision alone does not qualify an adapter.
+The guarded Pair 0 path uses the unchanged `L_TestMap`, `TacticalMediumV2_LateralHornbeam`, Observation/Reward v2, AttackDive V2, physical collision, and fixed 60 Hz paced clock. The policy backend checks action, step ID, and actual action-start Observation v2 against the executed transition. It waits until the next decision or natural `OnEpisodeCompleted` to finalize the prior action; natural terminal reward is attached to the last executed action once. The only state key is `FDSimSynchronizedQCore::StateFromObservation(observation, key, 1)`. Historical actor-position state and behavior remain available when the new flags are absent.
 
-| Requirement | Source finding | Status |
-|---|---|---|
-| Same state semantics | Legacy components still use actor-position grids by default. The opt-in TD path uses the recorded action-start/outcome Observation v2 with `StateFromObservation(..., 1)` and stores encoding version 1 in its JSON table. | **PASS for TD V1 only**; no SARSA/Double/Episodic adapter. |
-| Frozen tactical scenario | `DSimHybridTacticalMediumPilot` still guards shared-Q. A separate `-DSimTacticalTabularTDV1` guard allows only Pair 0 TD, fixed paced 60 Hz and the required tactical controls. | **PASS for short TD V1 runtime**; other legacy learners remain rejected. |
-| Episodic mathematical rule | [`DSimReinforcementLearningComp.cpp`](../Source/DSim/AI/ML/DSimReinforcementLearningComp.cpp) applies complete-episode discounted returns and clamps Q to [-1,1]. Replay episodes are retained, but this update does not sample the replay buffer. | Opt-in tactical adapter implemented; short real-runtime and mathematical contracts passed. Clipping is an explicit algorithm difference. |
-| TD rule | [`DSimTDQLearningAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimTDQLearningAlgorithmComponent.cpp) uses max-next-Q and zero terminal bootstrap. | Opt-in tactical adapter implemented; short real-runtime and mathematical contracts passed. |
-| SARSA rule | [`DSimSarsaAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimSarsaAlgorithmComponent.cpp) chooses the behavior next action before updating. | Implemented historically; adapter must preserve the *actual* selected `a′`, including policy/version order. |
-| Double Q rule | [`DSimDoubleQLearningAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimDoubleQLearningAlgorithmComponent.cpp) randomly picks a table, selects argmax from it and evaluates with the other; action policy reads both. | Implemented historically; adapter and checkpoint must preserve both tables and RNG state. |
-| Natural terminal attribution | TD backend retains the final executed transition until the next decision or natural `OnEpisodeCompleted`, then adds its unassigned terminal reward exactly once. Run summary enforces accepted/finalized/update counts. | **TD observed GoalReached and BotKilledByDrone**; Timeout and DroneCrashed remain runtime untested. |
-| Checkpoint and frozen policy | TD V1 saves `initial_table_ep_000.json` as an initialized model snapshot and natural episode `checkpoint_ep_NNN.json` through the existing full checkpoint. Evaluation rejects an unversioned/legacy table. | TD short load/frozen zero-update check passed; other learners untested. Episode-0 table is not a full-process resume checkpoint. |
+| Method | Opt-in flag | Update from finalized transition | Model snapshot |
+|---|---|---|---|
+| TD Q | `DSimTacticalTabularTDV1` | Max-next-Q, terminal bootstrap zero | One versioned Q table |
+| SARSA | `DSimTacticalTabularSarsaV1` | Select actual next epsilon-greedy behavior action before updating prior transition; require its state key match the previous outcome | One versioned Q table |
+| Double Q | `DSimTacticalTabularDoubleQV1` | Seeded table choice; selected table argmax, other table evaluation; combined-table behavior policy | Two versioned Q tables |
+| Episodic return | `DSimTacticalTabularEpisodicV1` | Collect finalized actions in order; backward discounted returns at natural episode end; retain historical Q clamp to [-1,1] | Versioned return Q table and full episode checkpoint |
 
-## Implemented TD V1 path and evidence
+The initialized `initial_table_ep_000.json` is a model snapshot, not a full-process resume checkpoint. Natural episode `checkpoint_ep_NNN.json` uses the existing checkpoint mechanism. Run summary fields `TacticalTabularV1Updates`, `ExecutedActions` and `Complete` guard exact update accounting. Frozen evaluation must have zero updates and an unchanged source model SHA. Equal natural episode counts do not imply equal accepted transitions or update counts across methods.
 
-[`DSimPolicyBackend.cpp`](../Source/DSim/AI/Training/DSimPolicyBackend.cpp) binds selected Observation v2, action and stable step ID to the executed result. [`DSimTDQLearningAlgorithmComponent.cpp`](../Source/DSim/AI/ML/DSimTDQLearningAlgorithmComponent.cpp) reuses the historical `ApplyTDUpdate` rule with state keys from the shared encoder. Legacy behavior is unchanged without the flag. [`DSimSimulationManager.cpp`](../Source/DSim/AI/Training/DSimSimulationManager.cpp) narrows activation and persists `TacticalTDV1Updates`; a complete training run requires updates equal to executed actions. [`cpp_smoke.py`](../Python/DSimBridge/cpp_smoke.py) exposes the guarded CLI. [`validate_tactical_tabular_td_v1.py`](../Python/DSimBridge/validate_tactical_tabular_td_v1.py) checks raw transition IDs/rewards, update count, replay equality, checkpoint encoding and frozen model SHA.
+## Actual verification
 
-The focused C++ toy transition test compares terminal TD Q with `FDSimSynchronizedQCore` at `1e-7` tolerance. UE Development build PASS; DSim Automation **19/19 PASS** (including `TacticalTDV1`) in `Saved/Logs/FourTabularTD_FinalAutomation.log`; Python regression **98/98 PASS** under Python 3.12 with `requirements.txt`. Runtime evidence: failed guard diagnostic `Run_10300`; successful exploratory `Run_10301`–`10309`; final source short smoke `Run_10311` (30 actions/30 TD updates, episode 0 table and episode 1 full checkpoint), `Run_10312` (30/30 under stronger identity checks). `Run_10307/10308` have identical raw step/transition traces and Q values after two episodes; `Run_10309` frozen evaluation has zero updates and identical source-table SHA before/after. The independent contract passed for `10307/10308/10309` and `10311/10312`. Raw files and dirty-source snapshots remain under `Saved/Experiments/Run_<id>`; these are diagnostics, **not** predeclared pilot evidence.
+| Method | Training diagnostic | Observed natural end | Executed / updates | Same-seed replay | Frozen diagnostic |
+|---|---:|---|---:|---:|---:|
+| TD Q | 10307, 10308; final short smoke 10312 | BotKilledByDrone and GoalReached in the two-episode pair | 22 / 22 in each paired run; 30 / 30 in 10312 | 10307 = 10308 raw step/transition traces and Q values | 10309, zero updates, unchanged SHA |
+| SARSA | 10313 | BotKilledByDrone | 14 / 14 | 10314: identical raw traces and Q table | 10315, zero updates, unchanged SHA |
+| Double Q | 10316 | GoalReached | 13 / 13 | 10320 (see independent checker output) | 10318, zero updates, unchanged SHA |
+| Episodic return | 10317 | GoalReached | 30 collected / 30 return updates at end | 10321 (see independent checker output) | 10319, zero updates, unchanged SHA |
 
-The runtime has not yet exercised natural Timeout or DroneCrashed through the TD adapter. These and a longer natural-episode checkpoint test are required before labeling TD fully qualified for a 30-episode comparison. The development episodes observed here do not establish learning quality.
+Raw evidence is in `Saved/Experiments/Run_<id>` and `Saved/Logs/DSim_Cpp_<id>.log`. The independent checks are `Python/DSimBridge/validate_tactical_tabular_td_v1.py`, `validate_tactical_tabular_sarsa_v1.py` and `validate_tactical_tabular_return_double_v1.py`. The UE Development build passed. DSim Automation **22/22 PASS** in `Saved/Logs/FourTabular_ReviewedAutomation.log`; Python regression **98/98 PASS**. Mathematical Automation tests cover each algorithm, including separate Double Q tables, SARSA terminal and next-action handling, and episodic delayed return updates. These tests are narrow and do not replace runtime terminal probes.
 
-## Minimal implementation path
+## Remaining gates and decision
 
-1. Add a **versioned opt-in** observation-driven training interface at the policy backend/algorithm boundary. Feed each executed action's `StartObservation` and finalized `Observation`/reward/terminal once, using stable step IDs. Do not infer the next state from a later actor transform or commit at an administrative action limit. Keep the legacy `RequestTrainingAction()` path untouched when the new flag is absent.
-2. Share only the state encoder and action IDs. Keep the four update rules distinct. For SARSA, select and retain the actual next behavior action before updating. For Episodic, retain the complete episode then propagate discounted returns. For Double Q, maintain and serialize both tables and seeded table-choice state. Version any common exploration or clipping normalization explicitly; the present Episodic clamp cannot be silently removed.
-3. Add a narrowly guarded Pair 0 `TacticalMediumV2_LateralHornbeam` path for each method, with the exact geometry, fixed-clock and AttackDive V2 checks already used by shared-Q. Reject all other unvalidated combinations. Do not change the frozen scenario or historical flags.
-4. Verify mathematical toy trajectories, then real UE GoalReached, bot death, drone crash and timeout contracts. Require accepted/finalized/update counts, no unmatched natural terminal reward, checkpoint reload, frozen zero-update replay, and same-seed paced reproduction. Physical terminal probes may be separate from the study route.
-5. Only after all four pass, commit the versioned pilot configuration and allocate fresh RunIds. Run the predeclared 12-run, 10-natural-episode matrix sequentially; stop on the first confirmed integrity failure. Report actual transitions as well as episodes. Do not treat the five development evaluation episodes as independent training replicates.
+The guarded route has not yet produced natural Timeout or genuine EnvironmentCollision `DroneCrashed` under every new adapter. Double Q and Episodic have only one short training episode and require multi-episode checkpoint and RNG continuation verification. SARSA's next-action ordering passed the short runtime check, but longer episodes and rare terminals remain untested. The historical Episodic Q clamp is a declared algorithm difference. Physical terminal probes must use real UE collision/gameplay paths; no synthetic notification is acceptable.
 
-## Readiness
+| Method | Short tactical runtime | Full natural-terminal and checkpoint qualification | 10-episode four-method pilot |
+|---|---|---|---|
+| TD Q | PASS | BLOCKED: rare terminals | NOT STARTED |
+| SARSA | PASS | BLOCKED: rare terminals and longer run | NOT STARTED |
+| Double Q | PASS | BLOCKED: rare terminals and longer dual-table run | NOT STARTED |
+| Episodic return | PASS | BLOCKED: rare terminals and longer return/checkpoint run | NOT STARTED |
 
-| Method | Historical mathematical implementation | Exact Tactical Medium V2 integration | 10-episode pilot | 30/300-episode comparison |
-|---|---|---|---|---|
-| Episodic return | Present | Blocked by state/route/outcome qualification | Not authorized | Not ready |
-| TD Q | Present | Opt-in adapter works in short UE runs; Timeout and DroneCrashed remain unverified | Not authorized for four-method pilot | Not yet ready |
-| SARSA | Present | Blocked by state/route/next-action qualification | Not authorized | Not ready |
-| Double Q | Present | Blocked by state/route/dual-table qualification | Not authorized | Not ready |
-
-Shared-Q v1/v2 results remain valid for their own protocol; they cannot substitute for these four methods. The added TD math test and short UE runs establish a narrow implemented path. They do not close the four-method runtime gate.
+The versioned [study protocol](../Python/DSimBridge/configs/four_tabular_tactical_v1.json) remains inactive. Training seeds 16020–16022 and holdouts 19900/29900 were not used. No four-method learning comparison or readiness for 30/300 episodes is claimed. Historical Shared-Q v1/v2 runs remain a separate algorithm and cannot be relabeled as these methods.

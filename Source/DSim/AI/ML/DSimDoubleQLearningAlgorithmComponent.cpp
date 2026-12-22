@@ -4,6 +4,7 @@
 #include "DSim/Actors/DSimGoalActor.h"
 #include "DSim/AI/DSimCharacterAIController.h"
 #include "DSim/Character/DSimCharacter.h"
+#include "DSim/AI/Training/DSimSynchronizedQCore.h"
 
 #include "HAL/FileManager.h"
 #include "JsonObjectConverter.h"
@@ -124,7 +125,7 @@ void UDSimDoubleQLearningAlgorithmComponent::EndEpisode(EDSimEpisodeFinishReason
 	const float TerminalReward = GetTerminalRewardForFinishReason(FinishReason);
 	if (!IsEvaluationOnly())
 	{
-		FlushPendingTransitionAsTerminal(TerminalReward);
+		if (!bTacticalV1Enabled) FlushPendingTransitionAsTerminal(TerminalReward);
 		DecayEpsilon();
 	}
 
@@ -196,6 +197,59 @@ void UDSimDoubleQLearningAlgorithmComponent::AddTrainingReward(float Reward)
 {
 	// Reward is accumulated until the next state is observed.
 	PendingReward += Reward;
+}
+
+bool UDSimDoubleQLearningAlgorithmComponent::SetTacticalV1Enabled(bool bEnabled)
+{
+	if (!bEnabled) { bTacticalV1Enabled = false; return true; }
+	if (QData.TacticalStateEncodingVersion != 1 &&
+		(IsEvaluationOnly() || !RuntimeContext.InitialTrainingFile.IsEmpty() ||
+		 !QData.QTableA.IsEmpty() || !QData.QTableB.IsEmpty())) return false;
+	bTacticalV1Enabled = true;
+	QData.TacticalStateEncodingVersion = 1;
+	return true;
+}
+
+bool UDSimDoubleQLearningAlgorithmComponent::SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction)
+{
+	if (!bTacticalV1Enabled || Observation.SchemaVersion != 2) return false;
+	int32 Packed = 0;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, Packed, 1)) return false;
+	FDSimDoubleQStateKey Key; Key.PackedKey = Packed;
+	if (!IsEvaluationOnly()) EnsureStateInBothTables(Key);
+	const FDSimDoubleQStateData* A = FindStateByPackedKey(QData.QTableA, StateIndexByPackedKeyA, Packed);
+	const FDSimDoubleQStateData* B = FindStateByPackedKey(QData.QTableB, StateIndexByPackedKeyB, Packed);
+	if (!A || !B) { OutAction = EBotAction::TowardGoal; return true; }
+	const float SavedEpsilon = Epsilon;
+	if (IsEvaluationOnly()) Epsilon = 0.0f;
+	OutAction = SelectActionEpsilonGreedy(*A, *B);
+	Epsilon = SavedEpsilon;
+	return OutAction == EBotAction::TowardGoal || OutAction == EBotAction::TowardCover || OutAction == EBotAction::RandomMove;
+}
+
+bool UDSimDoubleQLearningAlgorithmComponent::ApplyTacticalV1Transition(const FDSimStepResult& Result)
+{
+	if (!bTacticalV1Enabled || Result.bAborted || Result.StartObservation.SchemaVersion != 2 ||
+		Result.Observation.SchemaVersion != 2 || Result.Action.Kind != EDSimActionKind::Discrete ||
+		(Result.Action.DiscreteAction != EBotAction::TowardGoal && Result.Action.DiscreteAction != EBotAction::TowardCover &&
+		 Result.Action.DiscreteAction != EBotAction::RandomMove) ||
+		!FMath::IsFinite(Result.Reward)) return false;
+	int32 StatePacked = 0, NextPacked = 0;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, StatePacked, 1) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextPacked, 1)) return false;
+	if (IsEvaluationOnly()) return true;
+	FDSimDoubleQStateKey StateKey; StateKey.PackedKey = StatePacked;
+	FDSimDoubleQStateKey NextKey; NextKey.PackedKey = NextPacked;
+	EnsureStateInBothTables(StateKey);
+	if (!Result.bTerminated && !Result.bTruncated) EnsureStateInBothTables(NextKey);
+	ApplyDoubleQUpdate(StatePacked, Result.Action.DiscreteAction, Result.Reward, NextPacked,
+		Result.bTerminated || Result.bTruncated);
+	++TacticalV1Updates;
+	UE_LOG(LogTemp, Display, TEXT("[TacticalDoubleQV1Update] pair=%d episode=%d step=%d state=%d action=%d reward=%.9g next=%d terminal=%d updates=%lld"),
+		Result.Id.Agent.PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex, StatePacked,
+		static_cast<int32>(Result.Action.DiscreteAction), Result.Reward, NextPacked,
+		Result.bTerminated || Result.bTruncated ? 1 : 0, TacticalV1Updates);
+	return true;
 }
 
 void UDSimDoubleQLearningAlgorithmComponent::SetGoalPosition(const FVector& NewGoalPosition)
@@ -271,6 +325,7 @@ bool UDSimDoubleQLearningAlgorithmComponent::SaveTrainingData(const FString& Fil
 
 FString UDSimDoubleQLearningAlgorithmComponent::GetAlgorithmName() const
 {
+	if (bTacticalV1Enabled) return TEXT("Double_Q_Learning_TacticalObservationV1");
 	return bUse2DState ? TEXT("Double_Q_Learning_2D") : TEXT("Double_Q_Learning_1D");
 }
 
@@ -299,6 +354,7 @@ void UDSimDoubleQLearningAlgorithmComponent::ResolveOwnerReferences()
 
 void UDSimDoubleQLearningAlgorithmComponent::InitializeEmptyTables()
 {
+	QData.TacticalStateEncodingVersion = 0;
 	QData.NumSections = FMath::Max(1, NumSections);
 	QData.NumLanes = bUse2DState ? FMath::Max(1, NumLanes) : 1;
 	QData.LaneHalfWidth = FMath::Max(1.0f, LaneHalfWidth);

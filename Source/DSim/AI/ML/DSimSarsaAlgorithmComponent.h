@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "DSim/AI/Training/DSimBotTrainingAlgorithmComponent.h"
+#include "DSim/AI/Training/DSimAgentTypes.h"
 #include "DSimSarsaAlgorithmComponent.generated.h"
 
 class ADSimCharacter;
@@ -86,6 +87,8 @@ USTRUCT(BlueprintType)
 struct FDSimSarsaTableData
 {
 	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	int32 TacticalStateEncodingVersion = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int32 NumSections = 100;
@@ -116,6 +119,10 @@ friend class FDSimQUpdateTest;
 
 public:
 	UDSimSarsaAlgorithmComponent();
+	bool SetTacticalV1Enabled(bool bEnabled);
+	bool SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction);
+	bool ApplyTacticalV1Transition(const FDSimStepResult& Result, EBotAction NextAction);
+	int64 GetTacticalV1Updates() const { return TacticalV1Updates; }
 
 	virtual void InitializeAlgorithm(
 		const FDSimAlgorithmRuntimeContext& InContext,
@@ -136,6 +143,8 @@ public:
 	virtual FString GetAlgorithmName() const override;
 
 private:
+	bool bTacticalV1Enabled = false;
+	int64 TacticalV1Updates = 0;
 	void ResolveOwnerReferences();
 	void InitializeEmptyTable();
 	void RebuildStateIndex();

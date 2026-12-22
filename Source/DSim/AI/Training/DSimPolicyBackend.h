@@ -59,6 +59,9 @@ private:
 	int32 ScriptedStep=0;
 	FRandomStream ScriptedRandomStream;
 	bool bTacticalTDV1 = false;
+	bool bTacticalSarsaV1 = false;
+	bool bTacticalDoubleQV1 = false;
+	bool bTacticalEpisodicV1 = false;
 	bool bTacticalPending = false;
 	FDSimStepResult TacticalPending;
 	FDSimObservation TacticalSelectedObservation;

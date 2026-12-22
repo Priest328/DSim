@@ -7,6 +7,7 @@
 #include "DSim/DSimDebugComponent.h"
 #include "DSim/Actors/DSimGoalActor.h"
 #include "DSim/AI/DSimCharacterAIController.h"
+#include "DSim/AI/Training/DSimSynchronizedQCore.h"
 #include "DSim/Character/DSimCharacter.h"
 #include "DSim/Libraries/DSimBlueprintFunctionLibrary.h"
 #include "Misc/FileHelper.h"
@@ -271,6 +272,7 @@ void UDSimReinforcementLearningComp::InitializeAlgorithm(
 	else
 	{
 		RLData2D.NumSections = FMath::Max(1, NumSections);
+		RLData2D.TacticalStateEncodingVersion = 0;
 		RLData2D.NumLanes = bUse2DState ? FMath::Max(1, NumLanes) : 1;
 		RLData2D.LaneHalfWidth = bUse2DState ? FMath::Max(1.f, LaneHalfWidth) : RLData2D.LaneHalfWidth;
 		RebuildStateIndex();
@@ -299,7 +301,7 @@ void UDSimReinforcementLearningComp::EndEpisode(EDSimEpisodeFinishReason FinishR
 
 	const float TerminalReward = GetTerminalRewardForFinishReason(FinishReason);
 
-	if (CurrentEpisode.Num() > 0)
+	if (CurrentEpisode.Num() > 0 && !bTacticalV1Enabled)
 	{
 		CurrentEpisode.Last().Reward += TerminalReward;
 	}
@@ -307,6 +309,7 @@ void UDSimReinforcementLearningComp::EndEpisode(EDSimEpisodeFinishReason FinishR
 	if (!IsEvaluationOnly())
 	{
 		OnEpisodeEnd();
+		if (bTacticalV1Enabled) TacticalV1Updates += CurrentEpisode.Num();
 		DecayEpsilon();
 	}
 
@@ -319,6 +322,50 @@ EBotAction UDSimReinforcementLearningComp::RequestTrainingAction()
 	return RequestAction();
 }
 
+bool UDSimReinforcementLearningComp::SetTacticalV1Enabled(bool bEnabled)
+{
+	if (!bEnabled) { bTacticalV1Enabled = false; return true; }
+	if (RLData2D.TacticalStateEncodingVersion != 1 &&
+		(IsEvaluationOnly() || !RuntimeContext.InitialTrainingFile.IsEmpty() || !RLData2D.AllStates.IsEmpty())) return false;
+	bTacticalV1Enabled = true;
+	RLData2D.TacticalStateEncodingVersion = 1;
+	return true;
+}
+
+bool UDSimReinforcementLearningComp::SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction)
+{
+	if (!bTacticalV1Enabled || Observation.SchemaVersion != 2) return false;
+	int32 Packed = 0;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, Packed, 1)) return false;
+	FDSimRLStateKey Key; Key.PackedKey = Packed;
+	FDSimRLStateData2D* State = IsEvaluationOnly() ? FindStateByPacked(Packed) : FindOrAddState(Key);
+	if (!State) { OutAction = EBotAction::TowardGoal; return true; }
+	if (!ActionPolicy) return false;
+	OutAction = ActionPolicy->SelectAction(State->Actions, IsEvaluationOnly() ? 0.f : CurrentEpsilon);
+	return OutAction == EBotAction::TowardGoal || OutAction == EBotAction::TowardCover || OutAction == EBotAction::RandomMove;
+}
+
+bool UDSimReinforcementLearningComp::ApplyTacticalV1Transition(const FDSimStepResult& Result)
+{
+	if (!bTacticalV1Enabled || Result.bAborted || Result.StartObservation.SchemaVersion != 2 ||
+		Result.Observation.SchemaVersion != 2 || Result.Action.Kind != EDSimActionKind::Discrete ||
+		(Result.Action.DiscreteAction != EBotAction::TowardGoal && Result.Action.DiscreteAction != EBotAction::TowardCover &&
+		 Result.Action.DiscreteAction != EBotAction::RandomMove) ||
+		!FMath::IsFinite(Result.Reward)) return false;
+	int32 Packed = 0, NextPacked = 0;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, Packed, 1) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextPacked, 1)) return false;
+	if (IsEvaluationOnly()) return true;
+	FDSimRLStateKey Key; Key.PackedKey = Packed;
+	FindOrAddState(Key);
+	FEpisodeStep Step; Step.PackedKey = Packed; Step.Action = Result.Action.DiscreteAction; Step.Reward = Result.Reward;
+	CurrentEpisode.Add(Step);
+	UE_LOG(LogTemp, Display, TEXT("[TacticalEpisodicV1Transition] pair=%d episode=%d step=%d state=%d action=%d reward=%.9g terminal=%d collected=%d"),
+		Result.Id.Agent.PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex, Packed,
+		static_cast<int32>(Step.Action), Step.Reward, Result.bTerminated || Result.bTruncated ? 1 : 0, CurrentEpisode.Num());
+	return true;
+}
+
 void UDSimReinforcementLearningComp::AddTrainingReward(float Reward)
 {
 	ApplyReward(Reward, false);
@@ -326,6 +373,7 @@ void UDSimReinforcementLearningComp::AddTrainingReward(float Reward)
 
 FString UDSimReinforcementLearningComp::GetAlgorithmName() const
 {
+	if (bTacticalV1Enabled) return TEXT("Episodic_Return_TacticalObservationV1");
 	const UDSimReinforcementLearningConfig* RLConfig = GetRLConfig();
 	if (RLConfig && RLConfig->StateRepresentationMode == EDSimStateRepresentationMode::TwoDThreatAware)
 	{
