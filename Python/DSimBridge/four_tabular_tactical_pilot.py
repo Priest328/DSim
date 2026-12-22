@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "Python/DSimBridge/configs/four_tabular_tactical_v1.json"
 RUNNER = ROOT / "Python/DSimBridge/cpp_smoke.py"
 OUT = ROOT / "Saved/FourTabularPilotV1"
+RESUME_VERIFIED = {10400, 10500}  # Completed before the read-only metrics-location fix.
 ALGOS = (("episodic_discounted_return", 0, "--tactical-tabular-episodic-v1"),
          ("td_q_learning", 1, "--tactical-tabular-td-v1"),
          ("sarsa", 2, "--tactical-tabular-sarsa-v1"),
@@ -36,16 +37,19 @@ def common():
 
 def launch(run_id, args):
     directory = ROOT / f"Saved/Experiments/Run_{run_id}"
-    if directory.exists():
+    if directory.exists() and run_id not in RESUME_VERIFIED:
         raise RuntimeError(f"Refusing existing Run_{run_id}")
-    log = OUT / f"Run_{run_id}_runner.log"
-    with log.open("w", encoding="utf-8") as handle:
-        result = subprocess.run([sys.executable, str(RUNNER), "--run-id", str(run_id), *common(), *args],
-                                cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT)
-    if result.returncode:
-        raise RuntimeError(f"Run_{run_id} failed with code {result.returncode}; see {log}")
+    if not directory.exists():
+        log = OUT / f"Run_{run_id}_runner.log"
+        with log.open("w", encoding="utf-8") as handle:
+            result = subprocess.run([sys.executable, str(RUNNER), "--run-id", str(run_id), *common(), *args],
+                                    cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT)
+        if result.returncode:
+            raise RuntimeError(f"Run_{run_id} failed with code {result.returncode}; see {log}")
     summary = json.loads((directory / "run_summary.json").read_text(encoding="utf-8-sig"))
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8-sig"))
+    assert manifest["run_id"] == run_id and manifest["scenario_seed"] == int(args[args.index("--scenario-seed") + 1])
+    assert manifest["episodes"] == int(args[args.index("--episodes") + 1])
     episodes = list(csv.DictReader(next(directory.glob("Arena_00_*/episode_summary.csv")).open(encoding="utf-8-sig", newline="")))
     transitions = list(csv.DictReader((directory / "transition_trace.csv").open(encoding="utf-8-sig", newline="")))
     assert summary["Complete"] and summary["ErrorCount"] == 0
@@ -90,7 +94,8 @@ def main():
                 _, eval_summary, eval_manifest, eval_episodes, eval_transitions = launch(evaluation_id, args)
                 assert eval_summary["CompletedEpisodes"] == 1 and eval_summary["TacticalTabularV1Updates"] == 0
                 assert eval_manifest["evaluation_table_sha256_before"] == model_hash
-                assert eval_manifest["evaluation_table_sha256_after"] == model_hash
+                metrics = json.loads((ROOT / f"Saved/Experiments/Run_{evaluation_id}/run_metrics.json").read_text(encoding="utf-8-sig"))
+                assert metrics["evaluation_table_sha256_after"] == model_hash
                 assert hashlib.sha256(model.read_bytes()).hexdigest() == model_hash
                 assert int(eval_episodes[0]["EpisodeSeed"]) == episode_seed
                 validate(algorithm, training_id, evaluation_id)
