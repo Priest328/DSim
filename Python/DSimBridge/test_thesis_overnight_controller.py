@@ -1,5 +1,8 @@
 """Pure contract checks; the required physical smoke is separate."""
-from thesis_overnight_controller import job_command, protocol
+import json
+from datetime import datetime
+
+from thesis_overnight_controller import CONFIG, RESUME_CONFIG, digest, job_command, protocol
 
 
 def test_frozen_commands_are_paced_and_bounded():
@@ -27,3 +30,10 @@ def test_unique_runs_and_reserved_seeds():
     assert {job['training_seed'] for job in jobs}.isdisjoint(
         config['reserved_final_holdout_episode_seeds'])
     assert sum(config['four_arena_episode_budgets']) == 300
+
+
+def test_resume_authorization_preserves_original_protocol():
+    settings = json.loads(RESUME_CONFIG.read_text(encoding='utf-8'))
+    assert settings['original_protocol_sha256'].upper() == digest(CONFIG)
+    assert settings['held_out_episode_seeds'] == [19900, 29900]
+    assert datetime.fromisoformat(settings['new_run_cutoff_local']).tzinfo is not None

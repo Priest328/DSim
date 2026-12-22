@@ -24,3 +24,13 @@ of `thesis_overnight_controller.py` with the project's `uv` environment.
 Completed training and evaluation results must be read from the generated
 `Saved/ThesisOvernight` report and validated raw `Saved/Experiments/Run_*`
 artifacts. Training completion alone establishes no policy improvement.
+
+## Safe continuation
+
+The original `start` command does not skip existing RunIds. After the original
+07:00 local cutoff, use only the separately versioned `resume` command with
+`thesis_overnight_resume_v1.json`. It independently validates every existing
+training and frozen evaluation Run before skipping it, refuses incomplete
+artifacts, and stops before starting new work after the resume cutoff. Its
+source allowlist permits changes only to this controller, its tests and the
+resume authorization; the simulator and original protocol remain frozen.

@@ -27,6 +27,7 @@ from shared_q_contract import validate_run
 from tactical_30_pilot import evaluation_command as q_evaluation_command, training_command
 
 CONFIG = ROOT / 'Python/DSimBridge/configs/thesis_overnight_training_v1.json'
+RESUME_CONFIG = ROOT / 'Python/DSimBridge/configs/thesis_overnight_resume_v1.json'
 SAVED = ROOT / 'Saved/ThesisOvernight'
 STATUS = SAVED / 'batch_status.json'
 STOP = SAVED / 'stop.request'
@@ -57,6 +58,30 @@ def protocol() -> dict:
         if digest(ROOT / 'Python/DSimBridge/configs' / name) != config[key].upper():
             raise RuntimeError(f'Frozen scenario hash changed: {name}')
     return config
+
+
+def resume_protocol() -> dict:
+    settings = json.loads(RESUME_CONFIG.read_text(encoding='utf-8'))
+    if digest(CONFIG) != settings['original_protocol_sha256'].upper():
+        raise RuntimeError('Original overnight protocol hash changed')
+    if settings['original_training_source_sha'] != 'f1dc3bd1045f879749b8c40b71ba2679d048b8f1':
+        raise RuntimeError('Unexpected original training source revision')
+    changed = subprocess.check_output(['git', 'diff', '--name-only',
+        settings['original_training_source_sha'], 'HEAD'], cwd=ROOT, text=True).splitlines()
+    allowed = {'Python/DSimBridge/thesis_overnight_controller.py',
+               'Python/DSimBridge/test_thesis_overnight_controller.py',
+               'Python/DSimBridge/configs/thesis_overnight_resume_v1.json',
+               'docs/thesis_overnight_training_results.md'}
+    if set(changed) - allowed:
+        raise RuntimeError(f'Simulator/source changed since original training: {set(changed)-allowed}')
+    if subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip():
+        raise RuntimeError('Resume requires a clean working tree')
+    cutoff = datetime.fromisoformat(settings['new_run_cutoff_local'])
+    if cutoff.tzinfo is None or cutoff <= datetime.now(cutoff.tzinfo):
+        raise RuntimeError('Resume cutoff is absent or elapsed')
+    if settings['held_out_episode_seeds'] != [19900, 29900]:
+        raise RuntimeError('Final holdout seed restriction changed')
+    return settings
 
 
 def resources(config: dict) -> dict:
@@ -358,7 +383,7 @@ def report() -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=('preflight', 'smoke', 'start', 'status', 'stop', 'report'))
+    parser.add_argument('action', choices=('preflight', 'smoke', 'start', 'resume', 'status', 'stop', 'report'))
     args = parser.parse_args()
     SAVED.mkdir(parents=True, exist_ok=True)
     if args.action == 'status':
@@ -372,6 +397,7 @@ def main() -> None:
         print(json.dumps(report(), indent=2))
         return
     config = protocol()
+    resume = resume_protocol() if args.action == 'resume' else None
     measured = resources(config)
     assert_idle()
     if args.action == 'preflight':
@@ -387,31 +413,51 @@ def main() -> None:
     LOCK.write_text(str(os.getpid()), encoding='utf-8')
     try:
         jobs = [config['smoke']] if args.action == 'smoke' else config['primary_queue']
-        if args.action == 'start':
+        if args.action in ('start', 'resume'):
             smoke = validate(config['smoke'], config)
             if smoke['episodes'] != 2:
                 raise RuntimeError('Real controller smoke missing')
+        if resume:
+            state(state='RESUME_VALIDATING', original_protocol_sha256=digest(CONFIG),
+                  resume_protocol_sha256=digest(RESUME_CONFIG),
+                  original_training_source_sha=resume['original_training_source_sha'],
+                  resume_source_sha=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+                  new_run_cutoff_local=resume['new_run_cutoff_local'])
         completed = []
         for job in jobs:
-            if args.action == 'start' and datetime.now().strftime('%H:%M') >= config['stop_starting_new_runs_after_local_time']:
+            if args.action == 'start' and datetime.now().strftime('%H:%M') >= config['stop_starting_new_runs_after_local_time'] or (
+                    resume and datetime.now(datetime.fromisoformat(resume['new_run_cutoff_local']).tzinfo) >=
+                    datetime.fromisoformat(resume['new_run_cutoff_local'])):
                 state(state='STOPPED_AT_CUTOFF', active_run_id=None)
                 break
-            result = run_job(job, config)
+            if resume and (EXPERIMENTS/f"Run_{job['run_id']}").exists():
+                result = validate(job, config)
+                result.update(run_id=job['run_id'], kind=job['kind'], seed=job['training_seed'],
+                              resumed_skip=True)
+            else:
+                result = run_job(job, config)
             completed.append(result)
             state(state='RUN_COMPLETE', active_run_id=None, child_pid=None, child_pids=[],
                   completed_runs=completed, last_completed_run_id=job['run_id'])
             report()
-            if args.action == 'start':
+            if args.action in ('start','resume'):
                 ordinal = config['primary_queue'].index(job)
                 for seed_index, seed in enumerate(config['development_evaluation_episode_seeds']):
                     eval_id = config['evaluation_first_run_id'] + 5 * ordinal + seed_index
+                    if resume and datetime.now(datetime.fromisoformat(resume['new_run_cutoff_local']).tzinfo) >= datetime.fromisoformat(resume['new_run_cutoff_local']):
+                        state(state='STOPPED_AT_CUTOFF', active_run_id=None, child_pid=None,
+                              next_run_id=eval_id)
+                        return
                     command, checkpoint = evaluation_command(job, eval_id, seed)
                     before = digest(checkpoint)
                     evaluation_job = {'run_id': eval_id, 'kind': job['kind'] + '_frozen',
                                       'training_seed': seed, 'natural_episodes': 1}
-                    run_job(evaluation_job, config, command,
-                            lambda r=eval_id, s=seed, c=checkpoint, h=before, k=job['kind']:
-                            validate_evaluation(r, s, c, h, k))
+                    if resume and (EXPERIMENTS/f'Run_{eval_id}').exists():
+                        validate_evaluation(eval_id, seed, checkpoint, before, job['kind'])
+                    else:
+                        run_job(evaluation_job, config, command,
+                                lambda r=eval_id, s=seed, c=checkpoint, h=before, k=job['kind']:
+                                validate_evaluation(r, s, c, h, k))
                     state(state='EVALUATION_COMPLETE', active_run_id=None, child_pid=None, child_pids=[],
                           last_evaluation_run_id=eval_id)
                     report()

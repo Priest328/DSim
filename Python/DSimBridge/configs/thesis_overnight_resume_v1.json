@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "resume_id": "ThesisOvernightResumeV1",
+  "original_training_source_sha": "f1dc3bd1045f879749b8c40b71ba2679d048b8f1",
+  "original_protocol_sha256": "71DA2AEA2C7D8CAD2E36ACC874672FC6D6C5C882F37334BE8C1E1104F11D124D",
+  "new_run_cutoff_local": "2026-12-23T07:00:00+02:00",
+  "existing_run_policy": "independently_validate_and_skip_complete; stop_on_invalid; never_overwrite",
+  "priority": ["missing_q_frozen_evaluations", "ppo_single", "hybrid_v1_four", "hybrid_v2_four", "remaining_frozen_evaluations"],
+  "simulator_changes_since_original_source_allowed": false,
+  "held_out_episode_seeds": [19900, 29900]
+}
