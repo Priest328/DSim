@@ -46,8 +46,11 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
     """Guard the historical one-arena profile or the narrow versioned multi-arena probe."""
     hybrid_v1 = getattr(args, 'tactical_hybrid_v1_sharedq', False)
     hybrid_30 = getattr(args, 'tactical_hybrid_v1_30_pilot', False)
+    overnight = getattr(args, 'thesis_overnight_300', False)
+    overnight_single = (2,) if args.episodes == 2 else (10, 25, 50, 100, 150, 200, 250, 300)
+    overnight_hybrid = (3, 7, 13, 25, 38, 50, 63, 75)
     boundary_checkpoints = getattr(args, 'shared_q_episode_checkpoint_targets', None) == (60, 120)
-    episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) in (((1,), (1, 2), (30,), (15,), (8,)) if hybrid_v1 else ((2, 5), (10, 30)))
+    episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) in (((1,), (1, 2), (30,), (15,), (8,), overnight_hybrid) if hybrid_v1 else ((2, 5), (10, 30), overnight_single))
     frozen_evaluation = args.shared_q_evaluation_checkpoint is not None
     budget_mode = (args.shared_q_total_actions is not None and
                    1 <= args.shared_q_total_actions <= 120 and not boundary_checkpoints and
@@ -82,12 +85,16 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
             args.attack_v2_duration == 3 and args.attack_v2_aim_offset_z == -32 and
             args.deterministic_bt_service and args.quantize_fixed_timers and
             args.quantize_nav_block_detection and args.trace_fixed_steps and
-            1 <= args.episodes <= 30 and
+            1 <= args.episodes <= (300 if overnight else 30) and
+            (not overnight or (args.fixed_clock_mode == 'paced' and args.episodes in (2, 75, 300) and
+             args.shared_q_episode_checkpoints == (overnight_hybrid if hybrid_v1 else overnight_single) and
+             (args.tactical_hybrid_v1_30_pilot is False))) and
             (not hybrid_v1 or (args.parallel_seed_interleave and
                 (args.total_episodes == args.benchmark_arenas * args.episodes and args.episodes in (1, 2) and not hybrid_30 or
                  hybrid_30 and args.total_episodes == 30 and
                  {1: (30,), 2: (15, 15), 4: (8, 8, 7, 7)}[args.benchmark_arenas] == tuple(episode_budgets(30, args.benchmark_arenas)) and
-                 args.episodes == {1: 30, 2: 15, 4: 8}[args.benchmark_arenas]))))
+                 args.episodes == {1: 30, 2: 15, 4: 8}[args.benchmark_arenas] or
+                 overnight and args.benchmark_arenas == 4 and args.total_episodes == 300 and args.episodes == 75))))
 
 
 def main() -> None:
@@ -163,6 +170,7 @@ def main() -> None:
     parser.add_argument('--tactical-hybrid-v1-qualify', action='store_true', help='One natural episode per arena using the versioned candidate covers; scripted physical qualification only')
     parser.add_argument('--tactical-hybrid-v1-sharedq', action='store_true', help='Narrow 1/2/4-arena fixed-60-Hz shared-Q Medium correctness probe after physical qualification')
     parser.add_argument('--tactical-hybrid-v1-30-pilot', action='store_true', help='Predeclared 30-total-natural-episode paced shared-Q Medium pilot')
+    parser.add_argument('--thesis-overnight-300', action='store_true', help='Guarded paced natural-episode thesis batch; 2-episode smoke or 300-episode run')
     parser.add_argument('--tactical-hybrid-v1-fixed-workload', action='store_true', help='Guarded Tactical Hybrid V1 scripted fixed-action workload')
     parser.add_argument('--shared-q-scripted-control', action='store_true', help='Diagnostic fixed TowardGoal action choice with real shared-Q updates')
     parser.add_argument('--shared-q-action-audit', action='store_true', help='Log selected shared-Q state, Q values, action and cover observation')
@@ -191,7 +199,7 @@ def main() -> None:
                                    not (args.shared_q and (args.fixed_simulation_fps is None or args.hybrid_goalonly_pilot) or fixed_collision_probe)):
         parser.error('Crash probe requires one shared-Q episode or a one-arena fixed-60-Hz scripted action budget')
     bounded_tactical_thirty = (args.hybrid_tactical_medium_pilot and
-                               (args.shared_q_episode_checkpoints == (10, 30) or args.tactical_hybrid_v1_30_pilot) and
+                               (args.shared_q_episode_checkpoints == (10, 30) or args.tactical_hybrid_v1_30_pilot or args.thesis_overnight_300) and
                                valid_tactical_medium_fixed_pilot(args))
     if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
@@ -226,7 +234,10 @@ def main() -> None:
               args.episodes != max(expected_budgets) or args.fixed_clock_mode != 'paced' or
               args.shared_q_evaluation_checkpoint is not None or
               args.shared_q_episode_checkpoints != (max(expected_budgets),))) or
-            (not args.tactical_hybrid_v1_30_pilot and not args.tactical_hybrid_v1_fixed_workload and
+            (args.thesis_overnight_300 and (args.benchmark_arenas != 4 or args.total_episodes != 300 or args.episodes != 75 or
+             tuple(episode_budgets(300, 4)) != (75, 75, 75, 75) or args.fixed_clock_mode != 'paced' or
+             args.shared_q_episode_checkpoints != (3, 7, 13, 25, 38, 50, 63, 75))) or
+            (not args.tactical_hybrid_v1_30_pilot and not args.tactical_hybrid_v1_fixed_workload and not args.thesis_overnight_300 and
              (args.total_episodes != args.benchmark_arenas * args.episodes or args.episodes not in (1, 2))) or
             (args.tactical_hybrid_v1_qualify and args.episodes != 1) or
             (args.tactical_hybrid_v1_qualify and (args.scripted_policy not in ('TowardGoal', 'TowardCover', 'CoverThenGoal') or args.shared_q)) or
@@ -460,6 +471,10 @@ def main() -> None:
             pair['candidate_cover_actor'] for pair in candidate['pairs'])))
         if args.tactical_hybrid_v1_30_pilot:
             command.append('-DSimTacticalHybridMedium30Pilot')
+        if args.thesis_overnight_300:
+            command.append('-DSimThesisOvernight300')
+    elif args.thesis_overnight_300:
+        command.append('-DSimThesisOvernight300')
     if args.drone_local_avoidance_probe:
         command.append('-DSimDroneLocalAvoidanceProbe')
     if args.autonomous_cover_attack_probe:
