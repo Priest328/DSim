@@ -138,6 +138,8 @@ def main() -> None:
     parser.add_argument("--tactical-tabular-sarsa-v1", action="store_true", help="Opt-in recorded-Observation-v2 SARSA learner on frozen Pair 0 tactical route")
     parser.add_argument("--tactical-tabular-double-q-v1", action="store_true", help="Opt-in dual-table Double Q learner on frozen Pair 0 tactical route")
     parser.add_argument("--tactical-tabular-episodic-v1", action="store_true", help="Opt-in complete-return Episodic learner on frozen Pair 0 tactical route")
+    parser.add_argument("--tactical-tabular-timeout-probe", action="store_true", help="Separate one-episode real-world-timer diagnostic with slow bot and inactive drone")
+    parser.add_argument("--four-tabular-tactical-pilot", action="store_true", help="Guarded predeclared ten-natural-episode four-method comparison")
     parser.add_argument("--memory-audit", action="store_true")
     parser.add_argument("--suspend-output-log-history", action="store_true")
     parser.add_argument("--memory-headroom-gb", type=float, default=0)
@@ -199,16 +201,29 @@ def main() -> None:
     args = parser.parse_args()
     fixed_collision_probe = (args.fixed_simulation_fps == 60 and args.scripted_policy == 'TowardGoal' and
                              args.fixed_actions is not None and args.shared_q is False)
+    tactical_tabular_probe = any((args.tactical_tabular_td_v1, args.tactical_tabular_sarsa_v1,
+                                  args.tactical_tabular_double_q_v1, args.tactical_tabular_episodic_v1))
+    if args.four_tabular_tactical_pilot:
+        pilot_config = ROOT / 'Python/DSimBridge/configs/four_tabular_tactical_v1.json'
+        pilot_hash = hashlib.sha256(pilot_config.read_bytes()).hexdigest().upper()
+        if (not tactical_tabular_probe or args.episodes != 10 or args.scenario_seed not in (16020, 16021, 16022) or
+            not args.save_training or args.evaluation_table is not None or args.drone_crash_probe or
+            args.tactical_tabular_timeout_probe or args.config_sha256 != pilot_hash):
+            parser.error('Four-tabular pilot requires the frozen ten-episode training profile and matching configuration SHA-256')
+    if args.tactical_tabular_timeout_probe and (not tactical_tabular_probe or args.episodes != 1 or
+                                               args.drone_crash_probe or not args.save_training):
+        parser.error('Tactical timeout probe requires one training episode with one tactical tabular learner')
     if args.drone_crash_probe and (not args.drone_physical_collision or args.benchmark_arenas != 1 or args.episodes != 1 or
-                                   not (args.shared_q and (args.fixed_simulation_fps is None or args.hybrid_goalonly_pilot) or fixed_collision_probe)):
+                                   not (args.shared_q and (args.fixed_simulation_fps is None or args.hybrid_goalonly_pilot) or
+                                        fixed_collision_probe or tactical_tabular_probe)):
         parser.error('Crash probe requires one shared-Q episode or a one-arena fixed-60-Hz scripted action budget')
     bounded_tactical_thirty = (args.hybrid_tactical_medium_pilot and
                                (args.shared_q_episode_checkpoints == (10, 30) or args.tactical_hybrid_v1_30_pilot or args.thesis_overnight_300) and
                                valid_tactical_medium_fixed_pilot(args))
-    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload:
+    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload and not args.four_tabular_tactical_pilot:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
     if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or (args.benchmark_arenas != 1 and not (args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload)) or
-                                           args.difficulty != 'Medium' or args.drone_crash_probe or args.drone_map_probe or
+                                           args.difficulty != 'Medium' or (args.drone_crash_probe and not tactical_tabular_probe) or args.drone_map_probe or
                                            args.drone_attack_probe or (args.fixed_actions is None and not args.tactical_goal_v2)):
         parser.error('Autonomous Hornbeam probe requires one physical Medium arena and a bounded diagnostic')
     if args.drone_local_avoidance_probe and not args.autonomous_hornbeam_probe:
@@ -532,6 +547,8 @@ def main() -> None:
         command.append('-DSimTacticalTabularDoubleQV1')
     if args.tactical_tabular_episodic_v1:
         command.append('-DSimTacticalTabularEpisodicV1')
+    if args.tactical_tabular_timeout_probe:
+        command.append('-DSimTacticalTabularTimeoutProbe')
     if args.memory_audit:
         command.append("-DSimMemoryAudit")
     if args.checkpoint_identity:
@@ -605,6 +622,8 @@ def main() -> None:
         "tactical_tabular_sarsa_v1": args.tactical_tabular_sarsa_v1,
         "tactical_tabular_double_q_v1": args.tactical_tabular_double_q_v1,
         "tactical_tabular_episodic_v1": args.tactical_tabular_episodic_v1,
+        "tactical_tabular_timeout_probe": args.tactical_tabular_timeout_probe,
+        "four_tabular_tactical_pilot": args.four_tabular_tactical_pilot,
         "memory_audit": args.memory_audit,
         "suspend_output_log_history": args.suspend_output_log_history,
         "memory_headroom_gb": args.memory_headroom_gb,

@@ -30,7 +30,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   A->UDSimBotTrainingAlgorithmComponent::StartEpisode(10);
   A->SetTrainingRandomSeed(6100);
   for (int32 I=0; I<17; ++I) A->SampleTrainingRandomForAutomation();
-  const TCHAR* EpsilonName = Kind==TEXT("Episodic") ? TEXT("CurrentEpsilon") : TEXT("Epsilon");
+  const TCHAR* EpsilonName = (Kind==TEXT("Episodic") || Kind==TEXT("TacticalEpisodicV1")) ? TEXT("CurrentEpsilon") : TEXT("Epsilon");
   auto* EpsilonProperty = FindFProperty<FFloatProperty>(A->GetClass(), EpsilonName);
   EpsilonProperty->SetPropertyValue_InContainer(A, 0.123f);
   const FString Folder=FPaths::ProjectSavedDir()/TEXT("CheckpointAutomation")/FGuid::NewGuid().ToString();
@@ -123,6 +123,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestTrue(TEXT("TD equals synchronized TD"),FMath::IsNearlyEqual(
    TD->FindStateByPackedKey(Packed)->FindAction(Action)->QValue,Core.GetGlobalQ(Packed,Action),1e-7f));
   TestEqual(TEXT("Exactly one TD update"),TD->GetTacticalV1Updates(),int64(1));
+  CheckResume(TD,NewObject<UDSimTDQLearningAlgorithmComponent>(OwnerB));
   TD->SetEvaluationOnly(true);
   TestTrue(TEXT("Frozen transition accepted"),TD->ApplyTacticalV1Transition(Result));
   TestEqual(TEXT("Frozen transition does not update"),TD->GetTacticalV1Updates(),int64(1));
@@ -151,6 +152,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   Result.bTerminated=true;
   TestTrue(TEXT("Terminal SARSA transition"),Sarsa->ApplyTacticalV1Transition(Result,EBotAction::None));
   TestEqual(TEXT("Terminal SARSA update counted"),Sarsa->GetTacticalV1Updates(),int64(2));
+  CheckResume(Sarsa,NewObject<UDSimSarsaAlgorithmComponent>(OwnerB));
   Sarsa->SetEvaluationOnly(true);
   TestTrue(TEXT("Frozen SARSA accepts transition"),Sarsa->ApplyTacticalV1Transition(Result,EBotAction::None));
   TestEqual(TEXT("Frozen SARSA has no update"),Sarsa->GetTacticalV1Updates(),int64(2));
@@ -181,6 +183,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestTrue(TEXT("Nonterminal cross-table update"),DoubleQ->ApplyTacticalV1Transition(Result));
   TestTrue(TEXT("Other table evaluates selected action"),FMath::IsNearlyEqual(
    DoubleQ->QData.QTableA[IndexA].FindAction(Action)->QValue,0.3f+0.3f*(0.95f*0.8f-0.3f),1e-6f));
+  CheckResume(DoubleQ,NewObject<UDSimDoubleQLearningAlgorithmComponent>(OwnerB));
   DoubleQ->SetEvaluationOnly(true);
   TestTrue(TEXT("Frozen Double Q accepts transition"),DoubleQ->ApplyTacticalV1Transition(Result));
   TestEqual(TEXT("Frozen Double Q has no update"),DoubleQ->GetTacticalV1Updates(),int64(3));
@@ -204,6 +207,7 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestTrue(TEXT("Historical return clamp retained"),FMath::Abs(Episodic->FindStateByPacked(Packed)->FindAction(Action)->QValue)<=1.f);
   TestTrue(TEXT("Backward returns then historical clamp"),FMath::IsNearlyEqual(
    Episodic->FindStateByPacked(Packed)->FindAction(Action)->QValue,1.f));
+  CheckResume(Episodic,NewObject<UDSimReinforcementLearningComp>(OwnerB));
  }
  return true;
 }

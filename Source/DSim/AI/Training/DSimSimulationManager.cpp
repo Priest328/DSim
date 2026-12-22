@@ -1135,6 +1135,21 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 	}
 
 	StartPairLogic(PairIndex);
+	if (DSimTacticalTabularEnabled() && FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTimeoutProbe")))
+	{
+		// Separate physical diagnostic: let the real BT actions and world timer run,
+		// but keep the reachable study goal out of reach during this one episode.
+		if (UCharacterMovementComponent* Movement = IsValid(Config.Bot) ? Config.Bot->GetCharacterMovement() : nullptr)
+			Movement->MaxWalkSpeed = 1.0f;
+		if (IsValid(Config.Drone))
+		{
+			Config.Drone->StopAutopilotLogic();
+			if (UStateTreeComponent* Tree = Config.Drone->FindComponentByClass<UStateTreeComponent>())
+				Tree->StopLogic(TEXT("Tactical tabular timeout diagnostic"));
+		}
+		UE_LOG(LogTemp, Display, TEXT("[TacticalTabularTimeoutProbe] pair=%d episode=%d bot_speed=1 drone_logic_stopped=1 timer=%.3f"),
+			PairIndex, Runtime.CurrentEpisodeId, Config.EpisodeTimeoutSeconds);
+	}
 	if (bSharedQLearner && SharedQ.IsBlocked(PairIndex)) SetPairBrainPaused(PairIndex, true);
 	if (FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe")) && IsValid(Config.Bot))
 	{
