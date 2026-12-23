@@ -1,0 +1,68 @@
+{
+  "schema_version": 2,
+  "study_id": "FourTabular_TacticalMediumV2_400cm_StateV1V2_v2",
+  "status": "READY_QUALIFIED",
+  "source_baseline_sha": "ab846f6",
+  "map": "Content/Maps/L_TestMap.umap",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "scenario": "TacticalMediumV2_LateralHornbeam",
+  "scenario_config": "Python/DSimBridge/configs/tactical_medium_v2.json",
+  "scenario_sha256": "2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A",
+  "physical_pair": 0,
+  "effective_bot_speed_cm_s": 400,
+  "clock": "fixed_60_hz_paced",
+  "reward_version": 2,
+  "observation_version": 2,
+  "attack_dive_version": 2,
+  "physical_drone_collision": true,
+  "actions": {
+    "TowardGoal": 1,
+    "TowardCover": 2,
+    "RandomMove": 3
+  },
+  "algorithms": [
+    "episodic_discounted_return",
+    "td_q_learning",
+    "sarsa",
+    "double_q_learning"
+  ],
+  "hyperparameters": {
+    "alpha": 0.3,
+    "gamma": 0.95,
+    "epsilon_start": 0.2,
+    "epsilon_min": 0.05,
+    "epsilon_decay_per_natural_episode": 0.99,
+    "initial_q": 0.0
+  },
+  "algorithm_specific_difference": "Historical Episodic learner clamps Q to [-1,1].",
+  "training_seeds": [
+    16020,
+    16021,
+    16022
+  ],
+  "natural_episodes_per_run": 10,
+  "training_run_ids": "12400-12423; seed-major, algorithm order episodic/TD/SARSA/Double, state v1 then v2",
+  "checkpoint_episodes": [
+    0,
+    10
+  ],
+  "evaluation_episode_seeds": [
+    9720,
+    9721,
+    9722,
+    9730,
+    9820
+  ],
+  "evaluation_run_ids": "12500-12739; ten evaluations per training run, episode 0 then 10, five development seeds each",
+  "reserved_holdout_episode_seeds": [
+    19900,
+    29900
+  ],
+  "stop_on": "Any confirmed source, speed, terminal, transition, checkpoint, or frozen-evaluation contract failure",
+  "interpretation": "Paired encoding test, not a pure information ablation: v2 also changes state-space cardinality and goal-position granularity. Evaluation seed labels may be physically identical; deduplicate trajectories. No 30/300 episodes.",
+  "state_encoding_versions": [
+    1,
+    2
+  ],
+  "prior_partial_study": "Run_12000 and Runs 12100-12106 retained as development diagnostics; not included in v2 comparison"
+}

@@ -36,6 +36,7 @@
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
@@ -822,6 +823,13 @@ void ADSimSimulationManager::StopExperiment()
 			RecordPerformanceError(INDEX_NONE, TEXT("SharedQTelemetryWrite"), BuildRunDirectory());
 	}
 	if (bPerformanceMonitoringEnabled) SampleProcessPerformance();
+	// The external runner stops the UE process as soon as the complete summary
+	// appears. Flush opt-in decision evidence before it observes that summary.
+	if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalDecisionTrace")) && GLog)
+	{
+		GLog->FlushThreadedLogs();
+		GLog->Flush();
+	}
 	WriteRunSummary();
 	bStoppingExperiment = false;
 }
