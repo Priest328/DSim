@@ -53,6 +53,15 @@ bool FDSimSynchronizedQDefensiveContractTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Blocked collector cannot select"), Core.SelectAction(0, 7, 0.0f, Random, Action));
 	TestTrue(TEXT("One-barrier commit"), Core.Synchronize(2.0));
 	TestEqual(TEXT("Exactly one additional update"), Core.GetAppliedTransitions(), int64(6));
+	TestFalse(TEXT("Unknown arena cannot report time"), Core.SetSimulationSeconds(1, 0.1));
+	TestFalse(TEXT("Nonfinite simulated time rejected"), Core.SetSimulationSeconds(0, std::numeric_limits<double>::quiet_NaN()));
+	TestTrue(TEXT("Finite simulated time accepted"), Core.SetSimulationSeconds(0, 0.5));
+	TestFalse(TEXT("Simulated time cannot move backward"), Core.SetSimulationSeconds(0, 0.4));
+	TestFalse(TEXT("Skipped episode completion rejected"), Core.CompleteEpisode(0, 3, 3.0));
+	TestFalse(TEXT("Unknown arena cannot finish"), Core.FinishCollector(1, 3.0));
+	TestTrue(TEXT("Collector can finish"), Core.FinishCollector(0, 3.0));
+	TestFalse(TEXT("Collector cannot finish twice"), Core.FinishCollector(0, 4.0));
+	TestFalse(TEXT("Finished collector rejects actions"), Core.SelectAction(0, 7, 0.0f, Random, Action));
 	return true;
 }
 

@@ -4,3 +4,4 @@ tools/__pycache__/
 .coverage_current
 .coverage_after
 .coverage_extension
+.coverage_extension_v2
