@@ -10,6 +10,52 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimSynchronizedQCoreTest, "DSim.Learning.Sync
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimSynchronizedQTerminalBarrierTest, "DSim.Learning.SynchronizedQTerminalBarrier",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDSimSynchronizedQDefensiveContractTest, "DSim.Learning.SynchronizedQDefensiveContract",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDSimSynchronizedQDefensiveContractTest::RunTest(const FString& Parameters)
+{
+	(void)Parameters;
+	FDSimSynchronizedQCore Core;
+	TestFalse(TEXT("Empty collector configuration rejected"), Core.Configure({}, 1, 0.3f, 0.95f));
+	TestFalse(TEXT("Zero barrier interval rejected"), Core.Configure({0}, 0, 0.3f, 0.95f));
+	TestFalse(TEXT("Invalid learning rate rejected"), Core.Configure({0}, 1, 1.1f, 0.95f));
+	TestFalse(TEXT("Invalid discount rejected"), Core.Configure({0}, 1, 0.3f, -0.1f));
+	TestFalse(TEXT("Negative arena rejected"), Core.Configure({-1}, 1, 0.3f, 0.95f));
+	TestTrue(TEXT("Valid isolated collector configured"), Core.Configure({0}, 1, 0.3f, 0.95f));
+	TMap<int32, TArray<float>> InvalidTable;
+	InvalidTable.Add(7, {1.0f, 2.0f});
+	TestFalse(TEXT("Wrong action cardinality rejected"), Core.InstallTable(InvalidTable, 1, 0));
+	InvalidTable[7] = {1.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f};
+	TestFalse(TEXT("Nonfinite Q rejected"), Core.InstallTable(InvalidTable, 1, 0));
+	InvalidTable[7] = {0.0f, 2.0f, 1.0f};
+	TestFalse(TEXT("Negative policy version rejected"), Core.InstallTable(InvalidTable, -1, 0));
+	TestTrue(TEXT("Valid three-action table loaded"), Core.InstallTable(InvalidTable, 2, 5));
+	TestEqual(TEXT("Loaded policy version"), Core.GetPolicyVersion(), 2);
+	TestEqual(TEXT("Loaded update count"), Core.GetAppliedTransitions(), int64(5));
+	TestFalse(TEXT("Second table load rejected"), Core.InstallTable(InvalidTable, 3, 5));
+	FRandomStream Random(123);
+	EBotAction Action = EBotAction::None;
+	TestTrue(TEXT("Greedy action selected"), Core.SelectAction(0, 7, 0.0f, Random, Action));
+	TestEqual(TEXT("Greedy selects highest Q"), Action, EBotAction::TowardCover);
+	TestFalse(TEXT("Unknown arena cannot select"), Core.SelectAction(1, 7, 0.0f, Random, Action));
+	TestFalse(TEXT("Invalid epsilon rejected"), Core.SelectAction(0, 7, 1.1f, Random, Action));
+	FDSimSyncQTransition Transition;
+	Transition.PairIndex = 0; Transition.EpisodeId = 1; Transition.StepIndex = 0;
+	Transition.State = 7; Transition.NextState = 8; Transition.Action = EBotAction::None;
+	TestFalse(TEXT("None action rejected"), Core.Record(Transition, 1.0));
+	Transition.Action = EBotAction::TowardGoal;
+	Transition.Reward = std::numeric_limits<float>::quiet_NaN();
+	TestFalse(TEXT("Nonfinite reward rejected"), Core.Record(Transition, 1.0));
+	Transition.Reward = 0.25f;
+	TestTrue(TEXT("Valid transition recorded"), Core.Record(Transition, 1.0));
+	TestTrue(TEXT("Collector blocked at quota"), Core.IsBlocked(0));
+	TestFalse(TEXT("Blocked collector cannot select"), Core.SelectAction(0, 7, 0.0f, Random, Action));
+	TestTrue(TEXT("One-barrier commit"), Core.Synchronize(2.0));
+	TestEqual(TEXT("Exactly one additional update"), Core.GetAppliedTransitions(), int64(6));
+	return true;
+}
+
 bool FDSimSynchronizedQTerminalBarrierTest::RunTest(const FString& Parameters)
 {
 	(void)Parameters;

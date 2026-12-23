@@ -135,12 +135,22 @@ bool FDSimScriptedPolicyTest::RunTest(const FString&)
 	const FString Original=FCommandLine::Get();
 	AActor* Owner=NewObject<AActor>();
 	auto* Algorithm=NewObject<UDSimReinforcementLearningComp>(Owner);
+	FDSimAction Action; FDSimObservation Obs; FDSimActionSpec Spec;
+	for (const auto& Fixed : {TPair<const TCHAR*, EBotAction>(TEXT("TowardGoal"), EBotAction::TowardGoal),
+		TPair<const TCHAR*, EBotAction>(TEXT("TowardCover"), EBotAction::TowardCover)})
+	{
+		FCommandLine::Set(*(Original+FString::Printf(TEXT(" -DSimScriptedPolicy=%s"), Fixed.Key)));
+		auto* FixedBackend=NewObject<UDSimCppPolicyBackend>();
+		FixedBackend->Initialize(Algorithm);
+		FCommandLine::Set(*Original);
+		TestTrue(TEXT("Fixed scripted action available"), FixedBackend->SelectAction(Obs, Spec, Action));
+		TestEqual(TEXT("Fixed script preserves action mapping"), Action.DiscreteAction, Fixed.Value);
+	}
 	auto* A=NewObject<UDSimCppPolicyBackend>();
 	auto* B=NewObject<UDSimCppPolicyBackend>();
 	FCommandLine::Set(*(Original+TEXT(" -DSimScriptedPolicy=Cycle")));
 	A->Initialize(Algorithm); B->Initialize(Algorithm);
 	FCommandLine::Set(*Original);
-	FDSimAction Action; FDSimObservation Obs; FDSimActionSpec Spec;
 	for (int32 I=0;I<6;++I)
 	{
 		TestTrue(TEXT("Scripted action available"),A->SelectAction(Obs,Spec,Action));
