@@ -34,6 +34,41 @@ During corrected-protocol training, Run_12408 exposed a narrower diagnostic issu
 
 The v2 encoder resolves the **documented cover-visibility alias case**. That is a representational result, not evidence that v2 improves learned GoalReached. The paired pilot and frozen data are needed for that conclusion. Five EpisodeSeed labels may yield one effective physical threat condition; trajectory hashes will be deduplicated and independent training seeds will be the replication unit.
 
-## Pilot status and next decision
+## Completed paired pilot
 
-**Technical runtime gate PASS; corrected bounded pilot authorized.** The v2 protocol and source must be committed before its first training Run. Results will be appended only from complete, independently validated Runs. No 30- or 300-episode follow-up is authorized by this protocol.
+**Technical integrity PASS.** Corrected protocol v2 completed all 24 training Runs (12400–12423), exactly 240 natural training episodes and 10,607 executed/finalized learning transitions. Each Run had ten natural terminal rows, matching update counts, valid episode-0 and episode-10 checkpoints, correct effective 400 cm/s runtime speed, zero unexpected UE errors and passing independent algorithm and decision-identity contracts. All 240 frozen Runs (12500–12739) completed with zero learning updates and unchanged source checkpoint SHA-256. The script [used to produce the tables](../Python/DSimBridge/summarize_four_tabular_state_study.py) reads raw artifacts without changing them. The full [training-model table](data/four_tabular_state_training_models.csv), [240 training episodes](data/four_tabular_state_training_episodes.csv), [240 frozen episodes](data/four_tabular_state_frozen_episodes.csv) and [paired results](data/four_tabular_state_paired_results.csv) link each row to its original `Saved/Experiments/Run_*` directory. Per-Run contract logs and incremental indexes are under `Saved/FourTabularStateV1V2_Protocol2/`.
+
+The engine DLL SHA-256 was `1A0896E1936F7DF623FE495DC9601EE5187DCAD305B1B29AEEE61FE531B437DD` throughout. Training Runs 12400–12408 and frozen Runs 12500–12579 recorded source Git SHA `ec2e4d6d2d491e8b98d9af5f24115a53e078e85f`; later Runs recorded validator-only source SHA `700c1e53d20a18f122fc7a91fe63992c801152d5`. The actual UE binary, map hash `7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772`, scenario JSON hash `2C1E348B8E4C9A29E170298443029F050C404E7E219DEA1D72F7138ACF519A5A` and protocol hash `C17B9027F90C16E4B3F1282D5D0455987D620E1F55CD026CBC73CA291630139F` were constant. The runtime C++ did not change between these two recorded Git revisions; the later commit changed validation of rounded *printed* observations and read-only resume authorization. The preexisting untracked `Exports/` directory appears in some UE manifests as Git status; no tracked simulation source was dirty during a Run.
+
+### Frozen GoalReached at episode 10
+
+Each cell below is the number of GoalReached outcomes on the **same five development EpisodeSeeds**, v1/v2. The training transition counts differ despite equal natural-episode budgets. Each row is one paired independent training seed, not five training replicates.
+
+| Algorithm | Training seed | Training Runs v1/v2 | Goals v1/v2 of 5 | Training transitions v1/v2 |
+| --- | ---: | --- | ---: | ---: |
+| Episodic return | 16020 | 12400/12401 | 0/0 | 416/378 |
+| Episodic return | 16021 | 12408/12409 | 1/0 | 629/788 |
+| Episodic return | 16022 | 12416/12417 | 0/0 | 473/571 |
+| TD Q-Learning | 16020 | 12402/12403 | 0/0 | 178/311 |
+| TD Q-Learning | 16021 | 12410/12411 | 0/0 | 200/427 |
+| TD Q-Learning | 16022 | 12418/12419 | 2/1 | 498/486 |
+| SARSA | 16020 | 12404/12405 | 0/0 | 375/297 |
+| SARSA | 16021 | 12412/12413 | 0/0 | 200/471 |
+| SARSA | 16022 | 12420/12421 | 3/0 | 497/590 |
+| Double Q-Learning | 16020 | 12406/12407 | 5/0 | 294/627 |
+| Double Q-Learning | 16021 | 12414/12415 | 0/1 | 653/371 |
+| Double Q-Learning | 16022 | 12422/12423 | 0/1 | 311/566 |
+
+All initialized episode-0 policies had **0/5 GoalReached** on their five evaluation seeds. At episode 10, v1/v2 total goals were Episodic 1/0, TD 2/1, SARSA 3/0 and Double Q 5/2, each out of 15 evaluation episodes across three trained models. These counts do **not** show improved goal reliability from v2. The Double Q paired differences were −5, +1 and +1 goals; selecting only its successful v1 seed would also misrepresent its instability. Mean frozen returns over the three models were Episodic −0.602/−0.204, TD −0.246/−0.124, SARSA −0.388/−0.141 and Double Q −0.277/−0.278 for v1/v2. A higher return in v2 is not evidence of goal navigation: v2 policies had 35 natural Timeouts across the four methods versus 4 for v1, and some returns reflect physical drone crashes. The full terminal categories and action counts are in the source-linked frozen table.
+
+### State use, cover and diversity
+
+Across the 12 trained models per encoding, v1 visited a mean 131.8 distinct decision keys per model, while v2 visited 36.7. This is **observed** cardinality on these trajectories: v2's coarse goal distance/direction merges some v1 positions despite adding drone and visibility bits. The v1 decision logs contained 265 within-model keys visited with both `cover_between=0` and `1`; v2 contained zero such keys by construction and as observed. V2 logged 2,602 protected decisions across its 12 models versus 881 for v1. This is consistent with substantially more time spent behind cover, but it does not establish that the agent learned when to leave cover. The [model table](data/four_tabular_state_training_models.csv) also gives action counts, Q-table entries, state visits and each frozen model's action distribution; [raw decision logs](../Saved/Logs/) retain per-decision Q(goal/cover/random) and chosen action.
+
+At episode 0, each model's five development EpisodeSeeds produced one identical step-trace hash. At episode 10, nine models still had one hash across all five seeds, while 15 models had five distinct hashes. Thus different seed labels do sometimes yield distinct realized trajectories after learning, but five labels cannot be assumed to provide five independent physical threat conditions. The protected/exposed alias finding is directly observed; its causal contribution to frozen performance remains unresolved because v2 simultaneously changes goal-position resolution, visitation, action choices and actual transition counts.
+
+## Verification and decision
+
+UE 5.8 Development build and DSim Automation 26/26 passed for the unchanged experiment DLL before the pilot. Python regressions were rerun after the precision-validator correction: 99/99 PASS. The study runner independently checked source/scenario/map/protocol hashes, exact natural episode and transition counts, speed, checkpoint hashes and zero frozen updates for every Run; all method-specific and decision-identity validators passed. `git diff --check` passes for the reviewed source/report changes. Historical Runs, old v1 checkpoints, `L_TestMap`, the scenario and `Exports/` were not modified. Final holdouts 19900 and 29900 were unused.
+
+**Decision:** v2 resolves the documented exposed/protected v1 alias case, and all four tactical adapters support v2 with checkpoint and runtime contracts. The full bounded pilot completed. It did **not** improve frozen GoalReached reliability in this fixed-scene, three-seed study; several v2 policies instead remained protected until Timeout. Longer training alone is not justified by these data. The next scientific priority is to establish independent, physically meaningful drone-threat diversity and to examine v2's coarser goal-position information and leave-cover decisions under a separately predeclared protocol. No 30- or 300-episode follow-up is authorized automatically.
