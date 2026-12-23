@@ -140,6 +140,7 @@ def main() -> None:
     parser.add_argument("--tactical-tabular-episodic-v1", action="store_true", help="Opt-in complete-return Episodic learner on frozen Pair 0 tactical route")
     parser.add_argument("--tactical-tabular-timeout-probe", action="store_true", help="Separate one-episode real-world-timer diagnostic with slow bot and inactive drone")
     parser.add_argument("--four-tabular-tactical-pilot", action="store_true", help="Guarded predeclared ten-natural-episode four-method comparison")
+    parser.add_argument("--four-tabular-speed-sweep", action="store_true", help="Guarded scripted one-episode Tactical Medium V2 speed diagnostic")
     parser.add_argument("--memory-audit", action="store_true")
     parser.add_argument("--suspend-output-log-history", action="store_true")
     parser.add_argument("--memory-headroom-gb", type=float, default=0)
@@ -203,6 +204,27 @@ def main() -> None:
                              args.fixed_actions is not None and args.shared_q is False)
     tactical_tabular_probe = any((args.tactical_tabular_td_v1, args.tactical_tabular_sarsa_v1,
                                   args.tactical_tabular_double_q_v1, args.tactical_tabular_episodic_v1))
+    if args.four_tabular_speed_sweep:
+        sweep_path = ROOT / 'Python/DSimBridge/configs/four_tabular_speed_sweep_v1.json'
+        sweep = json.loads(sweep_path.read_text(encoding='utf-8'))
+        sweep_hash = hashlib.sha256(sweep_path.read_bytes()).hexdigest().upper()
+        if (args.config_sha256 != sweep_hash or args.tactical_bot_speed not in sweep['speeds_cm_s'] or
+            args.scripted_policy not in sweep['controls'] or args.scenario_seed != sweep['stage1_episode_seed'] or
+            args.episodes != 1 or args.benchmark_arenas != args.pair_limit or args.pair_limit != 1 or
+            not args.all_pairs_rl or args.only_pair is not None or args.save_training or args.shared_q or
+            tactical_tabular_probe or args.difficulty != 'Medium' or args.difficulty_pairs != '0' or
+            args.time_scale != 1 or args.fixed_simulation_fps != 60 or args.fixed_clock_mode != 'paced' or
+            args.reward_version != 2 or args.observation_version != 2 or not args.stable_cover or
+            not args.drone_physical_collision or not args.autonomous_hornbeam_probe or
+            not args.drone_local_avoidance_probe or not args.autonomous_cover_attack_probe or
+            not args.autonomous_exposed_route_probe or not args.tactical_goal_v2 or
+            args.tactical_goal_distance_cm != 3000 or args.tactical_lateral_offset_cm != 600 or
+            args.attack_dive_version != 2 or not args.deterministic_bt_service or
+            not args.quantize_fixed_timers or not args.quantize_nav_block_detection or
+            not args.exact_episode_limit or not args.trace_fixed_steps or not args.trace_navigation or
+            hashlib.sha256((ROOT / sweep['map']).read_bytes()).hexdigest().upper() != sweep['map_sha256'] or
+            hashlib.sha256((ROOT / sweep['scenario_config']).read_bytes()).hexdigest().upper() != sweep['scenario_sha256']):
+            parser.error('Four-tabular speed sweep requires the frozen one-pair scripted physical profile')
     if args.four_tabular_tactical_pilot:
         pilot_config = ROOT / 'Python/DSimBridge/configs/four_tabular_tactical_v1.json'
         pilot_hash = hashlib.sha256(pilot_config.read_bytes()).hexdigest().upper()
@@ -283,7 +305,8 @@ def main() -> None:
     if args.tactical_goal_v2 and not (math.isfinite(args.tactical_goal_distance_cm) and 1200 <= args.tactical_goal_distance_cm <= 5000):
         parser.error('Tactical goal distance must be 1200..5000 cm')
     if args.tactical_bot_speed is not None and (not args.autonomous_cover_attack_probe or not math.isfinite(args.tactical_bot_speed) or
-                                                not -1 <= args.tactical_bot_speed <= 600):
+                                                not (-1 <= args.tactical_bot_speed <= 600 or
+                                                     args.four_tabular_speed_sweep and args.tactical_bot_speed in (700, 800))):
         parser.error('Tactical bot speed requires autonomous cover attack and -1..600 cm/s')
     if args.tactical_lateral_offset_cm != 0 and (not args.tactical_goal_v2 or not math.isfinite(args.tactical_lateral_offset_cm) or
                                                  abs(args.tactical_lateral_offset_cm) > 1000):
@@ -623,6 +646,7 @@ def main() -> None:
         "tactical_tabular_double_q_v1": args.tactical_tabular_double_q_v1,
         "tactical_tabular_episodic_v1": args.tactical_tabular_episodic_v1,
         "tactical_tabular_timeout_probe": args.tactical_tabular_timeout_probe,
+        "four_tabular_speed_sweep": args.four_tabular_speed_sweep,
         "four_tabular_tactical_pilot": args.four_tabular_tactical_pilot,
         "memory_audit": args.memory_audit,
         "suspend_output_log_history": args.suspend_output_log_history,
