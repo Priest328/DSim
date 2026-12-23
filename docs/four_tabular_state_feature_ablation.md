@@ -25,6 +25,6 @@ The recorded Run_11605 exposed/protected pair maps to the same A key and differe
 
 The new encodings are opt-in through DSimTacticalStateEncodingVersion=3|4|5. Checkpoint metadata retains the exact encoding version, and mismatched loads are rejected. The four algorithm update rules and the legacy default remain unchanged. UE 5.8 Development build and DSim Automation 38/38 passed after the C++ encoder changes. Python regression 102/102 passed.
 
-The first physical diagnostic Run_12800 completed one natural episode and six executed actions, but the diagnostic runner omitted the full-checkpoint identity flag. It is retained as a failed qualification attempt. Corrected qualification uses fresh Runs 12840–12852 and 12860–12871.
+The first physical diagnostic Run_12800 completed one natural episode and six executed actions, but the diagnostic runner omitted the full-checkpoint identity flag. It is retained as a failed qualification attempt. Corrected qualification uses fresh Runs 12840–12852 and 12860–12871. Its first pass reached all 12 training/frozen pairs but stopped on an overly strict bytewise same-seed checkpoint comparison: the full checkpoint embeds RunId and episode wall time. The replay has identical transition, step and event traces; semantic table and RNG comparison is checked separately.
 
 Runtime decision, transition, checkpoint and frozen qualification is pending. **No ablation learning run is authorized until that gate passes.** The protocol, RunIds, complete paired results and mechanistic interpretation will be added after qualification.
