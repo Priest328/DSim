@@ -1,0 +1,7 @@
+{
+  "tacticalStateEncodingVersion": 1,
+  "numSections": 100,
+  "numLanes": 25,
+  "laneHalfWidth": 8000,
+  "allStates": []
+}
