@@ -18,7 +18,7 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run_one(run_id, speed, policy, seed, protocol_hash):
+def run_one(run_id, speed, policy, seed, protocol_hash, stage1=True):
     run = ROOT / f"Saved/Experiments/Run_{run_id}"
     if run.exists() and run_id != 11000:
         raise RuntimeError(f"Refusing existing Run_{run_id}")
@@ -26,8 +26,10 @@ def run_one(run_id, speed, policy, seed, protocol_hash):
     index = args.index("--only-pair")
     del args[index:index + 2]
     args += ["--all-pairs-rl", "--scripted-policy", policy, "--time-scale", "1", "--tactical-bot-speed", str(speed),
-             "--four-tabular-speed-sweep", "--tactical-sight-audit", "--attack-dive-audit",
+             "--tactical-sight-audit", "--attack-dive-audit",
              "--config-sha256", protocol_hash, "--scenario-seed", str(seed), "--episodes", "1", "--timeout", "150"]
+    if stage1:
+        args.append("--four-tabular-speed-sweep")
     if not run.exists():
         log_path = OUT / f"Run_{run_id}_runner.log"
         with log_path.open("w", encoding="utf-8") as handle:
