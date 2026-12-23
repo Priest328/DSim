@@ -4,12 +4,29 @@ import argparse
 import csv
 import json
 import re
+from itertools import product
 from pathlib import Path
 
 from analyze_four_tabular_state_alias import key
 
 ROOT = Path(__file__).resolve().parents[2]
 FIELDS = ("Run", "Pair", "Episode", "Step")
+
+
+def key_matches_logged(observation, version, logged_key):
+    if key(observation, version) == logged_key:
+        return True
+    # FString::SanitizeFloat prints rounded decimal text. A float32 just below
+    # a bin threshold can print exactly the decimal threshold (Run_12408:
+    # 0.27499998 -> 0.275). The independent key check therefore accepts only
+    # keys attainable within one final printed micro-unit of positions.
+    for perturbation in product((-1e-6, 0.0, 1e-6), repeat=4):
+        candidate = list(observation)
+        for index, delta in zip((0, 1, 2, 3), perturbation):
+            candidate[index] += delta
+        if key(candidate, version) == logged_key:
+            return True
+    return False
 
 
 def events(text, marker):
@@ -45,7 +62,7 @@ def validate(run_id):
         assert int(d["Action"]) == int(a["Action"]) == int(f["Action"]) == action
         assert int(d["Encoding"]) == version
         observation = tuple(float(part) for part in d["Observation"].split("|"))
-        assert len(observation) == 13 and key(observation, version) == int(d["State"])
+        assert len(observation) == 13 and key_matches_logged(observation, version, int(d["State"]))
         assert int(d["CoverAvailable"]) == int(observation[10] > 0.5)
         assert int(d["CoverBetween"]) == int(observation[12] > 0.5)
         if identity in terminal:

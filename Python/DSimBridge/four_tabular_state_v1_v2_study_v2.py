@@ -14,6 +14,8 @@ from four_tabular_tactical_pilot import ROOT, RUNNER, ALGOS, VALIDATORS, common
 
 CONFIG = ROOT / "Python/DSimBridge/configs/four_tabular_state_v1_v2_400_v2.json"
 OUT = ROOT / "Saved/FourTabularStateV1V2_Protocol2"
+BASE_SOURCE_SHA = "ec2e4d6d2d491e8b98d9af5f24115a53e078e85f"
+ENGINE_DLL_SHA = "1a0896e1936f7df623fe495dc9601ee5187dcad305b1b29aeee61fe531b437dd"
 
 
 def sha(path):
@@ -64,7 +66,11 @@ def verify(run, seed, training, config_hash, state_version, model_hash=None):
     assert summary["TabularStateEncoding"] == f"ObservationV2_SharedQStateV{state_version}"
     assert "-DSimTacticalBotSpeedCmS=400.0" in manifest["command"] or "-DSimTacticalBotSpeedCmS=400" in manifest["command"]
     assert summary["Complete"] and summary["ErrorCount"] == 0
-    assert manifest["git_sha"] == SOURCE_SHA, f"Run_{rid}: source revision"
+    # A read-only validator precision correction was committed after the first
+    # eight complete models. The engine DLL and scenario remain byte-identical;
+    # retain both exact Git revisions in the result table.
+    assert manifest["git_sha"] in (BASE_SOURCE_SHA, SOURCE_SHA), f"Run_{rid}: source revision"
+    assert manifest["sha256"]["Binaries\\Win64\\UnrealEditor-DSim.dll"] == ENGINE_DLL_SHA
     assert summary["CompletedEpisodes"] == len(episode_rows) == (10 if training else 1)
     assert summary["ExecutedActions"] == len(transition_rows) > 0
     assert summary["TacticalTabularV1Updates"] == (len(transition_rows) if training else 0)
@@ -102,6 +108,7 @@ def main():
     config_hash = sha(CONFIG).upper()
     global SOURCE_SHA
     SOURCE_SHA = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    assert sha(ROOT / "Binaries/Win64/UnrealEditor-DSim.dll") == ENGINE_DLL_SHA
     assert subprocess.run(["git", "diff", "--quiet"], cwd=ROOT).returncode == 0
     assert subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0
     if "--preflight" in sys.argv:
