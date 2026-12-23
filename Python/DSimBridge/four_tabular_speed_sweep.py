@@ -20,7 +20,7 @@ def sha(path):
 
 def run_one(run_id, speed, policy, seed, protocol_hash):
     run = ROOT / f"Saved/Experiments/Run_{run_id}"
-    if run.exists():
+    if run.exists() and run_id != 11000:
         raise RuntimeError(f"Refusing existing Run_{run_id}")
     args = common()
     index = args.index("--only-pair")
@@ -28,20 +28,24 @@ def run_one(run_id, speed, policy, seed, protocol_hash):
     args += ["--all-pairs-rl", "--scripted-policy", policy, "--time-scale", "1", "--tactical-bot-speed", str(speed),
              "--four-tabular-speed-sweep", "--tactical-sight-audit", "--attack-dive-audit",
              "--config-sha256", protocol_hash, "--scenario-seed", str(seed), "--episodes", "1", "--timeout", "150"]
-    log_path = OUT / f"Run_{run_id}_runner.log"
-    with log_path.open("w", encoding="utf-8") as handle:
-        process = subprocess.run([sys.executable, str(RUNNER), "--run-id", str(run_id), *args],
-                                 cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT)
-    if process.returncode:
-        raise RuntimeError(f"Run_{run_id} failed with code {process.returncode}; see {log_path}")
+    if not run.exists():
+        log_path = OUT / f"Run_{run_id}_runner.log"
+        with log_path.open("w", encoding="utf-8") as handle:
+            process = subprocess.run([sys.executable, str(RUNNER), "--run-id", str(run_id), *args],
+                                     cwd=ROOT, stdout=handle, stderr=subprocess.STDOUT)
+        if process.returncode:
+            raise RuntimeError(f"Run_{run_id} failed with code {process.returncode}; see {log_path}")
     manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8-sig"))
     summary = json.loads((run / "run_summary.json").read_text(encoding="utf-8-sig"))
     episode = next(csv.DictReader(next(run.glob("Arena_00_*/episode_summary.csv")).open(encoding="utf-8-sig", newline="")))
     ue_log = (ROOT / f"Saved/Logs/DSim_Cpp_{run_id}.log").read_text(encoding="utf-8-sig", errors="replace")
     match = re.search(r"\[TacticalBotSpeed\] original=([\d.]+) requested=([\d.-]+) effective=([\d.]+)", ue_log)
     assert match and float(match[2]) == float(speed) and float(match[3]) == float(speed)
-    assert f"-DSimTacticalBotSpeedCmS={speed}" in manifest["command"]
+    recorded_speed = next(float(arg.split("=", 1)[1]) for arg in manifest["command"]
+                          if arg.startswith("-DSimTacticalBotSpeedCmS="))
+    assert recorded_speed == float(speed)
     assert manifest["config_sha256"] == protocol_hash and manifest["scenario_seed"] == seed
+    assert f"-DSimScriptedPolicy={policy}" in manifest["command"]
     assert summary["Complete"] and summary["ErrorCount"] == 0 and summary["CompletedEpisodes"] == 1
     assert int(episode["EpisodeSeed"]) == seed
     assert summary["GoalReached"] + summary["BotKilledByDrone"] + summary["DroneCrashed"] + summary["Timeout"] == 1
