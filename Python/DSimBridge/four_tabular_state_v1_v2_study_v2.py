@@ -121,7 +121,7 @@ def main():
                     "--save-training", "--algorithm-source", str(source), flag,
                     "--tactical-bot-speed", "400", "--tactical-sight-audit",
                     "--tactical-state-encoding-version", str(state_version), "--tactical-decision-trace",
-                    "--four-tabular-state-v1-v2", "--config-sha256", config_hash,
+                    "--four-tabular-state-v1-v2-protocol2", "--config-sha256", config_hash,
                     "--checkpoint-identity", f"FourTabularStateV1V2_Encoding{state_version}"]
             run = run_or_verify(training_id, args)
             summary, manifest, episodes, transitions = verify(run, seed, True, config_hash, state_version)
