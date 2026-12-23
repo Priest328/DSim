@@ -1,0 +1,18 @@
+{
+  "DSim_Thesis_ALL_CSV_AND_TABLES.zip": {
+    "entries": 43496,
+    "sources_checked": 43494,
+    "source_mismatches": [],
+    "possible_secret_hits": [],
+    "crc_pass": true,
+    "zip_sha256": "e6f20bbb5c9f99f4021eeb8efbb549c2d0d3ad748e41f76e4ae684b9f0d4b72b"
+  },
+  "DSim_Thesis_Essential_Evidence.zip": {
+    "entries": 514,
+    "sources_checked": 512,
+    "source_mismatches": [],
+    "possible_secret_hits": [],
+    "crc_pass": true,
+    "zip_sha256": "91fda31010318ddbd3b9c921d35cfbc8e20ed8427c6a6c335934b5bcd9c23413"
+  }
+}

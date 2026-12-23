@@ -1,0 +1,16 @@
+{
+  "tables": 43424,
+  "csv": 43424,
+  "bytes": 549437992,
+  "zip_sha256": "e6f20bbb5c9f99f4021eeb8efbb549c2d0d3ad748e41f76e4ae684b9f0d4b72b",
+  "missing_or_unreadable": [],
+  "historical_archives": [
+    "DSim_Thesis_Functional_Validation.zip",
+    "DSim_Thesis_Functional_Validation_Closure.zip",
+    "Exports/DSim_Thesis_300Episode_FinalResults.zip",
+    "Exports/DSim_Thesis_Historical_Experiments.zip",
+    "Saved/ReliabilityValidation/Hybrid/FourArena.zip",
+    "Saved/ReliabilityValidation/Hybrid/Scaling.zip",
+    "Saved/ThesisFinalResults/DSim_Thesis_Final_Experiments.zip"
+  ]
+}

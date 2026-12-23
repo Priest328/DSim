@@ -1,0 +1,5 @@
+﻿method,update_rule,storage,update_trigger,source
+Episodic return,"Complete natural episode discounted returns; historical Q clamp [-1,1]",one table,natural episode,docs/four_tabular_algorithms_integration.md
+TD Q-Learning,"Q += alpha*(r + gamma*max_a Q(next,a) - Q); terminal bootstrap=0",one table,finalized transition,docs/four_tabular_algorithms_integration.md
+SARSA,"Q += alpha*(r + gamma*Q(next,actual next behavior action) - Q)",one table,finalized transition plus selected next action,docs/four_tabular_algorithms_integration.md
+Double Q-Learning,Seeded update of one table; other table evaluates selected next action,two tables,finalized transition,docs/four_tabular_algorithms_integration.md

@@ -1,0 +1,6 @@
+﻿claim,run_ids,observed_result,limitation,source_report
+400 cm/s direct,"11006,11100-11111",BotKilledByDrone,one effective fixed physical condition,docs/four_tabular_scenario_discrimination_study.md
+400 cm/s cover only,"11007,11100-11111",Timeout at 65 s,"defensive reference, not successful navigation",docs/four_tabular_scenario_discrimination_study.md
+400 cm/s CoverThenGoal,"11008,11100-11111",GoalReached and physical AttackBlocked,not an independently learned policy,docs/four_tabular_scenario_discrimination_study.md
+State v1 alias,11600-11839,21 distinct keys in 71 run/key records mix cover conditions,finalized-next observation linked to next action; decision-time instrumentation in later study,docs/four_tabular_400_30episode_stability.md
+Ablation A/B/C/D,12900-13239,B sometimes improves cover-to-goal; C/D 0 goals,3 training seeds and unequal transitions,docs/four_tabular_state_feature_ablation.md

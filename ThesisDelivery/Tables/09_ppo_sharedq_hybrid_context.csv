@@ -1,0 +1,6 @@
+﻿method,physical_arenas,implementation,learning_protocol,training_run_id,frozen_run_ids,limitation
+PPO,single,parameterized actor-critic; Gym bridge,natural_episode_rollout_v1,10103,10210-10214,one training seed; no cross-method superiority inference
+Shared-Q v1,single,TD Q on state v1,episode_boundary_v1,10101,10200-10204,one training seed; success ceiling in development controls
+Shared-Q v2,single,TD Q on threat-aware state v2,episode_boundary_v1,10102,10205-10209,different state and transition count from v1
+Hybrid Shared-Q v1,four,central TD Q from four physical arenas,episode-boundary barrier,10104,10215-10219,arena experience distributions differ
+Hybrid Shared-Q v2,four,central TD Q from four physical arenas,episode-boundary barrier,10105,10220-10224,arena experience distributions differ

@@ -1,0 +1,4 @@
+﻿arenas,accepted_actions_per_run,mean_actions_per_active_s,ci95_low,ci95_high,paired_active_wall_ratio_vs_1,caveat
+1,120,22.84,21.41,24.28,1.0,uncapped GoalOnly scripted; not equal physics work
+2,120,41.04,39.65,42.44,1.799,uncapped GoalOnly scripted; not equal physics work
+4,120,76.02,71.74,80.31,3.33,uncapped GoalOnly scripted; not equal physics work

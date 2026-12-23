@@ -1,0 +1,6 @@
+﻿run_id,configuration,natural_episodes,environment_transitions,algorithm_updates_or_optimizer_steps,goal_reached_training,bot_killed_training,drone_crashed_training,timeout_training,training_wall_s,frozen_goal_of_5,frozen_death_of_5,frozen_crash_of_5,frozen_timeout_of_5,mean_frozen_return,source
+10101,q_v1_single,300,16397,16397,219,39,11,31,8564.18,5,0,0,0,1.05906,Saved/ThesisOvernight/training_runs.csv; Saved/ThesisOvernight/evaluation_runs.csv; Saved/Experiments/Run_10101/run_summary.json
+10102,q_v2_single,300,13965,13965,212,51,11,26,7355.56,2,0,0,3,0.40642,Saved/ThesisOvernight/training_runs.csv; Saved/ThesisOvernight/evaluation_runs.csv; Saved/Experiments/Run_10102/run_summary.json
+10103,ppo_single,300,5084,950,254,32,14,0,5173.17,5,0,0,0,1.05921,Saved/ThesisOvernight/training_runs.csv; Saved/ThesisOvernight/evaluation_runs.csv; Saved/Experiments/Run_10103/run_summary.json
+10104,hybrid_v1_four,300,19942,19942,147,70,24,59,4184.67,3,2,0,0,0.34088,Saved/ThesisOvernight/training_runs.csv; Saved/ThesisOvernight/evaluation_runs.csv; Saved/Experiments/Run_10104/run_summary.json
+10105,hybrid_v2_four,300,14028,14028,217,45,12,26,3304.79,4,1,0,0,0.65498,Saved/ThesisOvernight/training_runs.csv; Saved/ThesisOvernight/evaluation_runs.csv; Saved/Experiments/Run_10105/run_summary.json

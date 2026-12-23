@@ -1,0 +1,8 @@
+﻿module,role,source
+Unreal World and fixed-step manager,"Physical simulation, natural episode lifecycle, per-pair telemetry",Source/DSim/AI/Training/DSimSimulationManager.cpp
+Bot AI and navigation,Behavior Tree action execution and MoveTo,Source/DSim/
+Drone AI,"StateTree, AttackDive V2, swept collision and source-attributed damage",Source/DSim/Character/Drone/
+Observation/Reward v2,Agent observations and attributable terminal rewards,Source/DSim/AI/Training/
+Tabular tactical adapters,"Episodic, TD, SARSA, Double Q on identical state encoding",docs/four_tabular_algorithms_integration.md
+Shared-Q/Hybrid,Episode-boundary synchronized global Q for 1/2/4 physical arenas,docs/hybrid_medium_integration.md
+Gym/PPO bridge,Natural terminal collector and SB3 optimizer,docs/ppo_terminal_collector_contract.md
