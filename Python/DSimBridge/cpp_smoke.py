@@ -147,6 +147,8 @@ def main() -> None:
     parser.add_argument("--four-tabular-tactical-400-30-v1", action="store_true", help="Guarded 400 cm/s thirty-natural-episode stability study")
     parser.add_argument("--four-tabular-state-v1-v2", action="store_true", help="Guarded 400 cm/s ten-episode paired state-encoding comparison")
     parser.add_argument("--four-tabular-state-v1-v2-protocol2", action="store_true", help="Guarded corrected-source paired state comparison")
+    parser.add_argument("--four-tabular-feature-ablation-v1", action="store_true",
+                        help="Guarded ten-episode A/B/C/D tactical feature ablation")
     parser.add_argument("--four-tabular-speed-sweep", action="store_true", help="Guarded scripted one-episode Tactical Medium V2 speed diagnostic")
     parser.add_argument("--memory-audit", action="store_true")
     parser.add_argument("--suspend-output-log-history", action="store_true")
@@ -278,6 +280,19 @@ def main() -> None:
             hashlib.sha256((ROOT / study['map']).read_bytes()).hexdigest().upper() != study['map_sha256'] or
             hashlib.sha256((ROOT / study['scenario_config']).read_bytes()).hexdigest().upper() != study['scenario_sha256']):
             parser.error('Four-tabular state comparison requires its frozen ten-episode physical profile')
+    if args.four_tabular_feature_ablation_v1:
+        study_path = ROOT / 'Python/DSimBridge/configs/four_tabular_feature_ablation_v1.json'
+        study = json.loads(study_path.read_text(encoding='utf-8'))
+        if (not (args.tactical_tabular_td_v1 or args.tactical_tabular_double_q_v1) or
+            args.tactical_tabular_sarsa_v1 or args.tactical_tabular_episodic_v1 or
+            args.episodes != 10 or args.scenario_seed not in study['training_seeds'] or
+            not args.save_training or args.evaluation_table is not None or args.resume_checkpoint is not None or
+            args.drone_crash_probe or args.tactical_tabular_timeout_probe or args.tactical_bot_speed != 400 or
+            args.tactical_state_encoding_version not in (1, 3, 4, 5) or not args.tactical_decision_trace or
+            args.config_sha256 != hashlib.sha256(study_path.read_bytes()).hexdigest().upper() or
+            hashlib.sha256((ROOT / study['map']).read_bytes()).hexdigest().upper() != study['map_sha256'] or
+            hashlib.sha256((ROOT / study['scenario_config']).read_bytes()).hexdigest().upper() != study['scenario_sha256']):
+            parser.error('Feature ablation requires its frozen ten-episode physical profile')
     if args.tactical_tabular_timeout_probe and (not tactical_tabular_probe or args.episodes != 1 or
                                                args.drone_crash_probe or not args.save_training):
         parser.error('Tactical timeout probe requires one training episode with one tactical tabular learner')
