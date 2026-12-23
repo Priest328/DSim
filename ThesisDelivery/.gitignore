@@ -1,3 +1,4 @@
 Archives/*.zip
 Archives/*.zip.sha256
 tools/__pycache__/
+.coverage_current
