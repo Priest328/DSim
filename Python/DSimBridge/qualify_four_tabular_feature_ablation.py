@@ -67,18 +67,19 @@ def main():
     assert subprocess.run(["git", "diff", "--quiet"], cwd=ROOT).returncode == 0
     assert subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0
     assert all(not (ROOT / f"Saved/Experiments/Run_{rid}").exists()
-               for rid in [*range(12800, 12813), *range(12820, 12832)])
+               for rid in [*range(12840, 12853), *range(12860, 12872)])
     OUT.mkdir(parents=True, exist_ok=True)
     records = []
     for version in (3, 4, 5):
         for algo_index, (algorithm, source, flag) in enumerate(ALGOS):
             index = (version - 3) * 4 + algo_index
-            training_id, evaluation_id = 12800 + index, 12820 + index
+            training_id, evaluation_id = 12840 + index, 12860 + index
             base = ["--scenario-seed", str(SEED), "--episodes", "1", "--timeout", "180",
                     "--algorithm-source", str(source), flag, "--tactical-bot-speed", "400",
                     "--tactical-state-encoding-version", str(version), "--tactical-decision-trace",
                     "--tactical-sight-audit"]
-            train = run(training_id, [*base, "--save-training"])
+            train = run(training_id, [*base, "--save-training", "--checkpoint-identity",
+                                      f"FeatureAblation_Encoding{version}"])
             manifest, _, _, transitions = check(train, version, True)
             checkpoint = next(train.glob("Arena_00_*/checkpoint_ep_001.json"))
             model_hash = sha(checkpoint)
@@ -91,15 +92,16 @@ def main():
                                 evaluation_run_id=evaluation_id, transitions=len(transitions),
                                 model_sha256=model_hash, source_git_sha=manifest["git_sha"]))
             print(f"PASS {algorithm} encoding {version}: Runs {training_id}/{evaluation_id}", flush=True)
-    replay_id = 12812
+    replay_id = 12852
     td_source, td_flag = ALGOS[1][1:]
     replay = run(replay_id, ["--scenario-seed", str(SEED), "--episodes", "1", "--timeout", "180",
                              "--algorithm-source", str(td_source), td_flag, "--tactical-bot-speed", "400",
                              "--tactical-state-encoding-version", "3", "--tactical-decision-trace",
-                             "--tactical-sight-audit", "--save-training"])
+                             "--tactical-sight-audit", "--save-training",
+                             "--checkpoint-identity", "FeatureAblation_Encoding3"])
     check(replay, 3, True)
     for name in ("transition_trace.csv", "step_trace.csv", "event_trace.csv"):
-        assert sha(replay / name) == sha(ROOT / "Saved/Experiments/Run_12801" / name)
+        assert sha(replay / name) == sha(ROOT / "Saved/Experiments/Run_12841" / name)
     assert sha(next(replay.glob("Arena_00_*/checkpoint_ep_001.json"))) == records[1]["model_sha256"]
     contract("td_q_learning", replay_id)
     (OUT / "qualification_index.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
