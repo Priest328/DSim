@@ -141,6 +141,7 @@ def main() -> None:
     parser.add_argument("--tactical-tabular-timeout-probe", action="store_true", help="Separate one-episode real-world-timer diagnostic with slow bot and inactive drone")
     parser.add_argument("--four-tabular-tactical-pilot", action="store_true", help="Guarded predeclared ten-natural-episode four-method comparison")
     parser.add_argument("--four-tabular-tactical-400-v3", action="store_true", help="Guarded 400 cm/s ten-episode four-method comparison")
+    parser.add_argument("--four-tabular-tactical-400-30-v1", action="store_true", help="Guarded 400 cm/s thirty-natural-episode stability study")
     parser.add_argument("--four-tabular-speed-sweep", action="store_true", help="Guarded scripted one-episode Tactical Medium V2 speed diagnostic")
     parser.add_argument("--memory-audit", action="store_true")
     parser.add_argument("--suspend-output-log-history", action="store_true")
@@ -243,6 +244,16 @@ def main() -> None:
             hashlib.sha256((ROOT / pilot['map']).read_bytes()).hexdigest().upper() != pilot['map_sha256'] or
             hashlib.sha256((ROOT / pilot['scenario_config']).read_bytes()).hexdigest().upper() != pilot['scenario_sha256']):
             parser.error('Four-tabular 400 v3 requires its frozen ten-episode physical profile')
+    if args.four_tabular_tactical_400_30_v1:
+        study_path = ROOT / 'Python/DSimBridge/configs/four_tabular_tactical_400_30_v1.json'
+        study = json.loads(study_path.read_text(encoding='utf-8'))
+        if (not tactical_tabular_probe or args.episodes != 30 or args.scenario_seed not in study['training_seeds'] or
+            not args.save_training or args.evaluation_table is not None or args.resume_checkpoint is not None or
+            args.drone_crash_probe or args.tactical_tabular_timeout_probe or args.tactical_bot_speed != 400 or
+            args.config_sha256 != hashlib.sha256(study_path.read_bytes()).hexdigest().upper() or
+            hashlib.sha256((ROOT / study['map']).read_bytes()).hexdigest().upper() != study['map_sha256'] or
+            hashlib.sha256((ROOT / study['scenario_config']).read_bytes()).hexdigest().upper() != study['scenario_sha256']):
+            parser.error('Four-tabular 400 thirty-v1 requires its fresh thirty-episode physical profile')
     if args.tactical_tabular_timeout_probe and (not tactical_tabular_probe or args.episodes != 1 or
                                                args.drone_crash_probe or not args.save_training):
         parser.error('Tactical timeout probe requires one training episode with one tactical tabular learner')
@@ -253,7 +264,7 @@ def main() -> None:
     bounded_tactical_thirty = (args.hybrid_tactical_medium_pilot and
                                (args.shared_q_episode_checkpoints == (10, 30) or args.tactical_hybrid_v1_30_pilot or args.thesis_overnight_300) and
                                valid_tactical_medium_fixed_pilot(args))
-    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload and not args.four_tabular_tactical_pilot and not args.four_tabular_tactical_400_v3:
+    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload and not args.four_tabular_tactical_pilot and not args.four_tabular_tactical_400_v3 and not args.four_tabular_tactical_400_30_v1:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
     if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or (args.benchmark_arenas != 1 and not (args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload)) or
                                            args.difficulty != 'Medium' or (args.drone_crash_probe and not tactical_tabular_probe) or args.drone_map_probe or
@@ -660,6 +671,7 @@ def main() -> None:
         "four_tabular_speed_sweep": args.four_tabular_speed_sweep,
         "four_tabular_tactical_pilot": args.four_tabular_tactical_pilot,
         "four_tabular_tactical_400_v3": args.four_tabular_tactical_400_v3,
+        "four_tabular_tactical_400_30_v1": args.four_tabular_tactical_400_30_v1,
         "memory_audit": args.memory_audit,
         "suspend_output_log_history": args.suspend_output_log_history,
         "memory_headroom_gb": args.memory_headroom_gb,
