@@ -303,7 +303,7 @@ def main() -> None:
     bounded_tactical_thirty = (args.hybrid_tactical_medium_pilot and
                                (args.shared_q_episode_checkpoints == (10, 30) or args.tactical_hybrid_v1_30_pilot or args.thesis_overnight_300) and
                                valid_tactical_medium_fixed_pilot(args))
-    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload and not args.four_tabular_tactical_pilot and not args.four_tabular_tactical_400_v3 and not args.four_tabular_tactical_400_30_v1 and not args.four_tabular_state_v1_v2 and not args.four_tabular_state_v1_v2_protocol2:
+    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload and not args.four_tabular_tactical_pilot and not args.four_tabular_tactical_400_v3 and not args.four_tabular_tactical_400_30_v1 and not args.four_tabular_state_v1_v2 and not args.four_tabular_state_v1_v2_protocol2 and not args.four_tabular_feature_ablation_v1:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
     if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or (args.benchmark_arenas != 1 and not (args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload)) or
                                            args.difficulty != 'Medium' or (args.drone_crash_probe and not tactical_tabular_probe) or args.drone_map_probe or
