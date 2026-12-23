@@ -62,6 +62,8 @@ private:
 	bool bTacticalSarsaV1 = false;
 	bool bTacticalDoubleQV1 = false;
 	bool bTacticalEpisodicV1 = false;
+	int32 TacticalStateEncodingVersion = 1;
+	bool bTacticalDecisionTrace = false;
 	bool bTacticalPending = false;
 	FDSimStepResult TacticalPending;
 	FDSimObservation TacticalSelectedObservation;

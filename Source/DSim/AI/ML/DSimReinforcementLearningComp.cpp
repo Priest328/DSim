@@ -322,6 +322,27 @@ EBotAction UDSimReinforcementLearningComp::RequestTrainingAction()
 	return RequestAction();
 }
 
+FVector UDSimReinforcementLearningComp::GetTacticalQValues(int32 PackedKey) const
+{
+	for (const FDSimRLStateData2D& State : RLData2D.AllStates)
+	{
+		if (State.Key.PackedKey != PackedKey) continue;
+		auto Value = [&State](EBotAction Action) -> float { const auto* Entry = State.FindAction(Action); return Entry ? Entry->QValue : 0.0f; };
+		return FVector(Value(EBotAction::TowardGoal), Value(EBotAction::TowardCover), Value(EBotAction::RandomMove));
+	}
+	return FVector::ZeroVector;
+}
+
+bool UDSimReinforcementLearningComp::SetTacticalStateEncodingVersion(int32 Version)
+{
+	if (Version != 1 && Version != 2) return false;
+	if (RLData2D.TacticalStateEncodingVersion != Version &&
+		(IsEvaluationOnly() || !RuntimeContext.InitialTrainingFile.IsEmpty() || !RLData2D.AllStates.IsEmpty())) return false;
+	bTacticalV1Enabled = true;
+	RLData2D.TacticalStateEncodingVersion = Version;
+	return true;
+}
+
 bool UDSimReinforcementLearningComp::SetTacticalV1Enabled(bool bEnabled)
 {
 	if (!bEnabled) { bTacticalV1Enabled = false; return true; }
@@ -336,7 +357,7 @@ bool UDSimReinforcementLearningComp::SelectTacticalV1Action(const FDSimObservati
 {
 	if (!bTacticalV1Enabled || Observation.SchemaVersion != 2) return false;
 	int32 Packed = 0;
-	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, Packed, 1)) return false;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, Packed, RLData2D.TacticalStateEncodingVersion)) return false;
 	FDSimRLStateKey Key; Key.PackedKey = Packed;
 	FDSimRLStateData2D* State = IsEvaluationOnly() ? FindStateByPacked(Packed) : FindOrAddState(Key);
 	if (!State) { OutAction = EBotAction::TowardGoal; return true; }
@@ -353,8 +374,8 @@ bool UDSimReinforcementLearningComp::ApplyTacticalV1Transition(const FDSimStepRe
 		 Result.Action.DiscreteAction != EBotAction::RandomMove) ||
 		!FMath::IsFinite(Result.Reward)) return false;
 	int32 Packed = 0, NextPacked = 0;
-	if (!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, Packed, 1) ||
-		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextPacked, 1)) return false;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, Packed, RLData2D.TacticalStateEncodingVersion) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextPacked, RLData2D.TacticalStateEncodingVersion)) return false;
 	if (IsEvaluationOnly()) return true;
 	FDSimRLStateKey Key; Key.PackedKey = Packed;
 	FindOrAddState(Key);
@@ -373,7 +394,7 @@ void UDSimReinforcementLearningComp::AddTrainingReward(float Reward)
 
 FString UDSimReinforcementLearningComp::GetAlgorithmName() const
 {
-	if (bTacticalV1Enabled) return TEXT("Episodic_Return_TacticalObservationV1");
+	if (bTacticalV1Enabled) return FString::Printf(TEXT("Episodic_Return_TacticalObservationV%d"), RLData2D.TacticalStateEncodingVersion);
 	const UDSimReinforcementLearningConfig* RLConfig = GetRLConfig();
 	if (RLConfig && RLConfig->StateRepresentationMode == EDSimStateRepresentationMode::TwoDThreatAware)
 	{

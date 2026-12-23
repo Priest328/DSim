@@ -141,6 +141,8 @@ public:
 	bool SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction);
 	bool ApplyTacticalV1Transition(const FDSimStepResult& Result);
 	bool SetTacticalV1Enabled(bool bEnabled);
+	bool SetTacticalStateEncodingVersion(int32 Version);
+	FVector GetTacticalQValues(int32 PackedKey) const;
 	int64 GetTacticalV1Updates() const { return TacticalV1Updates; }
 
 private:

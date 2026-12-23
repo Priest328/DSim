@@ -23,6 +23,7 @@ def check_run(run_id: int, frozen: bool):
     run, log = files(run_id)
     summary = json.loads((run / "run_summary.json").read_text(encoding="utf-8-sig"))
     manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8-sig"))
+    version = manifest.get("tactical_state_encoding_version") or 1
     metrics = json.loads((run / "run_metrics.json").read_text(encoding="utf-8-sig"))
     rows = list(csv.DictReader((run / "transition_trace.csv").open(encoding="utf-8-sig", newline="")))
     episodes = list(csv.DictReader(next(run.glob("Arena_00_*/episode_summary.csv")).open(encoding="utf-8-sig", newline="")))
@@ -32,11 +33,11 @@ def check_run(run_id: int, frozen: bool):
     assert summary["Complete"] and summary["ErrorCount"] == 0
     assert summary["ExecutedActions"] == len(rows)
     assert summary["CompletedEpisodes"] == len(episodes)
-    assert summary["TabularStateEncoding"] == "ObservationV2_SharedQStateV1"
+    assert summary["TabularStateEncoding"] == f"ObservationV2_SharedQStateV{version}"
     assert summary["TacticalTDV1Updates"] == (0 if frozen else len(rows))
     assert all(int(r["pair_index"]) == 0 and int(r["action"]) in (1, 2, 3) for r in rows)
     assert all(r["FinishReason"].endswith(("GoalReached", "BotKilledByDrone", "DroneCrashed", "Timeout"))
-               and r["AlgorithmName"] == "TD_Q_Learning_TacticalObservationV1" for r in episodes)
+               and r["AlgorithmName"] == f"TD_Q_Learning_TacticalObservationV{version}" for r in episodes)
     if frozen:
         assert not updates
         assert manifest["evaluation_table_sha256_before"] == metrics["evaluation_table_sha256_after"]
@@ -44,7 +45,7 @@ def check_run(run_id: int, frozen: bool):
         initial = next(run.glob("Arena_00_*/initial_table_ep_000.json"), None)
         if initial is not None:
             data = json.loads(initial.read_text(encoding="utf-8-sig"))
-            assert data["tacticalStateEncodingVersion"] == 1 and not data["allStates"]
+            assert data["tacticalStateEncodingVersion"] == version and not data["allStates"]
         # UE may exit after flushing the run summary but before flushing its text log.
         # The persisted run-summary counter is the authoritative update count.
         assert len(updates) <= len(rows)
@@ -57,7 +58,7 @@ def check_run(run_id: int, frozen: bool):
             assert int(update_count) == i
         assert sum(int(r["terminated"]) or int(r["truncated"]) for r in rows) == len(episodes)
         for checkpoint in run.glob("Arena_00_*/checkpoint_ep_*.json"):
-            assert json.loads(checkpoint.read_text(encoding="utf-8-sig"))["tacticalStateEncodingVersion"] == 1
+            assert json.loads(checkpoint.read_text(encoding="utf-8-sig"))["tacticalStateEncodingVersion"] == version
     return run, rows
 
 
@@ -75,7 +76,7 @@ def main():
         def qtable(run):
             path = sorted(run.glob("Arena_00_*/training_ep_*.json"))[-1]
             data = json.loads(path.read_text(encoding="utf-8-sig"))
-            assert data["tacticalStateEncodingVersion"] == 1
+            assert data["tacticalStateEncodingVersion"] == (json.loads((run / "manifest.json").read_text(encoding="utf-8-sig")).get("tactical_state_encoding_version") or 1)
             return data["allStates"]
         assert qtable(training) == qtable(replay)
     if args.frozen is not None:

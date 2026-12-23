@@ -16,6 +16,10 @@ void UDSimCppPolicyBackend::Initialize(UDSimBotTrainingAlgorithmComponent* InAlg
 	bTacticalSarsaV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularSarsaV1"));
 	bTacticalDoubleQV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularDoubleQV1"));
 	bTacticalEpisodicV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularEpisodicV1"));
+	FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalStateEncodingVersion="), TacticalStateEncodingVersion);
+	bTacticalDecisionTrace = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalDecisionTrace"));
+	if (TacticalStateEncodingVersion != 1 && TacticalStateEncodingVersion != 2)
+		UE_LOG(LogTemp, Fatal, TEXT("Unsupported tactical state encoding version %d"), TacticalStateEncodingVersion);
 	if (static_cast<int>(bTacticalTDV1) + static_cast<int>(bTacticalSarsaV1) +
 		static_cast<int>(bTacticalDoubleQV1) + static_cast<int>(bTacticalEpisodicV1) > 1)
 		UE_LOG(LogTemp, Fatal, TEXT("Only one tactical tabular algorithm may be selected"));
@@ -23,24 +27,24 @@ void UDSimCppPolicyBackend::Initialize(UDSimBotTrainingAlgorithmComponent* InAlg
 	{
 		UDSimTDQLearningAlgorithmComponent* TD = Cast<UDSimTDQLearningAlgorithmComponent>(Algorithm);
 		if (!TD) UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Expected TD component"));
-		if (!TD->SetTacticalV1Enabled(true)) UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Incompatible state-encoding table"));
+		if (!TD->SetTacticalStateEncodingVersion(TacticalStateEncodingVersion)) UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Incompatible state-encoding table"));
 	}
 	if (bTacticalSarsaV1)
 	{
 		UDSimSarsaAlgorithmComponent* Sarsa = Cast<UDSimSarsaAlgorithmComponent>(Algorithm);
-		if (!Sarsa || !Sarsa->SetTacticalV1Enabled(true))
+		if (!Sarsa || !Sarsa->SetTacticalStateEncodingVersion(TacticalStateEncodingVersion))
 			UE_LOG(LogTemp, Fatal, TEXT("[TacticalSarsaV1] Expected compatible SARSA component/table"));
 	}
 	if (bTacticalDoubleQV1)
 	{
 		auto* DoubleQ = Cast<UDSimDoubleQLearningAlgorithmComponent>(Algorithm);
-		if (!DoubleQ || !DoubleQ->SetTacticalV1Enabled(true))
+		if (!DoubleQ || !DoubleQ->SetTacticalStateEncodingVersion(TacticalStateEncodingVersion))
 			UE_LOG(LogTemp, Fatal, TEXT("[TacticalDoubleQV1] Expected compatible Double Q component/tables"));
 	}
 	if (bTacticalEpisodicV1)
 	{
 		auto* Episodic = Cast<UDSimReinforcementLearningComp>(Algorithm);
-		if (!Episodic || !Episodic->SetTacticalV1Enabled(true))
+		if (!Episodic || !Episodic->SetTacticalStateEncodingVersion(TacticalStateEncodingVersion))
 			UE_LOG(LogTemp, Fatal, TEXT("[TacticalEpisodicV1] Expected compatible Episodic component/table"));
 	}
 	FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), ScriptedPolicy);
@@ -73,11 +77,23 @@ bool UDSimCppPolicyBackend::SelectAction(const FDSimObservation& Observation, co
 	if (bTacticalTDV1 || bTacticalSarsaV1 || bTacticalDoubleQV1 || bTacticalEpisodicV1)
 	{
 		if (Spec.DiscreteActions.Num() != 3 || !ScriptedPolicy.IsEmpty()) return false;
+		int32 DecisionPackedState = 0;
+		if (bTacticalDecisionTrace && !FDSimSynchronizedQCore::StateFromObservation(Observation, DecisionPackedState, TacticalStateEncodingVersion))
+			UE_LOG(LogTemp, Fatal, TEXT("[TacticalDecision] Invalid decision observation"));
+		auto DecisionValues = [this, &DecisionPackedState]() -> FVector
+		{
+			return bTacticalSarsaV1 ? CastChecked<UDSimSarsaAlgorithmComponent>(Algorithm)->GetTacticalQValues(DecisionPackedState) :
+				bTacticalDoubleQV1 ? CastChecked<UDSimDoubleQLearningAlgorithmComponent>(Algorithm)->GetTacticalQValues(DecisionPackedState) :
+				bTacticalEpisodicV1 ? CastChecked<UDSimReinforcementLearningComp>(Algorithm)->GetTacticalQValues(DecisionPackedState) :
+				CastChecked<UDSimTDQLearningAlgorithmComponent>(Algorithm)->GetTacticalQValues(DecisionPackedState);
+		};
+		FVector QAtSelection = FVector::ZeroVector;
 		// SARSA chooses a' before updating the pending transition. The chosen action
 		// is retained and must be the one accepted by the environment.
 		if (bTacticalSarsaV1)
 		{
 			if (!CastChecked<UDSimSarsaAlgorithmComponent>(Algorithm)->SelectTacticalV1Action(Observation, OutAction.DiscreteAction)) return false;
+			if (bTacticalDecisionTrace) QAtSelection = DecisionValues();
 		}
 		else
 		{
@@ -95,12 +111,13 @@ bool UDSimCppPolicyBackend::SelectAction(const FDSimObservation& Observation, co
 				CastChecked<UDSimDoubleQLearningAlgorithmComponent>(Algorithm)->SelectTacticalV1Action(Observation, OutAction.DiscreteAction) :
 				bTacticalEpisodicV1 ? CastChecked<UDSimReinforcementLearningComp>(Algorithm)->SelectTacticalV1Action(Observation, OutAction.DiscreteAction) :
 				CastChecked<UDSimTDQLearningAlgorithmComponent>(Algorithm)->SelectTacticalV1Action(Observation, OutAction.DiscreteAction))) return false;
+			if (bTacticalDecisionTrace) QAtSelection = DecisionValues();
 		}
 		if (bTacticalSarsaV1 && bTacticalPending)
 		{
 			int32 OutcomeState = 0, DecisionState = 0;
-			if (!FDSimSynchronizedQCore::StateFromObservation(TacticalPending.Observation, OutcomeState, 1) ||
-				!FDSimSynchronizedQCore::StateFromObservation(Observation, DecisionState, 1) || OutcomeState != DecisionState)
+			if (!FDSimSynchronizedQCore::StateFromObservation(TacticalPending.Observation, OutcomeState, TacticalStateEncodingVersion) ||
+				!FDSimSynchronizedQCore::StateFromObservation(Observation, DecisionState, TacticalStateEncodingVersion) || OutcomeState != DecisionState)
 				UE_LOG(LogTemp, Fatal, TEXT("[TacticalSarsaV1] Outcome state differs from next behavior decision state"));
 			if (!CastChecked<UDSimSarsaAlgorithmComponent>(Algorithm)->ApplyTacticalV1Transition(TacticalPending, OutAction.DiscreteAction))
 				UE_LOG(LogTemp, Fatal, TEXT("[TacticalSarsaV1] Invalid previous finalized transition"));
@@ -108,6 +125,16 @@ bool UDSimCppPolicyBackend::SelectAction(const FDSimObservation& Observation, co
 		}
 		TacticalSelectedObservation = Observation;
 		TacticalSelectedAction = OutAction.DiscreteAction;
+		if (bTacticalDecisionTrace)
+		{
+			TArray<FString> Features;
+			for (float Value : Observation.Values) Features.Add(FString::SanitizeFloat(Value));
+			UE_LOG(LogTemp, Display, TEXT("[TacticalDecision] Run=%d Pair=%d Episode=%d Step=%d Encoding=%d State=%d Observation=%s CoverAvailable=%d CoverBetween=%d DroneX=%.6f DroneY=%.6f DronePresent=%d Action=%d QGoal=%.9g QCover=%.9g QRandom=%.9g"),
+				TacticalCurrentId.Agent.RunId, TacticalCurrentId.Agent.PairIndex, TacticalCurrentId.EpisodeId, TacticalCurrentId.StepIndex,
+				TacticalStateEncodingVersion, DecisionPackedState, *FString::Join(Features, TEXT("|")), Observation.Values[10] > 0.5f,
+				Observation.Values[12] > 0.5f, Observation.Values[2], Observation.Values[3], Observation.Values[6] > 0.5f,
+				static_cast<int32>(OutAction.DiscreteAction), QAtSelection.X, QAtSelection.Y, QAtSelection.Z);
+		}
 		OutAction.ContinuousValues.Reset();
 		return true;
 	}
@@ -129,6 +156,10 @@ void UDSimCppPolicyBackend::RecordAction(const FDSimAction& Action)
 		if (Action.DiscreteAction != TacticalSelectedAction || bTacticalActionAccepted)
 			UE_LOG(LogTemp, Fatal, TEXT("[TacticalTabularV1] Rejected or duplicate action identity"));
 		bTacticalActionAccepted = true;
+		if (bTacticalDecisionTrace)
+			UE_LOG(LogTemp, Display, TEXT("[TacticalDecisionAccepted] Run=%d Pair=%d Episode=%d Step=%d Action=%d"),
+				TacticalCurrentId.Agent.RunId, TacticalCurrentId.Agent.PairIndex, TacticalCurrentId.EpisodeId,
+				TacticalCurrentId.StepIndex, static_cast<int32>(Action.DiscreteAction));
 	}
 }
 
@@ -174,6 +205,10 @@ void UDSimCppPolicyBackend::OnTransition(const FDSimStepResult& Result)
 		UE_LOG(LogTemp, Fatal, TEXT("[TacticalTabularV1] Transition/action/observation mismatch"));
 	TacticalPending = Result;
 	bTacticalPending = true;
+	if (bTacticalDecisionTrace)
+		UE_LOG(LogTemp, Display, TEXT("[TacticalDecisionFinalized] Run=%d Pair=%d Episode=%d Step=%d Action=%d Reward=%.9g Terminal=%d Truncated=%d"),
+			Result.Id.Agent.RunId, Result.Id.Agent.PairIndex, Result.Id.EpisodeId, Result.Id.StepIndex,
+			static_cast<int32>(Result.Action.DiscreteAction), Result.Reward, Result.bTerminated, Result.bTruncated);
 	bTacticalActionAccepted = false;
 	++TacticalCurrentId.StepIndex;
 }
@@ -193,6 +228,11 @@ void UDSimCppPolicyBackend::OnEpisodeCompleted(const FDSimEpisodeResult& Result)
 	TacticalPending.bTerminated = Result.FinishReason != EDSimEpisodeFinishReason::Timeout;
 	TacticalPending.bTruncated = Result.FinishReason == EDSimEpisodeFinishReason::Timeout;
 	TacticalPending.FinishReason = Result.FinishReason;
+	if (bTacticalDecisionTrace)
+		UE_LOG(LogTemp, Display, TEXT("[TacticalDecisionTerminal] Run=%d Pair=%d Episode=%d Step=%d Action=%d Reward=%.9g Terminal=%d Truncated=%d Reason=%d"),
+			TacticalPending.Id.Agent.RunId, TacticalPending.Id.Agent.PairIndex, TacticalPending.Id.EpisodeId,
+			TacticalPending.Id.StepIndex, static_cast<int32>(TacticalPending.Action.DiscreteAction),
+			TacticalPending.Reward, TacticalPending.bTerminated, TacticalPending.bTruncated, static_cast<int32>(Result.FinishReason));
 	const bool bApplied = bTacticalSarsaV1 ?
 		CastChecked<UDSimSarsaAlgorithmComponent>(Algorithm)->ApplyTacticalV1Transition(TacticalPending, EBotAction::None) :
 		bTacticalDoubleQV1 ? CastChecked<UDSimDoubleQLearningAlgorithmComponent>(Algorithm)->ApplyTacticalV1Transition(TacticalPending) :

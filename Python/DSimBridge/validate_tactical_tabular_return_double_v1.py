@@ -14,17 +14,18 @@ def load(run_id, algorithm, frozen=False):
     root = ROOT / f"Run_{run_id}"
     summary = json.loads((root / "run_summary.json").read_text(encoding="utf-8-sig"))
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8-sig"))
+    version = manifest.get("tactical_state_encoding_version") or 1
     metrics = json.loads((root / "run_metrics.json").read_text(encoding="utf-8-sig"))
     rows = list(csv.DictReader((root / "transition_trace.csv").open(encoding="utf-8-sig", newline="")))
     episodes = list(csv.DictReader(next(root.glob("Arena_00_*/episode_summary.csv")).open(encoding="utf-8-sig", newline="")))
     assert manifest[f"tactical_tabular_{'double_q' if algorithm == 'double' else 'episodic'}_v1"]
     assert summary["Complete"] and summary["ErrorCount"] == 0
-    assert summary["Algorithms"] == [NAMES[algorithm]]
+    assert summary["Algorithms"] == [NAMES[algorithm].replace("V1", f"V{version}")]
     assert summary["CompletedEpisodes"] == len(episodes)
     assert summary["ExecutedActions"] == len(rows)
     assert summary["TacticalTabularV1Updates"] == (0 if frozen else len(rows))
-    assert summary["TabularStateEncoding"] == "ObservationV2_SharedQStateV1"
-    assert all(r["AlgorithmName"] == NAMES[algorithm] for r in episodes)
+    assert summary["TabularStateEncoding"] == f"ObservationV2_SharedQStateV{version}"
+    assert all(r["AlgorithmName"] == NAMES[algorithm].replace("V1", f"V{version}") for r in episodes)
     assert all(int(r["pair_index"]) == 0 and int(r["action"]) in (1, 2, 3) for r in rows)
     if frozen:
         assert manifest["evaluation_table_sha256_before"] == metrics["evaluation_table_sha256_after"]
@@ -48,7 +49,7 @@ def load(run_id, algorithm, frozen=False):
         assert sum(int(r["terminated"]) or int(r["truncated"]) for r in rows) == len(episodes)
         for path in root.glob("Arena_00_*/checkpoint_ep_*.json"):
             data = json.loads(path.read_text(encoding="utf-8-sig"))
-            assert data["tacticalStateEncodingVersion"] == 1
+            assert data["tacticalStateEncodingVersion"] == version
             if algorithm == "double":
                 assert len(data["qTableA"]) == len(data["qTableB"])
     return root
@@ -69,7 +70,7 @@ def main():
         def table(root):
             path = sorted(root.glob("Arena_00_*/training_ep_*.json"))[-1]
             data = json.loads(path.read_text(encoding="utf-8-sig"))
-            assert data["tacticalStateEncodingVersion"] == 1
+            assert data["tacticalStateEncodingVersion"] == (json.loads((root / "manifest.json").read_text(encoding="utf-8-sig")).get("tactical_state_encoding_version") or 1)
             return (data["qTableA"], data["qTableB"]) if a.algorithm == "double" else data["allStates"]
         assert table(train) == table(replay)
     if a.frozen:

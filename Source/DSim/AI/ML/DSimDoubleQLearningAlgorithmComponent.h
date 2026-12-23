@@ -125,6 +125,8 @@ friend class FDSimQUpdateTest;
 public:
 	UDSimDoubleQLearningAlgorithmComponent();
 	bool SetTacticalV1Enabled(bool bEnabled);
+	bool SetTacticalStateEncodingVersion(int32 Version);
+	FVector GetTacticalQValues(int32 PackedKey) const;
 	bool SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction);
 	bool ApplyTacticalV1Transition(const FDSimStepResult& Result);
 	int64 GetTacticalV1Updates() const { return TacticalV1Updates; }

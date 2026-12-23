@@ -744,14 +744,16 @@ void ADSimSimulationManager::StartExperiment()
 		{
 			EnsureAlgorithmForPair(PairIndex);
 			ConfigureAlgorithmForPair(PairIndex);
+			int32 TacticalStateVersion = 1;
+			FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalStateEncodingVersion="), TacticalStateVersion);
 			if (DSimTacticalTabularEnabled() &&
 				!(FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularSarsaV1")) ?
-					CastChecked<UDSimSarsaAlgorithmComponent>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalV1Enabled(true) :
+					CastChecked<UDSimSarsaAlgorithmComponent>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalStateEncodingVersion(TacticalStateVersion) :
 					FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularDoubleQV1")) ?
-					CastChecked<UDSimDoubleQLearningAlgorithmComponent>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalV1Enabled(true) :
+					CastChecked<UDSimDoubleQLearningAlgorithmComponent>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalStateEncodingVersion(TacticalStateVersion) :
 					FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularEpisodicV1")) ?
-					CastChecked<UDSimReinforcementLearningComp>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalV1Enabled(true) :
-					CastChecked<UDSimTDQLearningAlgorithmComponent>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalV1Enabled(true)))
+					CastChecked<UDSimReinforcementLearningComp>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalStateEncodingVersion(TacticalStateVersion) :
+					CastChecked<UDSimTDQLearningAlgorithmComponent>(PairRuntimes[PairIndex].ActiveAlgorithm)->SetTacticalStateEncodingVersion(TacticalStateVersion)))
 				UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Incompatible initial/evaluation state-encoding table"));
 			if (DSimTacticalTabularEnabled() &&
 				!FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly")) &&
@@ -2917,7 +2919,9 @@ void ADSimSimulationManager::WriteRunSummary()
 	Json->SetNumberField(TEXT("ExecutedActions"), static_cast<double>(Actions));
 	if (DSimTacticalTabularEnabled())
 	{
-		Json->SetStringField(TEXT("TabularStateEncoding"), TEXT("ObservationV2_SharedQStateV1"));
+		int32 TacticalStateVersion = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalStateEncodingVersion="), TacticalStateVersion);
+		Json->SetStringField(TEXT("TabularStateEncoding"), FString::Printf(TEXT("ObservationV2_SharedQStateV%d"), TacticalStateVersion));
 		if (FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")))
 			Json->SetNumberField(TEXT("TacticalTDV1Updates"), static_cast<double>(TacticalTDUpdates));
 		Json->SetNumberField(TEXT("TacticalTabularV1Updates"), static_cast<double>(TacticalTDUpdates));

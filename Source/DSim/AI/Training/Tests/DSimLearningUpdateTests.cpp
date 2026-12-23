@@ -18,19 +18,20 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FDSimQUpdateTest, "DSim.Learning.QUpdate",
  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 void FDSimQUpdateTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 {
- for (const TCHAR* Name : {TEXT("Episodic"), TEXT("TD"), TEXT("SARSA"), TEXT("DoubleQ"), TEXT("TacticalTDV1"), TEXT("TacticalSarsaV1"), TEXT("TacticalDoubleQV1"), TEXT("TacticalEpisodicV1")})
+ for (const TCHAR* Name : {TEXT("Episodic"), TEXT("TD"), TEXT("SARSA"), TEXT("DoubleQ"), TEXT("TacticalTDV1"), TEXT("TacticalSarsaV1"), TEXT("TacticalDoubleQV1"), TEXT("TacticalEpisodicV1"), TEXT("TacticalTDV2"), TEXT("TacticalSarsaV2"), TEXT("TacticalDoubleQV2"), TEXT("TacticalEpisodicV2")})
  { Names.Add(Name); Commands.Add(Name); }
 }
 bool FDSimQUpdateTest::RunTest(const FString& Kind)
 {
  AActor* OwnerA=NewObject<AActor>(); AActor* OwnerB=NewObject<AActor>();
  const EBotAction Action=EBotAction::TowardGoal;
- auto CheckResume = [this, &Kind](UDSimBotTrainingAlgorithmComponent* A, UDSimBotTrainingAlgorithmComponent* B)
+ const int32 TacticalVersion=Kind.EndsWith(TEXT("V2")) ? 2 : 1;
+ auto CheckResume = [this, &Kind, TacticalVersion](UDSimBotTrainingAlgorithmComponent* A, UDSimBotTrainingAlgorithmComponent* B)
  {
   A->UDSimBotTrainingAlgorithmComponent::StartEpisode(10);
   A->SetTrainingRandomSeed(6100);
   for (int32 I=0; I<17; ++I) A->SampleTrainingRandomForAutomation();
-  const TCHAR* EpsilonName = (Kind==TEXT("Episodic") || Kind==TEXT("TacticalEpisodicV1")) ? TEXT("CurrentEpsilon") : TEXT("Epsilon");
+  const TCHAR* EpsilonName = (Kind==TEXT("Episodic") || Kind.StartsWith(TEXT("TacticalEpisodic"))) ? TEXT("CurrentEpsilon") : TEXT("Epsilon");
   auto* EpsilonProperty = FindFProperty<FFloatProperty>(A->GetClass(), EpsilonName);
   EpsilonProperty->SetPropertyValue_InContainer(A, 0.123f);
   const FString Folder=FPaths::ProjectSavedDir()/TEXT("CheckpointAutomation")/FGuid::NewGuid().ToString();
@@ -39,6 +40,14 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   int32 Episode=0;
   TestFalse(TEXT("Wrong configuration rejected"),B->LoadFullCheckpoint(File,TEXT("wrong"),Episode));
   TestTrue(TEXT("Full checkpoint loads"),B->LoadFullCheckpoint(File,TEXT("test-config-model-seed"),Episode));
+  if (Kind.StartsWith(TEXT("Tactical")))
+  {
+   const int32 OtherVersion = TacticalVersion == 1 ? 2 : 1;
+   if (auto* TD = Cast<UDSimTDQLearningAlgorithmComponent>(B)) TestFalse(TEXT("TD rejects mismatched state encoding"), TD->SetTacticalStateEncodingVersion(OtherVersion));
+   if (auto* Sarsa = Cast<UDSimSarsaAlgorithmComponent>(B)) TestFalse(TEXT("SARSA rejects mismatched state encoding"), Sarsa->SetTacticalStateEncodingVersion(OtherVersion));
+   if (auto* DoubleQ = Cast<UDSimDoubleQLearningAlgorithmComponent>(B)) TestFalse(TEXT("Double Q rejects mismatched state encoding"), DoubleQ->SetTacticalStateEncodingVersion(OtherVersion));
+   if (auto* Episodic = Cast<UDSimReinforcementLearningComp>(B)) TestFalse(TEXT("Episodic rejects mismatched state encoding"), Episodic->SetTacticalStateEncodingVersion(OtherVersion));
+  }
   TestEqual(TEXT("Last committed episode restored"),Episode,10);
   TestEqual(TEXT("Epsilon restored"),EpsilonProperty->GetPropertyValue_InContainer(B),0.123f);
   TestTrue(TEXT("Roundtrip checkpoint saves"),B->SaveFullCheckpoint(Folder/TEXT("restored.json"),TEXT("test-config-model-seed")));
@@ -97,17 +106,17 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestEqual(TEXT("Other arena B unchanged"),B->QData.QTableB[0].FindAction(Action)->QValue,0.f);
   CheckResume(A,B);
  }
- else if (Kind==TEXT("TacticalTDV1"))
+ else if (Kind.StartsWith(TEXT("TacticalTD")))
  {
   auto* TD=NewObject<UDSimTDQLearningAlgorithmComponent>(OwnerA);
-  TestTrue(TEXT("Enable fresh tactical state encoding"),TD->SetTacticalV1Enabled(true));
+  TestTrue(TEXT("Enable fresh tactical state encoding"),TD->SetTacticalStateEncodingVersion(TacticalVersion));
   auto* Legacy=NewObject<UDSimTDQLearningAlgorithmComponent>(OwnerB);
   FDSimTDQStateKey LegacyKey; Legacy->FindOrAddState(LegacyKey);
-  TestFalse(TEXT("Reject legacy state table as tactical"),Legacy->SetTacticalV1Enabled(true));
+  TestFalse(TEXT("Reject legacy state table as tactical"),Legacy->SetTacticalStateEncodingVersion(TacticalVersion));
   FDSimObservation Start; Start.SchemaVersion=2; Start.Values.Init(0.f,13); Start.Values[0]=0.2f;
   FDSimObservation Next=Start; Next.Values[0]=0.1f;
   int32 Packed=0;
-  TestTrue(TEXT("Shared state encoding"),FDSimSynchronizedQCore::StateFromObservation(Start,Packed,1));
+  TestTrue(TEXT("Shared state encoding"),FDSimSynchronizedQCore::StateFromObservation(Start,Packed,TacticalVersion));
   EBotAction Selected=EBotAction::None;
   TestTrue(TEXT("Tactical action from recorded observation"),TD->SelectTacticalV1Action(Start,Selected));
   FDSimStepResult Result; Result.StartObservation=Start; Result.Observation=Next;
@@ -128,18 +137,18 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestTrue(TEXT("Frozen transition accepted"),TD->ApplyTacticalV1Transition(Result));
   TestEqual(TEXT("Frozen transition does not update"),TD->GetTacticalV1Updates(),int64(1));
  }
- else if (Kind==TEXT("TacticalSarsaV1"))
+ else if (Kind.StartsWith(TEXT("TacticalSarsa")))
  {
   auto* Sarsa=NewObject<UDSimSarsaAlgorithmComponent>(OwnerA);
-  TestTrue(TEXT("Enable fresh SARSA tactical encoding"),Sarsa->SetTacticalV1Enabled(true));
+  TestTrue(TEXT("Enable fresh SARSA tactical encoding"),Sarsa->SetTacticalStateEncodingVersion(TacticalVersion));
   FDSimObservation Start; Start.SchemaVersion=2; Start.Values.Init(0.f,13); Start.Values[0]=0.2f;
   FDSimObservation Next=Start; Next.Values[0]=0.1f;
   int32 Packed=0;
-  TestTrue(TEXT("SARSA uses shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Start,Packed,1));
+  TestTrue(TEXT("SARSA uses shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Start,Packed,TacticalVersion));
   EBotAction NextAction=EBotAction::None;
   Sarsa->Epsilon=0.f;
   FDSimSarsaStateKey NextKey;
-  TestTrue(TEXT("Encoded SARSA next state"),FDSimSynchronizedQCore::StateFromObservation(Next,NextKey.PackedKey,1));
+  TestTrue(TEXT("Encoded SARSA next state"),FDSimSynchronizedQCore::StateFromObservation(Next,NextKey.PackedKey,TacticalVersion));
   Sarsa->FindOrAddState(NextKey)->FindAction(Action)->QValue=0.5f;
   TestTrue(TEXT("Behavior next action selected"),Sarsa->SelectTacticalV1Action(Next,NextAction));
   TestEqual(TEXT("Next behavior action uses nonzero Q"),NextAction,Action);
@@ -157,13 +166,13 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestTrue(TEXT("Frozen SARSA accepts transition"),Sarsa->ApplyTacticalV1Transition(Result,EBotAction::None));
   TestEqual(TEXT("Frozen SARSA has no update"),Sarsa->GetTacticalV1Updates(),int64(2));
  }
- else if (Kind==TEXT("TacticalDoubleQV1"))
+ else if (Kind.StartsWith(TEXT("TacticalDoubleQ")))
  {
   auto* DoubleQ=NewObject<UDSimDoubleQLearningAlgorithmComponent>(OwnerA);
-  TestTrue(TEXT("Enable fresh Double Q tactical encoding"),DoubleQ->SetTacticalV1Enabled(true));
+  TestTrue(TEXT("Enable fresh Double Q tactical encoding"),DoubleQ->SetTacticalStateEncodingVersion(TacticalVersion));
   FDSimObservation Obs; Obs.SchemaVersion=2; Obs.Values.Init(0.f,13); Obs.Values[0]=0.2f;
   int32 Packed=0;
-  TestTrue(TEXT("Double Q uses shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Obs,Packed,1));
+  TestTrue(TEXT("Double Q uses shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Obs,Packed,TacticalVersion));
   EBotAction Selected=EBotAction::None;
   TestTrue(TEXT("Combined-table behavior action"),DoubleQ->SelectTacticalV1Action(Obs,Selected));
   DoubleQ->UpdateFirstTableProbability=1.f;
@@ -188,13 +197,13 @@ bool FDSimQUpdateTest::RunTest(const FString& Kind)
   TestTrue(TEXT("Frozen Double Q accepts transition"),DoubleQ->ApplyTacticalV1Transition(Result));
   TestEqual(TEXT("Frozen Double Q has no update"),DoubleQ->GetTacticalV1Updates(),int64(3));
  }
- else if (Kind==TEXT("TacticalEpisodicV1"))
+ else if (Kind.StartsWith(TEXT("TacticalEpisodic")))
  {
   auto* Episodic=NewObject<UDSimReinforcementLearningComp>(OwnerA);
-  TestTrue(TEXT("Enable fresh return learner tactical encoding"),Episodic->SetTacticalV1Enabled(true));
+  TestTrue(TEXT("Enable fresh return learner tactical encoding"),Episodic->SetTacticalStateEncodingVersion(TacticalVersion));
   FDSimObservation Obs; Obs.SchemaVersion=2; Obs.Values.Init(0.f,13); Obs.Values[0]=0.2f;
   int32 Packed=0;
-  TestTrue(TEXT("Return learner shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Obs,Packed,1));
+  TestTrue(TEXT("Return learner shared state encoder"),FDSimSynchronizedQCore::StateFromObservation(Obs,Packed,TacticalVersion));
   FDSimStepResult Result; Result.StartObservation=Obs; Result.Observation=Obs;
   Result.Action.DiscreteAction=Action; Result.Reward=1.f;
   TestTrue(TEXT("First finalized return transition"),Episodic->ApplyTacticalV1Transition(Result));

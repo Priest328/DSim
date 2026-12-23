@@ -138,10 +138,14 @@ def main() -> None:
     parser.add_argument("--tactical-tabular-sarsa-v1", action="store_true", help="Opt-in recorded-Observation-v2 SARSA learner on frozen Pair 0 tactical route")
     parser.add_argument("--tactical-tabular-double-q-v1", action="store_true", help="Opt-in dual-table Double Q learner on frozen Pair 0 tactical route")
     parser.add_argument("--tactical-tabular-episodic-v1", action="store_true", help="Opt-in complete-return Episodic learner on frozen Pair 0 tactical route")
+    parser.add_argument("--tactical-state-encoding-version", type=int, choices=(1, 2), default=1,
+                        help="Opt-in tactical tabular state encoding; historical default is v1")
+    parser.add_argument("--tactical-decision-trace", action="store_true", help="Log exact tactical decision observation, state, Q values and action identity")
     parser.add_argument("--tactical-tabular-timeout-probe", action="store_true", help="Separate one-episode real-world-timer diagnostic with slow bot and inactive drone")
     parser.add_argument("--four-tabular-tactical-pilot", action="store_true", help="Guarded predeclared ten-natural-episode four-method comparison")
     parser.add_argument("--four-tabular-tactical-400-v3", action="store_true", help="Guarded 400 cm/s ten-episode four-method comparison")
     parser.add_argument("--four-tabular-tactical-400-30-v1", action="store_true", help="Guarded 400 cm/s thirty-natural-episode stability study")
+    parser.add_argument("--four-tabular-state-v1-v2", action="store_true", help="Guarded 400 cm/s ten-episode paired state-encoding comparison")
     parser.add_argument("--four-tabular-speed-sweep", action="store_true", help="Guarded scripted one-episode Tactical Medium V2 speed diagnostic")
     parser.add_argument("--memory-audit", action="store_true")
     parser.add_argument("--suspend-output-log-history", action="store_true")
@@ -206,6 +210,10 @@ def main() -> None:
                              args.fixed_actions is not None and args.shared_q is False)
     tactical_tabular_probe = any((args.tactical_tabular_td_v1, args.tactical_tabular_sarsa_v1,
                                   args.tactical_tabular_double_q_v1, args.tactical_tabular_episodic_v1))
+    if args.tactical_state_encoding_version == 2 and not tactical_tabular_probe:
+        parser.error('Tactical state encoding v2 requires one tactical tabular algorithm')
+    if args.tactical_decision_trace and not tactical_tabular_probe:
+        parser.error('Tactical decision trace requires one tactical tabular algorithm')
     if args.four_tabular_speed_sweep:
         sweep_path = ROOT / 'Python/DSimBridge/configs/four_tabular_speed_sweep_v1.json'
         sweep = json.loads(sweep_path.read_text(encoding='utf-8'))
@@ -232,14 +240,15 @@ def main() -> None:
         pilot_hash = hashlib.sha256(pilot_config.read_bytes()).hexdigest().upper()
         if (not tactical_tabular_probe or args.episodes != 10 or args.scenario_seed not in (16020, 16021, 16022) or
             not args.save_training or args.evaluation_table is not None or args.drone_crash_probe or
-            args.tactical_tabular_timeout_probe or args.config_sha256 != pilot_hash):
+            args.tactical_tabular_timeout_probe or args.tactical_state_encoding_version != 1 or
+            args.config_sha256 != pilot_hash):
             parser.error('Four-tabular pilot requires the frozen ten-episode training profile and matching configuration SHA-256')
     if args.four_tabular_tactical_400_v3:
         pilot_path = ROOT / 'Python/DSimBridge/configs/four_tabular_tactical_400_v3.json'
         pilot = json.loads(pilot_path.read_text(encoding='utf-8'))
         if (not tactical_tabular_probe or args.episodes != 10 or args.scenario_seed not in pilot['training_seeds'] or
             not args.save_training or args.evaluation_table is not None or args.drone_crash_probe or
-            args.tactical_tabular_timeout_probe or args.tactical_bot_speed != 400 or
+            args.tactical_tabular_timeout_probe or args.tactical_bot_speed != 400 or args.tactical_state_encoding_version != 1 or
             args.config_sha256 != hashlib.sha256(pilot_path.read_bytes()).hexdigest().upper() or
             hashlib.sha256((ROOT / pilot['map']).read_bytes()).hexdigest().upper() != pilot['map_sha256'] or
             hashlib.sha256((ROOT / pilot['scenario_config']).read_bytes()).hexdigest().upper() != pilot['scenario_sha256']):
@@ -249,11 +258,23 @@ def main() -> None:
         study = json.loads(study_path.read_text(encoding='utf-8'))
         if (not tactical_tabular_probe or args.episodes != 30 or args.scenario_seed not in study['training_seeds'] or
             not args.save_training or args.evaluation_table is not None or args.resume_checkpoint is not None or
-            args.drone_crash_probe or args.tactical_tabular_timeout_probe or args.tactical_bot_speed != 400 or
+            args.drone_crash_probe or args.tactical_tabular_timeout_probe or args.tactical_bot_speed != 400 or args.tactical_state_encoding_version != 1 or
             args.config_sha256 != hashlib.sha256(study_path.read_bytes()).hexdigest().upper() or
             hashlib.sha256((ROOT / study['map']).read_bytes()).hexdigest().upper() != study['map_sha256'] or
             hashlib.sha256((ROOT / study['scenario_config']).read_bytes()).hexdigest().upper() != study['scenario_sha256']):
             parser.error('Four-tabular 400 thirty-v1 requires its fresh thirty-episode physical profile')
+    if args.four_tabular_state_v1_v2:
+        study_path = ROOT / 'Python/DSimBridge/configs/four_tabular_state_v1_v2_400_v1.json'
+        study = json.loads(study_path.read_text(encoding='utf-8'))
+        if (not tactical_tabular_probe or args.episodes != 10 or args.scenario_seed not in study['training_seeds'] or
+            not args.save_training or args.evaluation_table is not None or args.resume_checkpoint is not None or
+            args.drone_crash_probe or args.tactical_tabular_timeout_probe or args.tactical_bot_speed != 400 or
+            args.tactical_state_encoding_version not in study['state_encoding_versions'] or
+            not args.tactical_decision_trace or
+            args.config_sha256 != hashlib.sha256(study_path.read_bytes()).hexdigest().upper() or
+            hashlib.sha256((ROOT / study['map']).read_bytes()).hexdigest().upper() != study['map_sha256'] or
+            hashlib.sha256((ROOT / study['scenario_config']).read_bytes()).hexdigest().upper() != study['scenario_sha256']):
+            parser.error('Four-tabular state comparison requires its frozen ten-episode physical profile')
     if args.tactical_tabular_timeout_probe and (not tactical_tabular_probe or args.episodes != 1 or
                                                args.drone_crash_probe or not args.save_training):
         parser.error('Tactical timeout probe requires one training episode with one tactical tabular learner')
@@ -264,7 +285,7 @@ def main() -> None:
     bounded_tactical_thirty = (args.hybrid_tactical_medium_pilot and
                                (args.shared_q_episode_checkpoints == (10, 30) or args.tactical_hybrid_v1_30_pilot or args.thesis_overnight_300) and
                                valid_tactical_medium_fixed_pilot(args))
-    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload and not args.four_tabular_tactical_pilot and not args.four_tabular_tactical_400_v3 and not args.four_tabular_tactical_400_30_v1:
+    if args.drone_physical_collision and args.episodes > 5 and args.shared_q_total_actions is None and not bounded_tactical_thirty and not args.tactical_hybrid_v1_fixed_workload and not args.four_tabular_tactical_pilot and not args.four_tabular_tactical_400_v3 and not args.four_tabular_tactical_400_30_v1 and not args.four_tabular_state_v1_v2:
         parser.error('Unvalidated physical collision mode is limited to five diagnostic episodes')
     if args.autonomous_hornbeam_probe and (not args.drone_physical_collision or (args.benchmark_arenas != 1 and not (args.tactical_hybrid_v1_qualify or args.tactical_hybrid_v1_sharedq or args.tactical_hybrid_v1_fixed_workload)) or
                                            args.difficulty != 'Medium' or (args.drone_crash_probe and not tactical_tabular_probe) or args.drone_map_probe or
@@ -592,6 +613,10 @@ def main() -> None:
         command.append('-DSimTacticalTabularDoubleQV1')
     if args.tactical_tabular_episodic_v1:
         command.append('-DSimTacticalTabularEpisodicV1')
+    if tactical_tabular_probe:
+        command.append(f'-DSimTacticalStateEncodingVersion={args.tactical_state_encoding_version}')
+    if args.tactical_decision_trace:
+        command.append('-DSimTacticalDecisionTrace')
     if args.tactical_tabular_timeout_probe:
         command.append('-DSimTacticalTabularTimeoutProbe')
     if args.memory_audit:
@@ -667,6 +692,9 @@ def main() -> None:
         "tactical_tabular_sarsa_v1": args.tactical_tabular_sarsa_v1,
         "tactical_tabular_double_q_v1": args.tactical_tabular_double_q_v1,
         "tactical_tabular_episodic_v1": args.tactical_tabular_episodic_v1,
+        "tactical_state_encoding_version": args.tactical_state_encoding_version if tactical_tabular_probe else None,
+        "tactical_decision_trace": args.tactical_decision_trace,
+        "four_tabular_state_v1_v2": args.four_tabular_state_v1_v2,
         "tactical_tabular_timeout_probe": args.tactical_tabular_timeout_probe,
         "four_tabular_speed_sweep": args.four_tabular_speed_sweep,
         "four_tabular_tactical_pilot": args.four_tabular_tactical_pilot,

@@ -46,6 +46,12 @@ struct FDSimRLSectionData
 		}
 		return nullptr;
 	}
+	const FDSimBotActionData* FindAction(EBotAction Action) const
+	{
+		for (const FDSimBotActionData& A : Actions)
+			if (A.BotAction == Action) return &A;
+		return nullptr;
+	}
 };
 
 USTRUCT(BlueprintType)
@@ -116,6 +122,12 @@ struct FDSimRLStateData2D
 				return &A;
 			}
 		}
+		return nullptr;
+	}
+	const FDSimBotActionData* FindAction(EBotAction Action) const
+	{
+		for (const FDSimBotActionData& A : Actions)
+			if (A.BotAction == Action) return &A;
 		return nullptr;
 	}
 };
@@ -271,6 +283,8 @@ friend class FDSimQUpdateTest;
 public:
 	UDSimReinforcementLearningComp();
 	bool SetTacticalV1Enabled(bool bEnabled);
+	bool SetTacticalStateEncodingVersion(int32 Version);
+	FVector GetTacticalQValues(int32 PackedKey) const;
 	bool SelectTacticalV1Action(const FDSimObservation& Observation, EBotAction& OutAction);
 	bool ApplyTacticalV1Transition(const FDSimStepResult& Result);
 	int64 GetTacticalV1Updates() const { return TacticalV1Updates; }

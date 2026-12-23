@@ -106,6 +106,22 @@ bool FDSimSynchronizedQCoreTest::RunTest(const FString& Parameters)
 		FDSimSynchronizedQCore::StateFromObservation(Observation, ProtectedV2, 2));
 	TestEqual(TEXT("V1 aliases protected and exposed observations"), ProtectedV1, BaselineState);
 	TestNotEqual(TEXT("V2 separates protected and exposed observations"), ProtectedV2, ExposedV2);
+	// Recorded Run_11605, episode 1, finalized observations at steps 2 and 30.
+	// These physically different observations collided in the 30-episode v1 study.
+	FDSimObservation RecordedExposed = Observation;
+	RecordedExposed.Values = {0.318331f, 0.049825f, -0.051669f, 0.049825f, 0.159528f,
+		-0.366812f, 1.0f, 0.019448f, -0.010534f, 0.022117f, 1.0f, 0.071779f, 0.0f};
+	FDSimObservation RecordedProtected = Observation;
+	RecordedProtected.Values = {0.320599f, 0.053831f, 0.078066f, -0.009855f, -0.213408f,
+		-0.056037f, 1.0f, 0.110715f, -0.066528f, 0.129166f, 1.0f, 0.078686f, 1.0f};
+	int32 RecordedExposedV1 = INDEX_NONE, RecordedProtectedV1 = INDEX_NONE;
+	int32 RecordedExposedV2 = INDEX_NONE, RecordedProtectedV2 = INDEX_NONE;
+	TestTrue(TEXT("Recorded exposed v1 key"), FDSimSynchronizedQCore::StateFromObservation(RecordedExposed, RecordedExposedV1, 1));
+	TestTrue(TEXT("Recorded protected v1 key"), FDSimSynchronizedQCore::StateFromObservation(RecordedProtected, RecordedProtectedV1, 1));
+	TestTrue(TEXT("Recorded exposed v2 key"), FDSimSynchronizedQCore::StateFromObservation(RecordedExposed, RecordedExposedV2, 2));
+	TestTrue(TEXT("Recorded protected v2 key"), FDSimSynchronizedQCore::StateFromObservation(RecordedProtected, RecordedProtectedV2, 2));
+	TestEqual(TEXT("Recorded v1 alias"), RecordedExposedV1, RecordedProtectedV1);
+	TestNotEqual(TEXT("Recorded v2 separation"), RecordedExposedV2, RecordedProtectedV2);
 	Observation.Values[9] = 0.25f;
 	int32 FartherCoverV2 = INDEX_NONE;
 	TestTrue(TEXT("V2 accepts changed cover distance"),

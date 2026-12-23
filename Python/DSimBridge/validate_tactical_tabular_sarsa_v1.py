@@ -15,6 +15,7 @@ def load(run_id, frozen=False):
     root = ROOT / "Saved" / "Experiments" / f"Run_{run_id}"
     summary = json.loads((root / "run_summary.json").read_text(encoding="utf-8-sig"))
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8-sig"))
+    version = manifest.get("tactical_state_encoding_version") or 1
     metrics = json.loads((root / "run_metrics.json").read_text(encoding="utf-8-sig"))
     rows = list(csv.DictReader((root / "transition_trace.csv").open(encoding="utf-8-sig", newline="")))
     episodes = list(csv.DictReader(next(root.glob("Arena_00_*/episode_summary.csv")).open(encoding="utf-8-sig", newline="")))
@@ -24,10 +25,10 @@ def load(run_id, frozen=False):
     assert summary["Complete"] and summary["ErrorCount"] == 0
     assert summary["ExecutedActions"] == len(rows)
     assert summary["CompletedEpisodes"] == len(episodes)
-    assert summary["TabularStateEncoding"] == "ObservationV2_SharedQStateV1"
+    assert summary["TabularStateEncoding"] == f"ObservationV2_SharedQStateV{version}"
     assert summary["TacticalTabularV1Updates"] == (0 if frozen else len(rows))
     assert all(int(r["pair_index"]) == 0 and int(r["action"]) in (1, 2, 3) for r in rows)
-    assert all(r["AlgorithmName"] == "SARSA_TacticalObservationV1" for r in episodes)
+    assert all(r["AlgorithmName"] == f"SARSA_TacticalObservationV{version}" for r in episodes)
     if frozen:
         assert not updates
         assert manifest["evaluation_table_sha256_before"] == metrics["evaluation_table_sha256_after"]
@@ -44,7 +45,7 @@ def load(run_id, frozen=False):
                 assert int(next_action) == int(rows[i]["action"])
         assert sum(int(r["terminated"]) or int(r["truncated"]) for r in rows) == len(episodes)
         for path in root.glob("Arena_00_*/checkpoint_ep_*.json"):
-            assert json.loads(path.read_text(encoding="utf-8-sig"))["tacticalStateEncodingVersion"] == 1
+            assert json.loads(path.read_text(encoding="utf-8-sig"))["tacticalStateEncodingVersion"] == version
     return root
 
 
@@ -62,7 +63,7 @@ def main():
         def table(root):
             path = sorted(root.glob("Arena_00_*/training_ep_*.json"))[-1]
             data = json.loads(path.read_text(encoding="utf-8-sig"))
-            assert data["tacticalStateEncodingVersion"] == 1
+            assert data["tacticalStateEncodingVersion"] == (json.loads((root / "manifest.json").read_text(encoding="utf-8-sig")).get("tactical_state_encoding_version") or 1)
             return data["allStates"]
         assert table(train) == table(replay)
     if a.frozen:

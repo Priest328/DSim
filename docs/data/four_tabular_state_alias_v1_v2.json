@@ -1,0 +1,54 @@
+{
+  "observation_rows": 6435,
+  "v1_distinct_keys": 312,
+  "v2_distinct_keys": 77,
+  "v1_cover_alias_keys": 68,
+  "v1_exposed_protected_row_pairs": 105970,
+  "v2_separated_cover_alias_keys": 68,
+  "example": {
+    "v1_key": 1075871755,
+    "exposed": {
+      "path": "Saved/Experiments/Run_11605/transition_trace.csv",
+      "episode": 1,
+      "step": 2,
+      "v2_key": 3150,
+      "observation": [
+        0.318331,
+        0.049825,
+        -0.051669,
+        0.049825,
+        0.159528,
+        -0.366812,
+        1.0,
+        0.019448,
+        -0.010534,
+        0.022117,
+        1.0,
+        0.071779,
+        0.0
+      ]
+    },
+    "protected": {
+      "path": "Saved/Experiments/Run_11605/transition_trace.csv",
+      "episode": 1,
+      "step": 30,
+      "v2_key": 3167,
+      "observation": [
+        0.320599,
+        0.053831,
+        0.078066,
+        -0.009855,
+        -0.213408,
+        -0.056037,
+        1.0,
+        0.110715,
+        -0.066528,
+        0.129166,
+        1.0,
+        0.078686,
+        1.0
+      ]
+    }
+  },
+  "scope": "Recorded finalized observations in Runs 11600-11839; not independent physical trials."
+}

@@ -183,7 +183,7 @@ bool UDSimTDQLearningAlgorithmComponent::SelectTacticalV1Action(const FDSimObser
 {
 	if (!bTacticalV1Enabled) return false;
 	int32 Packed = 0;
-	if (Observation.SchemaVersion != 2 || !FDSimSynchronizedQCore::StateFromObservation(Observation, Packed, 1)) return false;
+	if (Observation.SchemaVersion != 2 || !FDSimSynchronizedQCore::StateFromObservation(Observation, Packed, QTable.TacticalStateEncodingVersion)) return false;
 	FDSimTDQStateKey Key;
 	Key.PackedKey = Packed;
 	FDSimTDQStateData* State = IsEvaluationOnly() ? FindStateByPackedKey(Packed) : FindOrAddState(Key);
@@ -193,6 +193,27 @@ bool UDSimTDQLearningAlgorithmComponent::SelectTacticalV1Action(const FDSimObser
 	OutAction = SelectActionEpsilonGreedy(*State);
 	Epsilon = SavedEpsilon;
 	return OutAction == EBotAction::TowardGoal || OutAction == EBotAction::TowardCover || OutAction == EBotAction::RandomMove;
+}
+
+FVector UDSimTDQLearningAlgorithmComponent::GetTacticalQValues(int32 PackedKey) const
+{
+	for (const FDSimTDQStateData& State : QTable.AllStates)
+	{
+		if (State.Key.PackedKey != PackedKey) continue;
+		auto Value = [&State](EBotAction Action) -> float { const auto* Entry = State.FindAction(Action); return Entry ? Entry->QValue : 0.0f; };
+		return FVector(Value(EBotAction::TowardGoal), Value(EBotAction::TowardCover), Value(EBotAction::RandomMove));
+	}
+	return FVector::ZeroVector;
+}
+
+bool UDSimTDQLearningAlgorithmComponent::SetTacticalStateEncodingVersion(int32 Version)
+{
+	if (Version != 1 && Version != 2) return false;
+	if (QTable.TacticalStateEncodingVersion != Version &&
+		(IsEvaluationOnly() || !RuntimeContext.InitialTrainingFile.IsEmpty() || !QTable.AllStates.IsEmpty())) return false;
+	bTacticalV1Enabled = true;
+	QTable.TacticalStateEncodingVersion = Version;
+	return true;
 }
 
 bool UDSimTDQLearningAlgorithmComponent::SetTacticalV1Enabled(bool bEnabled)
@@ -212,8 +233,8 @@ bool UDSimTDQLearningAlgorithmComponent::ApplyTacticalV1Transition(const FDSimSt
 		(Result.Action.DiscreteAction != EBotAction::TowardGoal && Result.Action.DiscreteAction != EBotAction::TowardCover &&
 		 Result.Action.DiscreteAction != EBotAction::RandomMove) || !FMath::IsFinite(Result.Reward)) return false;
 	int32 StatePacked = 0, NextPacked = 0;
-	if (!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, StatePacked, 1) ||
-		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextPacked, 1)) return false;
+	if (!FDSimSynchronizedQCore::StateFromObservation(Result.StartObservation, StatePacked, QTable.TacticalStateEncodingVersion) ||
+		!FDSimSynchronizedQCore::StateFromObservation(Result.Observation, NextPacked, QTable.TacticalStateEncodingVersion)) return false;
 	if (IsEvaluationOnly()) return true;
 	FDSimTDQStateKey StateKey; StateKey.PackedKey = StatePacked;
 	FDSimTDQStateKey NextKey; NextKey.PackedKey = NextPacked;
@@ -301,7 +322,7 @@ bool UDSimTDQLearningAlgorithmComponent::SaveTrainingData(const FString& FileNam
 
 FString UDSimTDQLearningAlgorithmComponent::GetAlgorithmName() const
 {
-	if (bTacticalV1Enabled) return TEXT("TD_Q_Learning_TacticalObservationV1");
+	if (bTacticalV1Enabled) return FString::Printf(TEXT("TD_Q_Learning_TacticalObservationV%d"), QTable.TacticalStateEncodingVersion);
 	return bUse2DState ? TEXT("TD_Q_Learning_2D") : TEXT("TD_Q_Learning_1D");
 }
 
