@@ -1,0 +1,94 @@
+{
+  "action_start_runs": "12400-12423; exact policy-decision telemetry",
+  "older_finalized_runs": "11600-11839; finalized observations only, not reconstructed action starts",
+  "action_start": {
+    "1": {
+      "observations": 10607,
+      "outside_bounded_domain": 0,
+      "distinct_keys": 351,
+      "singleton_keys": 42,
+      "cover_visibility_aliased_keys": 209,
+      "v2_quantized_drone_condition_aliased_keys": 287,
+      "maximum_key_visits": 466
+    },
+    "3": {
+      "observations": 10607,
+      "outside_bounded_domain": 0,
+      "distinct_keys": 560,
+      "singleton_keys": 73,
+      "cover_visibility_aliased_keys": 0,
+      "v2_quantized_drone_condition_aliased_keys": 342,
+      "maximum_key_visits": 296
+    },
+    "4": {
+      "observations": 10607,
+      "outside_bounded_domain": 0,
+      "distinct_keys": 1449,
+      "singleton_keys": 604,
+      "cover_visibility_aliased_keys": 196,
+      "v2_quantized_drone_condition_aliased_keys": 0,
+      "maximum_key_visits": 320
+    },
+    "5": {
+      "observations": 10607,
+      "outside_bounded_domain": 0,
+      "distinct_keys": 1645,
+      "singleton_keys": 678,
+      "cover_visibility_aliased_keys": 0,
+      "v2_quantized_drone_condition_aliased_keys": 0,
+      "maximum_key_visits": 240
+    }
+  },
+  "older_finalized": {
+    "1": {
+      "observations": 6435,
+      "outside_bounded_domain": 0,
+      "distinct_keys": 312,
+      "singleton_keys": 37,
+      "cover_visibility_aliased_keys": 68,
+      "v2_quantized_drone_condition_aliased_keys": 214,
+      "maximum_key_visits": 622
+    },
+    "3": {
+      "observations": 6435,
+      "outside_bounded_domain": 0,
+      "distinct_keys": 380,
+      "singleton_keys": 60,
+      "cover_visibility_aliased_keys": 0,
+      "v2_quantized_drone_condition_aliased_keys": 223,
+      "maximum_key_visits": 436
+    },
+    "4": {
+      "observations": 6435,
+      "outside_bounded_domain": 0,
+      "distinct_keys": 836,
+      "singleton_keys": 349,
+      "cover_visibility_aliased_keys": 51,
+      "v2_quantized_drone_condition_aliased_keys": 0,
+      "maximum_key_visits": 310
+    },
+    "5": {
+      "observations": 6435,
+      "outside_bounded_domain": 0,
+      "distinct_keys": 887,
+      "singleton_keys": 372,
+      "cover_visibility_aliased_keys": 0,
+      "v2_quantized_drone_condition_aliased_keys": 0,
+      "maximum_key_visits": 280
+    }
+  },
+  "key_ranges": {
+    "3": [
+      0,
+      262143
+    ],
+    "4": [
+      0,
+      8388607
+    ],
+    "5": [
+      0,
+      16777215
+    ]
+  }
+}

@@ -122,6 +122,25 @@ bool FDSimSynchronizedQCoreTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Recorded protected v2 key"), FDSimSynchronizedQCore::StateFromObservation(RecordedProtected, RecordedProtectedV2, 2));
 	TestEqual(TEXT("Recorded v1 alias"), RecordedExposedV1, RecordedProtectedV1);
 	TestNotEqual(TEXT("Recorded v2 separation"), RecordedExposedV2, RecordedProtectedV2);
+	int32 ExposedB=INDEX_NONE, ProtectedB=INDEX_NONE, ExposedC=INDEX_NONE, ProtectedC=INDEX_NONE;
+	int32 ExposedD=INDEX_NONE, ProtectedD=INDEX_NONE;
+	TestTrue(TEXT("Recorded exposed B"), FDSimSynchronizedQCore::StateFromObservation(RecordedExposed, ExposedB, 3));
+	TestTrue(TEXT("Recorded protected B"), FDSimSynchronizedQCore::StateFromObservation(RecordedProtected, ProtectedB, 3));
+	TestTrue(TEXT("Recorded exposed C"), FDSimSynchronizedQCore::StateFromObservation(RecordedExposed, ExposedC, 4));
+	TestTrue(TEXT("Recorded protected C"), FDSimSynchronizedQCore::StateFromObservation(RecordedProtected, ProtectedC, 4));
+	TestTrue(TEXT("Recorded exposed D"), FDSimSynchronizedQCore::StateFromObservation(RecordedExposed, ExposedD, 5));
+	TestTrue(TEXT("Recorded protected D"), FDSimSynchronizedQCore::StateFromObservation(RecordedProtected, ProtectedD, 5));
+	TestNotEqual(TEXT("B separates recorded cover alias"), ExposedB, ProtectedB);
+	TestNotEqual(TEXT("D separates recorded cover alias"), ExposedD, ProtectedD);
+	TestEqual(TEXT("B retains v1 X bin"), (ExposedB >> 10) & 255, (RecordedExposedV1 >> 16) - 16256);
+	TestEqual(TEXT("C retains v1 Y bin"), (ExposedC >> 7) & 255, ((RecordedExposedV1 >> 1) & 32767) - 16256);
+	TestTrue(TEXT("B key bounded"), ExposedB >= 0 && ExposedB < (1 << 18));
+	TestTrue(TEXT("C key bounded"), ExposedC >= 0 && ExposedC < (1 << 23));
+	TestTrue(TEXT("D key bounded"), ExposedD >= 0 && ExposedD < (1 << 24));
+	FDSimObservation OutsideDomain=RecordedExposed;
+	OutsideDomain.Values[0]=1.29f;
+	int32 OverflowKey=INDEX_NONE;
+	TestFalse(TEXT("New packed domain rejects overflow"), FDSimSynchronizedQCore::StateFromObservation(OutsideDomain, OverflowKey, 5));
 	Observation.Values[9] = 0.25f;
 	int32 FartherCoverV2 = INDEX_NONE;
 	TestTrue(TEXT("V2 accepts changed cover distance"),
@@ -143,7 +162,7 @@ bool FDSimSynchronizedQCoreTest::RunTest(const FString& Parameters)
 	Observation.Values[2] = -0.02f;
 	TestTrue(TEXT("Drone bearing state"), FDSimSynchronizedQCore::StateFromObservation(Observation, OtherState, 2));
 	TestNotEqual(TEXT("Drone bearing separates states"), ThreatState, OtherState);
-	TestFalse(TEXT("Unknown state version rejected"), FDSimSynchronizedQCore::StateFromObservation(Observation, OtherState, 3));
+	TestFalse(TEXT("Unknown state version rejected"), FDSimSynchronizedQCore::StateFromObservation(Observation, OtherState, 6));
 	Observation.SchemaVersion = 1;
 	Observation.Values.SetNum(7);
 	TestFalse(TEXT("Threat-aware state requires observation V2"), FDSimSynchronizedQCore::StateFromObservation(Observation, OtherState, 2));

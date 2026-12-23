@@ -335,7 +335,7 @@ FVector UDSimReinforcementLearningComp::GetTacticalQValues(int32 PackedKey) cons
 
 bool UDSimReinforcementLearningComp::SetTacticalStateEncodingVersion(int32 Version)
 {
-	if (Version != 1 && Version != 2) return false;
+	if (Version < 1 || Version > 5) return false;
 	if (RLData2D.TacticalStateEncodingVersion != Version &&
 		(IsEvaluationOnly() || !RuntimeContext.InitialTrainingFile.IsEmpty() || !RLData2D.AllStates.IsEmpty())) return false;
 	bTacticalV1Enabled = true;

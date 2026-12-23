@@ -217,7 +217,7 @@ FVector UDSimDoubleQLearningAlgorithmComponent::GetTacticalQValues(int32 PackedK
 
 bool UDSimDoubleQLearningAlgorithmComponent::SetTacticalStateEncodingVersion(int32 Version)
 {
-	if (Version != 1 && Version != 2) return false;
+	if (Version < 1 || Version > 5) return false;
 	if (QData.TacticalStateEncodingVersion != Version &&
 		(IsEvaluationOnly() || !RuntimeContext.InitialTrainingFile.IsEmpty() || !QData.QTableA.IsEmpty() || !QData.QTableB.IsEmpty())) return false;
 	bTacticalV1Enabled = true;

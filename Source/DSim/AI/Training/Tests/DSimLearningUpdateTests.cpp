@@ -18,14 +18,14 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FDSimQUpdateTest, "DSim.Learning.QUpdate",
  EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 void FDSimQUpdateTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 {
- for (const TCHAR* Name : {TEXT("Episodic"), TEXT("TD"), TEXT("SARSA"), TEXT("DoubleQ"), TEXT("TacticalTDV1"), TEXT("TacticalSarsaV1"), TEXT("TacticalDoubleQV1"), TEXT("TacticalEpisodicV1"), TEXT("TacticalTDV2"), TEXT("TacticalSarsaV2"), TEXT("TacticalDoubleQV2"), TEXT("TacticalEpisodicV2")})
+ for (const TCHAR* Name : {TEXT("Episodic"), TEXT("TD"), TEXT("SARSA"), TEXT("DoubleQ"), TEXT("TacticalTDV1"), TEXT("TacticalSarsaV1"), TEXT("TacticalDoubleQV1"), TEXT("TacticalEpisodicV1"), TEXT("TacticalTDV2"), TEXT("TacticalSarsaV2"), TEXT("TacticalDoubleQV2"), TEXT("TacticalEpisodicV2"), TEXT("TacticalTDV3"), TEXT("TacticalSarsaV3"), TEXT("TacticalDoubleQV3"), TEXT("TacticalEpisodicV3"), TEXT("TacticalTDV4"), TEXT("TacticalSarsaV4"), TEXT("TacticalDoubleQV4"), TEXT("TacticalEpisodicV4"), TEXT("TacticalTDV5"), TEXT("TacticalSarsaV5"), TEXT("TacticalDoubleQV5"), TEXT("TacticalEpisodicV5")})
  { Names.Add(Name); Commands.Add(Name); }
 }
 bool FDSimQUpdateTest::RunTest(const FString& Kind)
 {
  AActor* OwnerA=NewObject<AActor>(); AActor* OwnerB=NewObject<AActor>();
  const EBotAction Action=EBotAction::TowardGoal;
- const int32 TacticalVersion=Kind.EndsWith(TEXT("V2")) ? 2 : 1;
+ const int32 TacticalVersion=Kind.StartsWith(TEXT("Tactical")) ? FCString::Atoi(*Kind.Right(1)) : 1;
  auto CheckResume = [this, &Kind, TacticalVersion](UDSimBotTrainingAlgorithmComponent* A, UDSimBotTrainingAlgorithmComponent* B)
  {
   A->UDSimBotTrainingAlgorithmComponent::StartEpisode(10);

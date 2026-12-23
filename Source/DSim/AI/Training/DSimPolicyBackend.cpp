@@ -18,7 +18,7 @@ void UDSimCppPolicyBackend::Initialize(UDSimBotTrainingAlgorithmComponent* InAlg
 	bTacticalEpisodicV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularEpisodicV1"));
 	FParse::Value(FCommandLine::Get(), TEXT("DSimTacticalStateEncodingVersion="), TacticalStateEncodingVersion);
 	bTacticalDecisionTrace = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalDecisionTrace"));
-	if (TacticalStateEncodingVersion != 1 && TacticalStateEncodingVersion != 2)
+	if (TacticalStateEncodingVersion < 1 || TacticalStateEncodingVersion > 5)
 		UE_LOG(LogTemp, Fatal, TEXT("Unsupported tactical state encoding version %d"), TacticalStateEncodingVersion);
 	if (static_cast<int>(bTacticalTDV1) + static_cast<int>(bTacticalSarsaV1) +
 		static_cast<int>(bTacticalDoubleQV1) + static_cast<int>(bTacticalEpisodicV1) > 1)

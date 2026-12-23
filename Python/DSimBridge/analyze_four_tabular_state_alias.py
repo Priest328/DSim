@@ -14,6 +14,28 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def key(values, version):
+    if version not in (1, 2, 3, 4, 5):
+        raise ValueError("unsupported state encoding version")
+    if version in (3, 4, 5):
+        x_bin = math.floor(values[0] * 100 + 0.5)
+        y_bin = math.floor(values[1] * 100 + 0.5)
+        if not (-128 <= x_bin <= 127 and -128 <= y_bin <= 127):
+            raise ValueError("ablation positional bin outside declared [-128,127] domain")
+        packed = (((x_bin + 128) << 8) | (y_bin + 128)) * 2 + int(values[10] > 0.5)
+        if version in (3, 5):
+            packed = packed * 2 + int(values[12] > 0.5)
+        if version in (4, 5):
+            goal_x, goal_y, drone_x, drone_y = values[:4]
+            drone_distance_cm = math.hypot(drone_x, drone_y) * 10000
+            drone_distance = 0 if values[6] <= 0.5 else next(
+                (i + 1 for i, threshold in enumerate((500, 1000, 2000, 3000, 5000, 8000))
+                 if drone_distance_cm < threshold), 7)
+            def sector(y, x):
+                return min(7, math.floor((math.atan2(y, x) + math.pi) * 8 / (2 * math.pi)))
+            goal_sector = sector(goal_y, goal_x)
+            drone_sector = sector(drone_y, drone_x) if values[6] > 0.5 else goal_sector
+            packed = packed * 64 + drone_distance * 8 + (drone_sector - goal_sector + 8) % 8
+        return packed
     if version == 1:
         def rounded_bin(value):
             return max(-16384, min(16383, math.floor(value * 100 + 0.5))) + 16384

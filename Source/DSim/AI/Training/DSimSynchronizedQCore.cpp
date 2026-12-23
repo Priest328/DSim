@@ -51,10 +51,49 @@ bool FDSimSynchronizedQCore::ConfigureEpisodes(const TArray<int32>& PairIndices,
 
 bool FDSimSynchronizedQCore::StateFromObservation(const FDSimObservation& Observation, int32& OutState, int32 StateVersion)
 {
-	if (StateVersion != 1 && StateVersion != 2) return false;
+	if (StateVersion < 1 || StateVersion > 5) return false;
 	if ((Observation.SchemaVersion != 1 && Observation.SchemaVersion != 2) ||
 		Observation.Values.Num() != (Observation.SchemaVersion == 2 ? 13 : 7)) return false;
 	for (float Value : Observation.Values) if (!FMath::IsFinite(Value)) return false;
+	if (StateVersion >= 3)
+	{
+		if (Observation.SchemaVersion != 2) return false;
+		// Variants B/C/D retain v1's 100 cm rounding, with an explicit bounded
+		// positional domain so every packed 32-bit key is collision-free.
+		const int32 XBin = FMath::RoundToInt(Observation.Values[0] * 100.0f);
+		const int32 YBin = FMath::RoundToInt(Observation.Values[1] * 100.0f);
+		if (XBin < -128 || XBin > 127 || YBin < -128 || YBin > 127) return false;
+		const uint32 CoverAvailable = Observation.Values[10] > 0.5f ? 1u : 0u;
+		uint32 Packed = ((((static_cast<uint32>(XBin + 128) << 8) |
+			static_cast<uint32>(YBin + 128)) << 1) | CoverAvailable);
+		if (StateVersion == 3 || StateVersion == 5)
+			Packed = (Packed << 1) | (Observation.Values[12] > 0.5f ? 1u : 0u);
+		if (StateVersion == 4 || StateVersion == 5)
+		{
+			const float GoalX = Observation.Values[0], GoalY = Observation.Values[1];
+			const float DroneX = Observation.Values[2], DroneY = Observation.Values[3];
+			const float DroneDistanceCm = FVector2D(DroneX, DroneY).Size() * 10000.0f;
+			uint32 DroneDistanceBin = 0;
+			if (Observation.Values[6] > 0.5f)
+			{
+				const float Thresholds[] = {500.f, 1000.f, 2000.f, 3000.f, 5000.f, 8000.f};
+				DroneDistanceBin = 7;
+				for (int32 Index = 0; Index < UE_ARRAY_COUNT(Thresholds); ++Index)
+					if (DroneDistanceCm < Thresholds[Index]) { DroneDistanceBin = Index + 1; break; }
+			}
+			auto Sector = [](float Y, float X) -> int32
+			{
+				const float Angle = FMath::Atan2(Y, X) + PI;
+				return FMath::Clamp(FMath::FloorToInt(Angle * (8.0f / (2.0f * PI))), 0, 7);
+			};
+			const int32 GoalSector = Sector(GoalY, GoalX);
+			const int32 DroneSector = Observation.Values[6] > 0.5f ? Sector(DroneY, DroneX) : GoalSector;
+			const uint32 RelativeDroneSector = static_cast<uint32>((DroneSector - GoalSector + 8) % 8);
+			Packed = (Packed << 6) | (DroneDistanceBin << 3) | RelativeDroneSector;
+		}
+		OutState = static_cast<int32>(Packed);
+		return true;
+	}
 	if (StateVersion == 2)
 	{
 		if (Observation.SchemaVersion != 2) return false;

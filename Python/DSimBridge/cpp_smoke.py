@@ -138,7 +138,7 @@ def main() -> None:
     parser.add_argument("--tactical-tabular-sarsa-v1", action="store_true", help="Opt-in recorded-Observation-v2 SARSA learner on frozen Pair 0 tactical route")
     parser.add_argument("--tactical-tabular-double-q-v1", action="store_true", help="Opt-in dual-table Double Q learner on frozen Pair 0 tactical route")
     parser.add_argument("--tactical-tabular-episodic-v1", action="store_true", help="Opt-in complete-return Episodic learner on frozen Pair 0 tactical route")
-    parser.add_argument("--tactical-state-encoding-version", type=int, choices=(1, 2), default=1,
+    parser.add_argument("--tactical-state-encoding-version", type=int, choices=(1, 2, 3, 4, 5), default=1,
                         help="Opt-in tactical tabular state encoding; historical default is v1")
     parser.add_argument("--tactical-decision-trace", action="store_true", help="Log exact tactical decision observation, state, Q values and action identity")
     parser.add_argument("--tactical-tabular-timeout-probe", action="store_true", help="Separate one-episode real-world-timer diagnostic with slow bot and inactive drone")
@@ -211,8 +211,8 @@ def main() -> None:
                              args.fixed_actions is not None and args.shared_q is False)
     tactical_tabular_probe = any((args.tactical_tabular_td_v1, args.tactical_tabular_sarsa_v1,
                                   args.tactical_tabular_double_q_v1, args.tactical_tabular_episodic_v1))
-    if args.tactical_state_encoding_version == 2 and not tactical_tabular_probe:
-        parser.error('Tactical state encoding v2 requires one tactical tabular algorithm')
+    if args.tactical_state_encoding_version != 1 and not tactical_tabular_probe:
+        parser.error('Non-default tactical state encoding requires one tactical tabular algorithm')
     if args.tactical_decision_trace and not tactical_tabular_probe:
         parser.error('Tactical decision trace requires one tactical tabular algorithm')
     if args.four_tabular_speed_sweep:
