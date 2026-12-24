@@ -13,7 +13,8 @@
   "clock": "fixed-step paced 60 Hz",
   "renderer": "UnrealEditor-Cmd game world, unchanged for all runs",
   "episodes_per_pair": 5,
-  "episode_timeout_seconds": 120,
+  "natural_episode_timeout_seconds": 65,
+  "runner_wall_timeout_seconds": 600,
   "reference_seed_arena_count": 4,
   "training_seeds": [17040, 17041, 17042],
   "run_matrix": [

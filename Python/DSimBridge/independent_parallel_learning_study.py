@@ -33,10 +33,10 @@ def jobs(protocol):
         yield group["seed"], group["parallel_run_id"], None
 
 
-def command(seed, run_id, pair, episodes):
+def command(seed, run_id, pair, episodes, wall_timeout):
     args = [sys.executable, str(ROOT / "Python/DSimBridge/cpp_smoke.py"),
             "--run-id", str(run_id), "--pair-limit", "4", "--episodes", str(episodes),
-            "--timeout", "120", "--time-scale", "1", "--scenario-seed", str(seed),
+            "--timeout", str(wall_timeout), "--time-scale", "1", "--scenario-seed", str(seed),
             "--editor-demo-mode", "FourIndependent", "--editor-demo-arena-count", "4",
             "--independent-reference-arena-count", "4", "--editor-demo-clock", "Paced",
             "--save-training", "--insights-trace"]
@@ -111,7 +111,8 @@ def main():
         last_cpu = 0.0
         peak_rss = 0
         with log.open("w", encoding="utf-8") as output:
-            process = subprocess.Popen(command(seed, run_id, pair, protocol["episodes_per_pair"]),
+            process = subprocess.Popen(command(seed, run_id, pair, protocol["episodes_per_pair"],
+                                               protocol["runner_wall_timeout_seconds"]),
                                        cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
             parent = psutil.Process(process.pid)
             while process.poll() is None:
