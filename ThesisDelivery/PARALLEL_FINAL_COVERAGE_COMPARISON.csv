@@ -1,0 +1,3 @@
+ProductionFiles,CoveredLines,TotalLines,CoveredBranches,TotalBranches,ZeroCoveredFiles,Snapshot,SourceJSON,LinePercent,BranchPercent
+91,2296,8642,706,3026,47,previous_final,FINAL_OPTIMIZATION_COVERAGE.json,26.57,23.33
+91,2437,8642,769,3026,46,parallel_extension,PARALLEL_FINAL_COVERAGE.json,28.20,25.41

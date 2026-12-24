@@ -7,7 +7,10 @@ import unittest
 from pathlib import Path
 
 from final_experiment_control import atomic_json, digest
+from final_experiment_control import ROOT
 from hybrid_medium_acceleration import first_difference
+from hybrid_medium_acceleration import validate as validate_acceleration
+from hybrid_medium_30_pilot import validated as validate_pilot
 from hybrid_medium_30_report import sampled_episode_observations
 
 
@@ -68,6 +71,24 @@ class FinalAnalysisBoundaries(unittest.TestCase):
             write_rows(run / "transition_trace.csv", rows)
             with self.assertRaisesRegex(ValueError, "Observation V2 mismatch"):
                 sampled_episode_observations(run)
+
+    @unittest.skipUnless((ROOT / "Saved/Experiments/Run_9700/manifest.json").exists(),
+                         "Retained UE runtime artifact unavailable")
+    def test_retained_acceleration_run_reconciles_real_q_transitions(self):
+        job = dict(run_id=9700, version=1, arenas=1, seed=11710,
+                   mode="paced", episodes=2)
+        result = validate_acceleration(job)
+        self.assertTrue(result["pass"])
+        self.assertEqual(result["episodes"], 2)
+        self.assertEqual(result["actions"], result["collected_transitions"])
+
+    @unittest.skipUnless((ROOT / "Saved/Experiments/Run_9400/manifest.json").exists(),
+                         "Retained UE runtime artifact unavailable")
+    def test_retained_pilot_checks_natural_budgets_and_reward_accounting(self):
+        job = dict(run_id=9400, version=1, arenas=1, seed=11600, budgets=[30])
+        result = validate_pilot(job)
+        self.assertTrue(result["pass"])
+        self.assertEqual(result["episodes"], 30)
 
 
 if __name__ == "__main__":

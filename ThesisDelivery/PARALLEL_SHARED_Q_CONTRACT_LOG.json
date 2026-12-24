@@ -1,0 +1,42 @@
+[
+  {
+    "run_id": 12120,
+    "evaluation": false,
+    "episodes": 2,
+    "actions": 26,
+    "collected_transitions": 26,
+    "policy_version": 2,
+    "checkpoint_count": 3,
+    "pass": true
+  },
+  {
+    "run_id": 12121,
+    "evaluation": false,
+    "episodes": 2,
+    "actions": 53,
+    "collected_transitions": 53,
+    "policy_version": 2,
+    "checkpoint_count": 3,
+    "pass": true
+  },
+  {
+    "run_id": 12122,
+    "evaluation": false,
+    "episodes": 4,
+    "actions": 77,
+    "collected_transitions": 77,
+    "policy_version": 2,
+    "checkpoint_count": 3,
+    "pass": true
+  },
+  {
+    "run_id": 12123,
+    "evaluation": false,
+    "episodes": 8,
+    "actions": 153,
+    "collected_transitions": 153,
+    "policy_version": 2,
+    "checkpoint_count": 3,
+    "pass": true
+  }
+]
