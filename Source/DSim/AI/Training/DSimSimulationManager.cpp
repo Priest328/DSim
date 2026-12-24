@@ -35,6 +35,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
+#include "Misc/App.h"
 #include "Misc/Parse.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/PlatformMemory.h"
@@ -82,9 +83,161 @@ ADSimSimulationManager::ADSimSimulationManager()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
+void ADSimSimulationManager::ApplyEditorDemoPreset()
+{
+	if (EditorDemoMode == EDSimEditorDemoMode::Disabled) return;
+	const bool bShared = EditorDemoMode == EDSimEditorDemoMode::SharedQ || EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ;
+	const int32 Count = EditorDemoMode == EDSimEditorDemoMode::FourIndependent ? 4 :
+		EditorDemoMode == EDSimEditorDemoMode::SingleIndependent || EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ ? 1 : EditorDemoSharedArenaCount;
+	if ((Count != 1 && Count != 2 && Count != 4) || PairConfigs.Num() < Count ||
+		EditorDemoEpisodesPerArena < 1 || EditorDemoEpisodesPerArena > 5 ||
+		EditorDemoFixedFPS < 30 || EditorDemoFixedFPS > 120 ||
+		!FMath::IsFinite(EditorDemoTimeScale) || EditorDemoTimeScale < 0.1f || EditorDemoTimeScale > 4.f ||
+		(EditorDemoClock != EDSimEditorDemoClock::Ordinary && !FMath::IsNearlyEqual(EditorDemoTimeScale, 1.f)) ||
+		!FMath::IsFinite(EditorDemoAlpha) || EditorDemoAlpha < 0.f || EditorDemoAlpha > 1.f ||
+		!FMath::IsFinite(EditorDemoGamma) || EditorDemoGamma < 0.f || EditorDemoGamma > 1.f ||
+		!FMath::IsFinite(EditorDemoEpsilon) || EditorDemoEpsilon < 0.f || EditorDemoEpsilon > 1.f ||
+		(EditorDemoQStateVersion != 1 && EditorDemoQStateVersion != 2) ||
+		(EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ && !FPaths::FileExists(EditorDemoFrozenSharedQCheckpoint)))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[EditorDemo] Invalid arena count, clock, learning settings or frozen checkpoint"));
+		return;
+	}
+	if (EditorDemoMode == EDSimEditorDemoMode::FourIndependent &&
+		(PairConfigs[0].AlgorithmClass != UDSimReinforcementLearningComp::StaticClass() ||
+		 PairConfigs[1].AlgorithmClass != UDSimTDQLearningAlgorithmComponent::StaticClass() ||
+		 PairConfigs[2].AlgorithmClass != UDSimSarsaAlgorithmComponent::StaticClass() ||
+		 PairConfigs[3].AlgorithmClass != UDSimDoubleQLearningAlgorithmComponent::StaticClass()))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[EditorDemo] FourIndependent requires map PairConfigs in Episodic/TD/SARSA/Double-Q order"));
+		return;
+	}
+	for (int32 I = 0; I < Count; ++I)
+	{
+		if (!IsValid(PairConfigs[I].Bot) || !IsValid(PairConfigs[I].Drone))
+		{
+			UE_LOG(LogTemp, Error, TEXT("[EditorDemo] Pair %d is missing a bot or drone"), I);
+			return;
+		}
+	}
+	// The Details button validates the preset without dirtying the frozen map.
+	// BeginPlay applies the configuration to the transient game-world manager.
+	if (!GetWorld() || !GetWorld()->IsGameWorld())
+	{
+		UE_LOG(LogTemp, Display, TEXT("[EditorDemo] Preset validated; configuration will be applied in PIE/Standalone"));
+		return;
+	}
+	for (int32 I = 0; I < PairConfigs.Num(); ++I)
+	{
+		auto& Pair = PairConfigs[I];
+		Pair.bEnabled = I < Count;
+		if (!Pair.bEnabled) continue;
+		Pair.EpisodesCount = EditorDemoEpisodesPerArena;
+		Pair.bGymControlled = false;
+		Pair.bLoadInitialTrainingFileOnExperimentStart = false;
+		Pair.InitialTrainingFile.Empty();
+		Pair.bSaveTrainingDataAfterEachEpisode = !bShared;
+		if (bShared)
+		{
+			Pair.PolicyBackendClass = UDSimSynchronizedQPolicyBackend::StaticClass();
+			Pair.ObservationVersion = 2;
+			Pair.RewardSchemaVersion = 2;
+			Pair.bStableCover = true;
+		}
+		else Pair.PolicyBackendClass = nullptr;
+	}
+	bStartOnBeginPlay = true;
+	bEditorDemoApplied = true;
+	UE_LOG(LogTemp, Display, TEXT("[EditorDemo] mode=%d arenas=%d episodes_per_arena=%d clock=%d fps=%d"),
+		static_cast<int32>(EditorDemoMode), Count, EditorDemoEpisodesPerArena, static_cast<int32>(EditorDemoClock), EditorDemoFixedFPS);
+}
+
+void ADSimSimulationManager::ApplyEditorDemoClock()
+{
+	if (!bEditorDemoApplied || bEditorDemoClockApplied || !GEngine || !GetWorld()) return;
+	if (EditorDemoClock == EDSimEditorDemoClock::UncappedFixedStep && GetWorld()->WorldType == EWorldType::PIE)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[EditorDemo] Uncapped fixed step is Standalone-only; it cannot change the PIE editor clock"));
+		return;
+	}
+	bPreviousUseFixedFrameRate = GEngine->bUseFixedFrameRate;
+	PreviousFixedFrameRate = GEngine->FixedFrameRate;
+	bPreviousUseFixedTimeStep = FApp::UseFixedTimeStep();
+	PreviousFixedDeltaTime = FApp::GetFixedDeltaTime();
+	PreviousWorldTimeDilation = GetWorld()->GetWorldSettings()->TimeDilation;
+	if (EditorDemoClock == EDSimEditorDemoClock::PacedFixedStep)
+	{
+		GEngine->bUseFixedFrameRate = true;
+		GEngine->FixedFrameRate = static_cast<float>(EditorDemoFixedFPS);
+	}
+	else if (EditorDemoClock == EDSimEditorDemoClock::UncappedFixedStep)
+	{
+		GEngine->bUseFixedFrameRate = false;
+		FApp::SetUseFixedTimeStep(true);
+		FApp::SetFixedDeltaTime(1.0 / EditorDemoFixedFPS);
+	}
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), EditorDemoTimeScale);
+	bEditorDemoClockApplied = true;
+}
+
+void ADSimSimulationManager::RestoreEditorDemoClock()
+{
+	if (!bEditorDemoClockApplied) return;
+	if (GEngine)
+	{
+		GEngine->bUseFixedFrameRate = bPreviousUseFixedFrameRate;
+		GEngine->FixedFrameRate = PreviousFixedFrameRate;
+	}
+	FApp::SetUseFixedTimeStep(bPreviousUseFixedTimeStep);
+	FApp::SetFixedDeltaTime(PreviousFixedDeltaTime);
+	if (GetWorld()) UGameplayStatics::SetGlobalTimeDilation(GetWorld(), PreviousWorldTimeDilation);
+	bEditorDemoClockApplied = false;
+	UE_LOG(LogTemp, Display, TEXT("[EditorDemo] Restored engine and world clock"));
+}
+
+void ADSimSimulationManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (ExperimentState == EDSimExperimentState::Running) StopExperiment();
+	RestoreEditorDemoClock();
+	Super::EndPlay(EndPlayReason);
+}
+
 void ADSimSimulationManager::BeginPlay()
 {
 	Super::BeginPlay();
+	FString DemoOverride;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoMode="), DemoOverride))
+	{
+		if (DemoOverride == TEXT("SingleIndependent")) EditorDemoMode = EDSimEditorDemoMode::SingleIndependent;
+		else if (DemoOverride == TEXT("FourIndependent")) EditorDemoMode = EDSimEditorDemoMode::FourIndependent;
+		else if (DemoOverride == TEXT("SharedQ")) EditorDemoMode = EDSimEditorDemoMode::SharedQ;
+		else if (DemoOverride == TEXT("FrozenSharedQ")) EditorDemoMode = EDSimEditorDemoMode::FrozenSharedQ;
+		else UE_LOG(LogTemp, Fatal, TEXT("[EditorDemo] Unknown mode %s"), *DemoOverride);
+	}
+	FString DemoClockOverride;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoClock="), DemoClockOverride))
+	{
+		if (DemoClockOverride == TEXT("Paced")) EditorDemoClock = EDSimEditorDemoClock::PacedFixedStep;
+		else if (DemoClockOverride == TEXT("Uncapped")) EditorDemoClock = EDSimEditorDemoClock::UncappedFixedStep;
+		else if (DemoClockOverride == TEXT("Ordinary")) EditorDemoClock = EDSimEditorDemoClock::Ordinary;
+		else UE_LOG(LogTemp, Fatal, TEXT("[EditorDemo] Unknown clock %s"), *DemoClockOverride);
+	}
+	FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoArenaCount="), EditorDemoSharedArenaCount);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoCheckpoint="), EditorDemoFrozenSharedQCheckpoint);
+	if (EditorDemoMode != EDSimEditorDemoMode::Disabled)
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) ||
+			FParse::Value(FCommandLine::Get(), TEXT("DSimBenchmarkArenas="), BenchmarkArenaCount) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimAllPairsRL")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("UseFixedTimeStep")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularTDV1")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularSarsaV1")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularDoubleQV1")) ||
+			FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalTabularEpisodicV1")))
+			UE_LOG(LogTemp, Fatal, TEXT("[EditorDemo] Do not combine manager preset with legacy Shared-Q/benchmark flags"));
+		ApplyEditorDemoPreset();
+		if (!bEditorDemoApplied) UE_LOG(LogTemp, Fatal, TEXT("[EditorDemo] Preset rejected"));
+	}
 	int32 PacedFPS = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimFixedPacedFPS="), PacedFPS))
 	{
@@ -111,6 +264,9 @@ void ADSimSimulationManager::BeginPlay()
 			PairConfigs[I].StateRepresentationMode = EDSimStateRepresentationMode::TwoD;
 		}
 	}
+	if (bEditorDemoApplied &&
+		(EditorDemoMode == EDSimEditorDemoMode::SharedQ || EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ))
+		BenchmarkArenaCount = EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ ? 1 : EditorDemoSharedArenaCount;
 	bMemoryAudit = FParse::Param(FCommandLine::Get(), TEXT("DSimMemoryAudit"));
 	FParse::Value(FCommandLine::Get(), TEXT("DSimMemoryHeadroomGB="), MemoryHeadroomGB);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimProcessCommitLimitGB="), ProcessCommitLimitGB);
@@ -158,17 +314,19 @@ void ADSimSimulationManager::BeginPlay()
 	FString PolicyUrlOverride;
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
-	bParallelSeedInterleave = FParse::Param(FCommandLine::Get(), TEXT("DSimParallelSeedInterleave"));
-	bSeedTrainingRng = FParse::Param(FCommandLine::Get(), TEXT("DSimSeedTrainingRng"));
+	bParallelSeedInterleave = bEditorDemoApplied || FParse::Param(FCommandLine::Get(), TEXT("DSimParallelSeedInterleave"));
+	bSeedTrainingRng = bEditorDemoApplied || FParse::Param(FCommandLine::Get(), TEXT("DSimSeedTrainingRng"));
 	bPerformanceMonitoringEnabled = !FParse::Param(FCommandLine::Get(), TEXT("DSimDisablePerformanceMonitoring"));
-	const bool bEvaluationOnly = FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly"));
-	FString EvaluationTable;
-	if (bEvaluationOnly && (!FParse::Value(FCommandLine::Get(), TEXT("DSimEvaluationTable="), EvaluationTable) ||
+	const bool bEditorFrozen = bEditorDemoApplied && EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ;
+	const bool bEvaluationOnly = bEditorFrozen || FParse::Param(FCommandLine::Get(), TEXT("DSimEvaluationOnly"));
+	FString EvaluationTable = bEditorFrozen ? EditorDemoFrozenSharedQCheckpoint : FString();
+	if (bEvaluationOnly && ((!bEditorFrozen && !FParse::Value(FCommandLine::Get(), TEXT("DSimEvaluationTable="), EvaluationTable)) ||
 		!FPaths::FileExists(EvaluationTable) || FParse::Param(FCommandLine::Get(), TEXT("DSimFreshTraining"))))
 		UE_LOG(LogTemp, Fatal, TEXT("[Evaluation] Existing DSimEvaluationTable is required; fresh training must be disabled"));
 	int32 OnlyPair = INDEX_NONE;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DSimOnlyPair="), OnlyPair) && !PairConfigs.IsValidIndex(OnlyPair))
 		UE_LOG(LogTemp, Fatal, TEXT("[SimManager] Invalid DSimOnlyPair=%d"), OnlyPair);
+	if (bEditorFrozen) OnlyPair = 0;
 	if (bEvaluationOnly && OnlyPair == INDEX_NONE)
 		UE_LOG(LogTemp, Fatal, TEXT("[Evaluation] DSimOnlyPair is required"));
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEpisodeLimit="), EpisodeLimit);
@@ -178,6 +336,12 @@ void ADSimSimulationManager::BeginPlay()
 		UE_LOG(LogTemp, Fatal, TEXT("[Observation] Unsupported version %d"), ObservationVersionOverride);
 	bScenarioSeedOverride = FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioSeed="), ScenarioSeedBase);
 	bUseScenarioSeed = bScenarioSeedOverride || FParse::Param(FCommandLine::Get(), TEXT("DSimControlledSeed"));
+	if (bEditorDemoApplied && !bScenarioSeedOverride)
+	{
+		ScenarioSeedBase = EditorDemoSeed;
+		bScenarioSeedOverride = true;
+		bUseScenarioSeed = true;
+	}
 	FParse::Value(FCommandLine::Get(), TEXT("DSimScenarioJitter="), ScenarioJitter);
 	ScenarioJitter = FMath::Max(0.0f, ScenarioJitter);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimDifficulty="), ScenarioDifficulty);
@@ -261,7 +425,8 @@ void ADSimSimulationManager::BeginPlay()
 		if (CoverPairs.Contains(PairIndex) ||
 			(ScenarioDifficulty.Equals(TEXT("CoverTest"), ESearchCase::IgnoreCase) && ScenarioDifficultyPairs.Contains(PairIndex)))
 			PairConfigs[PairIndex].bStableCover = true;
-		if (FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) && PairConfigs[PairIndex].bEnabled)
+		if ((FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) || (bEditorDemoApplied &&
+			(EditorDemoMode == EDSimEditorDemoMode::SharedQ || EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ))) && PairConfigs[PairIndex].bEnabled)
 			PairConfigs[PairIndex].PolicyBackendClass = UDSimSynchronizedQPolicyBackend::StaticClass();
 		if (PairLimit > 0 && PairIndex >= PairLimit)
 		{
@@ -290,7 +455,8 @@ void ADSimSimulationManager::BeginPlay()
 			PairConfigs[PairIndex].bSaveTrainingDataAfterEachEpisode = false;
 		}
 	}
-	bSharedQLearner = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner"));
+	bSharedQLearner = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQLearner")) || (bEditorDemoApplied &&
+		(EditorDemoMode == EDSimEditorDemoMode::SharedQ || EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ));
 	FString TacticalTDScriptedPolicy;
 	const bool bTacticalTDHasScriptedPolicy = FParse::Value(FCommandLine::Get(), TEXT("DSimScriptedPolicy="), TacticalTDScriptedPolicy, false);
 	if (DSimTacticalTabularEnabled() &&
@@ -307,19 +473,33 @@ void ADSimSimulationManager::BeginPlay()
 		UE_LOG(LogTemp, Fatal, TEXT("[TacticalTDV1] Requires seeded one-pair TD, observation/reward v2 and stable cover"));
 	if (bSharedQLearner)
 	{
+		if (bEditorDemoApplied)
+		{
+			SharedQStateVersion = EditorDemoQStateVersion;
+			SharedQAlpha = EditorDemoAlpha;
+			SharedQGamma = EditorDemoGamma;
+			SharedQEpsilon = EditorDemoEpsilon;
+		}
 		FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQStateVersion="), SharedQStateVersion);
 		if (SharedQStateVersion != 1 && SharedQStateVersion != 2)
 			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Invalid state representation version %d"), SharedQStateVersion);
 		bSharedQScriptedControl = FParse::Param(FCommandLine::Get(), TEXT("DSimSharedQScriptedTowardGoal"));
-		bSharedQEvaluationOnly = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEvaluationCheckpoint="), SharedQEvaluationCheckpoint);
+		bSharedQEvaluationOnly = bEditorFrozen;
+		if (bEditorFrozen) SharedQEvaluationCheckpoint = EditorDemoFrozenSharedQCheckpoint;
+		else bSharedQEvaluationOnly = FParse::Value(FCommandLine::Get(), TEXT("DSimSharedQEvaluationCheckpoint="), SharedQEvaluationCheckpoint);
 		if (bSharedQScriptedControl && bSharedQEvaluationOnly)
 			UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Scripted control cannot be frozen-policy evaluation"));
 		const bool bTransitions = FParse::Value(FCommandLine::Get(), TEXT("DSimSyncTransitions="), SharedQInterval);
 		bSharedQEpisodeBarrier = !bTransitions && FParse::Value(FCommandLine::Get(), TEXT("DSimSyncEpisodes="), SharedQInterval);
+		if (bEditorDemoApplied && !bTransitions && !bSharedQEpisodeBarrier)
+		{
+			SharedQInterval = 1;
+			bSharedQEpisodeBarrier = true;
+		}
 		if (BenchmarkArenaCount < 1 || BenchmarkArenaCount > 4 || SharedQInterval < 1 ||
 			(bTransitions && FParse::Param(FCommandLine::Get(), TEXT("DSimSyncEpisodes"))) ||
 			(!bTransitions && !bSharedQEpisodeBarrier) || !bSeedTrainingRng ||
-			(!bSharedQEvaluationOnly && !FParse::Param(FCommandLine::Get(), TEXT("DSimFreshTraining"))) ||
+			(!bSharedQEvaluationOnly && !bEditorDemoApplied && !FParse::Param(FCommandLine::Get(), TEXT("DSimFreshTraining"))) ||
 			(bSharedQEvaluationOnly && !FPaths::FileExists(SharedQEvaluationCheckpoint)) ||
 			FParse::Param(FCommandLine::Get(), TEXT("DSimPythonPolicy")) ||
 			!FixedActionBudgets.IsEmpty())
@@ -479,6 +659,22 @@ void ADSimSimulationManager::StartExperiment()
 	{
 		return;
 	}
+	if (bEditorDemoApplied)
+	{
+		FString DemoCommandMode;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoMode="), DemoCommandMode) &&
+			IFileManager::Get().DirectoryExists(*BuildRunDirectory()))
+		{
+			UE_LOG(LogTemp, Error, TEXT("[EditorDemo] Run directory already exists; choose a fresh RunId: %s"), *BuildRunDirectory());
+			return;
+		}
+		if (EditorDemoClock == EDSimEditorDemoClock::UncappedFixedStep && GetWorld()->WorldType == EWorldType::PIE)
+		{
+			UE_LOG(LogTemp, Error, TEXT("[EditorDemo] Uncapped fixed step is Standalone-only"));
+			return;
+		}
+		ApplyEditorDemoClock();
+	}
 
 	FParse::Value(FCommandLine::Get(), TEXT("DSimCheckpointIdentity="), FullCheckpointIdentity);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimResumeCheckpoint="), ResumeCheckpointPath);
@@ -518,6 +714,12 @@ void ADSimSimulationManager::StartExperiment()
 	FParse::Value(FCommandLine::Get(), TEXT("DSimFixedSimulationFPS="), RequestedFixedSimulationFPS);
 	int32 PacedFPS = 0;
 	bFixedClockPaced = FParse::Value(FCommandLine::Get(), TEXT("DSimFixedPacedFPS="), PacedFPS);
+	if (bEditorDemoApplied && EditorDemoClock != EDSimEditorDemoClock::Ordinary)
+	{
+		RequestedFixedSimulationFPS = EditorDemoFixedFPS;
+		bFixedClockPaced = EditorDemoClock == EDSimEditorDemoClock::PacedFixedStep;
+		PacedFPS = bFixedClockPaced ? EditorDemoFixedFPS : 0;
+	}
 	const bool bFixedTimeoutProbe = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTimeoutProbe"));
 	const bool bFixedTrainingPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimFixedTrainingPilot"));
 	const bool bTacticalGoalPilot = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalGoalV2")) &&
@@ -685,7 +887,7 @@ void ADSimSimulationManager::StartExperiment()
 		BenchmarkArenaCount != 0 || PairConfigs.Num() < 1 || !PairConfigs[0].bEnabled ||
 		!FParse::Param(FCommandLine::Get(), TEXT("DSimGoalOnlyValidation"))))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Training pilot requires one existing GoalOnly pair and no action quota"));
-	if (RequestedFixedSimulationFPS > 0 && ((FixedActionBudgets.IsEmpty() && !bFixedTimeoutProbe && !bFixedTrainingPilot && !bHybridPilot && !bTacticalGoalPilot) ||
+	if (RequestedFixedSimulationFPS > 0 && ((FixedActionBudgets.IsEmpty() && !bFixedTimeoutProbe && !bFixedTrainingPilot && !bHybridPilot && !bTacticalGoalPilot && !bEditorDemoApplied) ||
 		(bFixedClockPaced ? (!GEngine || !GEngine->bUseFixedFrameRate || PacedFPS != RequestedFixedSimulationFPS)
 			: !FApp::UseFixedTimeStep())))
 		UE_LOG(LogTemp, Fatal, TEXT("[FixedClock] Invalid fixed clock or action budget configuration"));
@@ -841,6 +1043,7 @@ void ADSimSimulationManager::StopExperiment()
 		GLog->Flush();
 	}
 	WriteRunSummary();
+	RestoreEditorDemoClock();
 	bStoppingExperiment = false;
 }
 
@@ -2571,6 +2774,28 @@ void ADSimSimulationManager::DrawDebugInfo() const
 		FColor::Green,
 		Text
 	);
+	if (bEditorDemoApplied)
+	{
+		int64 Actions = 0;
+		for (const auto& Runtime : PairRuntimes) Actions += Runtime.TotalExecutedActions;
+		const double Wall = ExperimentState == EDSimExperimentState::Running ? FMath::Max(0.001, FPlatformTime::Seconds() - RunWallStartedAt) : 0.0;
+		GEngine->AddOnScreenDebugMessage(987655, DebugTextDuration, FColor::Cyan,
+			FString::Printf(TEXT("Demo: %d arenas | actions %lld | Q updates %lld | policy v%d | sim %.1fs | wall %.1fs | %.2f actions/s"),
+				RunningPairs, Actions, bSharedQLearner ? SharedQ.GetAppliedTransitions() : 0,
+				bSharedQLearner ? SharedQ.GetPolicyVersion() : 0,
+				RequestedFixedSimulationFPS > 0 ? FixedSimulatedSeconds : GetWorld()->GetTimeSeconds(),
+				Wall, Wall > 0.0 ? Actions / Wall : 0.0));
+		for (int32 I = 0; I < PairConfigs.Num(); ++I)
+		{
+			if (!PairConfigs[I].bEnabled || !PairRuntimes.IsValidIndex(I)) continue;
+			const auto& Runtime = PairRuntimes[I];
+			const FString Algorithm = Runtime.ActiveAlgorithm ? Runtime.ActiveAlgorithm->GetAlgorithmName() :
+				Runtime.ActivePolicyBackend ? Runtime.ActivePolicyBackend->GetBackendName() : TEXT("initializing");
+			GEngine->AddOnScreenDebugMessage(987660 + I, DebugTextDuration, FColor::White,
+				FString::Printf(TEXT("Arena %d: %s | episode %d/%d | actions %lld"), I, *Algorithm,
+					Runtime.CurrentEpisodeId, PairConfigs[I].EpisodesCount, Runtime.TotalExecutedActions));
+		}
+	}
 }
 
 void ADSimSimulationManager::StartPairLogic(int32 PairIndex)

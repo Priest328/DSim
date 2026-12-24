@@ -135,6 +135,11 @@ def main() -> None:
     parser.add_argument("--drone-map-probe", choices=("Cover", "Trunk", "Floor"), help="Run actual map-actor collision probe")
     parser.add_argument("--drone-attack-probe", choices=("Stale", "Blocked", "CoverBlocked", "TrunkBlocked", "CoverExit", "Exposed"), help="Run opt-in attack dive integrity probe")
     parser.add_argument("--episodes", type=int, default=1)
+    parser.add_argument("--editor-demo-mode", choices=("SingleIndependent", "FourIndependent", "SharedQ", "FrozenSharedQ"),
+                        help="Opt-in Simulation Manager Details preset smoke; does not change L_TestMap")
+    parser.add_argument("--editor-demo-clock", choices=("Ordinary", "Paced", "Uncapped"), default="Ordinary")
+    parser.add_argument("--editor-demo-arena-count", type=int, choices=(1, 2, 4), default=4)
+    parser.add_argument("--editor-demo-checkpoint", type=Path)
     parser.add_argument("--time-scale", type=float, default=10.0)
     parser.add_argument("--save-training", action="store_true")
     parser.add_argument("--double-q", action="store_true")
@@ -507,6 +512,12 @@ def main() -> None:
                f"-DSimScenarioSeed={args.scenario_seed}",
                f"-DSimGitSHA={subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()}",
                f"-ExecCmds=slomo {args.time_scale}", f"-log=DSim_Cpp_{args.run_id:03d}.log"]
+    if args.editor_demo_mode:
+        command.extend((f'-DSimEditorDemoMode={args.editor_demo_mode}',
+                        f'-DSimEditorDemoClock={args.editor_demo_clock}',
+                        f'-DSimEditorDemoArenaCount={args.editor_demo_arena_count}'))
+        if args.editor_demo_checkpoint:
+            command.append(f'-DSimEditorDemoCheckpoint={args.editor_demo_checkpoint.resolve()}')
     if args.max_fps is not None:
         command = [c.replace(f'-ExecCmds=slomo {args.time_scale}',
                              f'-ExecCmds=slomo {args.time_scale},t.MaxFPS {args.max_fps}') for c in command]
@@ -572,7 +583,7 @@ def main() -> None:
                         f'-tracefile={out / "profile.utrace"}'))
     if args.evaluation_table:
         command.extend(("-DSimEvaluationOnly", f"-DSimEvaluationTable={args.evaluation_table.resolve()}"))
-    else:
+    elif args.editor_demo_mode != 'FrozenSharedQ':
         command.append("-DSimFreshTraining")
     if args.difficulty:
         command.extend((f"-DSimDifficulty={args.difficulty}",

@@ -21,6 +21,24 @@ enum class EDSimExperimentState : uint8
 	Finished UMETA(DisplayName = "Finished")
 };
 
+UENUM(BlueprintType)
+enum class EDSimEditorDemoMode : uint8
+{
+	Disabled,
+	SingleIndependent,
+	FourIndependent,
+	SharedQ,
+	FrozenSharedQ
+};
+
+UENUM(BlueprintType)
+enum class EDSimEditorDemoClock : uint8
+{
+	Ordinary,
+	PacedFixedStep,
+	UncappedFixedStep
+};
+
 USTRUCT(BlueprintType)
 struct FDSimActorSnapshot
 {
@@ -181,10 +199,14 @@ public:
 	ADSimSimulationManager();
 
 protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaTime) override;
 
 public:
+	UFUNCTION(CallInEditor, Category = "DSim|Defense Demo")
+	void ApplyEditorDemoPreset();
+
 	UFUNCTION(BlueprintCallable, Category = "DSim|Experiment")
 	void StartExperiment();
 
@@ -226,6 +248,16 @@ public:
 	bool IsExperimentRunning() const { return ExperimentState == EDSimExperimentState::Running; }
 
 private:
+	void RestoreEditorDemoClock();
+	void ApplyEditorDemoClock();
+	bool bEditorDemoClockApplied = false;
+	bool bPreviousUseFixedFrameRate = false;
+	float PreviousFixedFrameRate = 0.0f;
+	bool bPreviousUseFixedTimeStep = false;
+	double PreviousFixedDeltaTime = 0.0;
+	float PreviousWorldTimeDilation = 1.0f;
+	bool bEditorDemoApplied = false;
+
 	void ValidateBenchmarkArenas();
 	void HandleFixedWorkloadTransition(const FDSimStepResult& Result);
 	void SynchronizeSharedPolicy();
@@ -301,6 +333,40 @@ private:
 	void StopPairLogic(int32 PairIndex);
 
 private:
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo")
+	EDSimEditorDemoMode EditorDemoMode = EDSimEditorDemoMode::Disabled;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "1", ClampMax = "4"))
+	int32 EditorDemoSharedArenaCount = 4;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 EditorDemoEpisodesPerArena = 1;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo")
+	EDSimEditorDemoClock EditorDemoClock = EDSimEditorDemoClock::Ordinary;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "30", ClampMax = "120"))
+	int32 EditorDemoFixedFPS = 60;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "0.1", ClampMax = "4.0"))
+	float EditorDemoTimeScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo")
+	int32 EditorDemoSeed = 12345;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "1", ClampMax = "2"))
+	int32 EditorDemoQStateVersion = 1;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float EditorDemoAlpha = 0.3f;
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float EditorDemoGamma = 0.95f;
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float EditorDemoEpsilon = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo")
+	FString EditorDemoFrozenSharedQCheckpoint;
+
 	void AppendEpisodeSummary(int32 PairIndex, EDSimEpisodeFinishReason FinishReason);
 	void SampleProcessPerformance();
 	void WriteRunSummary();
