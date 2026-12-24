@@ -139,6 +139,7 @@ def main() -> None:
                         help="Opt-in Simulation Manager Details preset smoke; does not change L_TestMap")
     parser.add_argument("--editor-demo-clock", choices=("Ordinary", "Paced", "Uncapped"), default="Ordinary")
     parser.add_argument("--editor-demo-arena-count", type=int, choices=(1, 2, 4), default=4)
+    parser.add_argument("--editor-demo-sync-episodes", type=int, default=1)
     parser.add_argument("--editor-demo-checkpoint", type=Path)
     parser.add_argument("--time-scale", type=float, default=10.0)
     parser.add_argument("--save-training", action="store_true")
@@ -515,7 +516,9 @@ def main() -> None:
     if args.editor_demo_mode:
         command.extend((f'-DSimEditorDemoMode={args.editor_demo_mode}',
                         f'-DSimEditorDemoClock={args.editor_demo_clock}',
-                        f'-DSimEditorDemoArenaCount={args.editor_demo_arena_count}'))
+                        f'-DSimEditorDemoArenaCount={args.editor_demo_arena_count}',
+                        f'-DSimEditorDemoEpisodesPerArena={args.episodes}',
+                        f'-DSimEditorDemoSyncEpisodes={args.editor_demo_sync_episodes}'))
         if args.editor_demo_checkpoint:
             command.append(f'-DSimEditorDemoCheckpoint={args.editor_demo_checkpoint.resolve()}')
     if args.max_fps is not None:

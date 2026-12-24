@@ -91,6 +91,7 @@ void ADSimSimulationManager::ApplyEditorDemoPreset()
 		EditorDemoMode == EDSimEditorDemoMode::SingleIndependent || EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ ? 1 : EditorDemoSharedArenaCount;
 	if ((Count != 1 && Count != 2 && Count != 4) || PairConfigs.Num() < Count ||
 		EditorDemoEpisodesPerArena < 1 || EditorDemoEpisodesPerArena > 5 ||
+		EditorDemoSyncEpisodes < 1 || EditorDemoSyncEpisodes > EditorDemoEpisodesPerArena ||
 		EditorDemoFixedFPS < 30 || EditorDemoFixedFPS > 120 ||
 		!FMath::IsFinite(EditorDemoTimeScale) || EditorDemoTimeScale < 0.1f || EditorDemoTimeScale > 4.f ||
 		(EditorDemoClock != EDSimEditorDemoClock::Ordinary && !FMath::IsNearlyEqual(EditorDemoTimeScale, 1.f)) ||
@@ -223,6 +224,8 @@ void ADSimSimulationManager::BeginPlay()
 		else UE_LOG(LogTemp, Fatal, TEXT("[EditorDemo] Unknown clock %s"), *DemoClockOverride);
 	}
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoArenaCount="), EditorDemoSharedArenaCount);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoEpisodesPerArena="), EditorDemoEpisodesPerArena);
+	FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoSyncEpisodes="), EditorDemoSyncEpisodes);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimEditorDemoCheckpoint="), EditorDemoFrozenSharedQCheckpoint);
 	if (EditorDemoMode != EDSimEditorDemoMode::Disabled)
 	{
@@ -493,7 +496,7 @@ void ADSimSimulationManager::BeginPlay()
 		bSharedQEpisodeBarrier = !bTransitions && FParse::Value(FCommandLine::Get(), TEXT("DSimSyncEpisodes="), SharedQInterval);
 		if (bEditorDemoApplied && !bTransitions && !bSharedQEpisodeBarrier)
 		{
-			SharedQInterval = 1;
+			SharedQInterval = EditorDemoSyncEpisodes;
 			bSharedQEpisodeBarrier = true;
 		}
 		if (BenchmarkArenaCount < 1 || BenchmarkArenaCount > 4 || SharedQInterval < 1 ||

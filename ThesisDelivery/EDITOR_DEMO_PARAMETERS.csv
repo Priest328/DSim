@@ -4,7 +4,8 @@ manager,RunId,int32,1,-DSimRunId=,yes,Choose unused RunId
 manager,PairConfigs,array FDSimExperimentPairConfig,map-defined,-DSimPairLimit=,yes,Actor references and per-arena settings
 manager,EditorDemoMode,EDSimEditorDemoMode,Disabled,-DSimEditorDemoMode=,yes,SingleIndependent/FourIndependent/SharedQ/FrozenSharedQ
 manager,EditorDemoSharedArenaCount,int32,4,-DSimEditorDemoArenaCount=,yes,SharedQ accepts 1/2/4
-manager,EditorDemoEpisodesPerArena,int32,1,-DSimEpisodeLimit=,yes,Demo bounded to 1..5 natural episodes per active arena
+manager,EditorDemoEpisodesPerArena,int32,1,-DSimEditorDemoEpisodesPerArena=,yes,Demo bounded to 1..5 natural episodes per active arena
+manager,EditorDemoSyncEpisodes,int32,1,-DSimEditorDemoSyncEpisodes=,yes,SharedQ episode-boundary interval; cannot exceed episode count
 manager,EditorDemoClock,EDSimEditorDemoClock,Ordinary,-DSimEditorDemoClock=,yes,Paced or Uncapped; uncapped Standalone only
 manager,EditorDemoFixedFPS,int32,60,-DSimFixedPacedFPS= or -DSimFixedSimulationFPS=,yes,30..120 Hz
 manager,EditorDemoTimeScale,float,1.0,-ExecCmds=slomo,yes,Ordinary only; 0.1..4
@@ -29,6 +30,6 @@ pair,RandomSeed,int32,25,-DSimScenarioSeed=,yes,Existing per-pair stream
 pair,ObservationVersion,int32,1,-DSimObservationVersion=,yes,SharedQ preset sets 2
 pair,RewardSchemaVersion,int32,1,-DSimRewardSchemaVersion=,yes,SharedQ preset sets 2
 pair,bStableCover,bool,false,-DSimStableCoverPairs=,yes,SharedQ preset sets true
-CLI only,DSimSyncTransitions/DSimSyncEpisodes,int32,episode barrier 1,-DSimSyncEpisodes=,no,Demo defaults episode interval 1
+CLI only,DSimSyncTransitions,int32,none,-DSimSyncTransitions=,no,Transition-count synchronization remains outside editor demo
 CLI only,TacticalMediumV2_LateralHornbeam,profile,none,runner protocol flags,no,Separate Pair-0 tactical experiment
 CLI only,PPO Python/Gym backend,external,none,ppo_pilot.py,no,Not a manager Details preset

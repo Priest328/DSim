@@ -24,23 +24,26 @@
 | 12306 | SharedQ, paced 60 Hz | 2 | 2 | 32 / 32 | fixed-step mismatch 0, contract PASS |
 | 12307 | FrozenSharedQ, paced 60 Hz | 1 | 1 | 43 / 0 | до/після той самий Q hash, contract PASS |
 | 12308 | SharedQ, uncapped Standalone | 1 | 1 | 83 / 83 | mismatch 0, contract PASS; діагностично |
+| 12309 | SharedQ, paced 60 Hz, чистий `e046dd6` | 4 | 4 | 76 / 76 | mismatch 0, reward 0 unattributed, contract PASS |
+| 12310 | SharedQ, interval 2, diagnostic | — | — | — | runner не передав 2 епізоди у preset; відхилено, сирий failure збережено |
+| 12311 | SharedQ, paced 60 Hz, interval 2 | 2 | 4 | 125 / 125 | 1 barrier, mismatch 0, reward 0 unattributed, contract PASS |
 
-Run_12302 також завершив чотири епізоди, але без увімкненого збереження моделей; Run_12303 підтверджує його. Для Run_12303 у `run_summary.json` чотири алгоритми, 2 GoalReached і 2 BotKilledByDrone. Для Run_12304 у `run_summary.json` 71 прийнятий/виконаний/закомічений перехід і `UnattributedRewardTotal=0`. Контракти перевірено через `Python/DSimBridge/shared_q_contract.py` на Runs 12304–12308. `Run_12307` має `GlobalQUpdates=0` і однаковий `InitialQHashSHA1`/`FinalQHashSHA1`.
+Run_12302 також завершив чотири епізоди, але без увімкненого збереження моделей; Run_12303 підтверджує його. Для Run_12303 у `run_summary.json` чотири алгоритми, 2 GoalReached і 2 BotKilledByDrone. Для Run_12304 у `run_summary.json` 71 прийнятий/виконаний/закомічений перехід і `UnattributedRewardTotal=0`. Контракти перевірено через `Python/DSimBridge/shared_q_contract.py` на Runs 12304–12309 та 12311. `Run_12307` має `GlobalQUpdates=0` і однаковий `InitialQHashSHA1`/`FinalQHashSHA1`. Run_12311 підтверджує нове поле інтервалу синхронізації: `SynchronizationIntervalPerArena=2`, один barrier після двох природних епізодів кожної пари.
 
 ## Обмеження та ручна перевірка
 
 - Ці smoke запущено в `UnrealEditor-Cmd` як Standalone game-world. **Візуальний PIE через панель Details ще слід перевірити вручну** за інструкцією `EDITOR_DEMO_GUIDE_UA.md`; знімки екрана не створені.
 - Ручне збереження пресетів безпосередньо у `L_TestMap` не потрібне і небажане. Поля Details задають перед запуском; карту не зберігати після демонстрації, якщо вона позначена dirty через зміну властивостей актора.
 - Тривалість епізодів, активація `AttackDive V2`, фізична тактична обстановка та Reward/Observation v2 для **чотирьох незалежних legacy** алгоритмів не є тотожними затвердженому Pair-0 TacticalMediumV2 протоколу. Не представляти цей демо-запуск як порівняльний науковий експеримент.
-- Пресет Shared-Q фіксує синхронізацію по завершених епізодах з інтервалом 1. Інші інтервали залишаються CLI/runner-only. Frozen legacy алгоритми через один загальний менеджерський пресет не реалізовано.
+- Пресет Shared-Q використовує синхронізацію по завершених епізодах з інтервалом `EditorDemoSyncEpisodes` (1..5, не більше кількості епізодів на арену). Синхронізація за кількістю переходів залишається CLI/runner-only. Frozen legacy алгоритми через один загальний менеджерський пресет не реалізовано.
 - Прискорений uncapped Medium не кваліфікований для тверджень про еквівалентність фізики або якості навчання.
 
 Деталі полів наведено у `EDITOR_DEMO_PARAMETERS.csv`. Історичні Runs та `Exports/` не змінювалися.
 
 ## Збірка й регресії
 
-- UE 5.8 Development build: PASS (`Saved/Logs/EditorDemoFinalBuild.log`).
-- UE Automation після останнього C++ редагування: 39 Success, 0 Failure; `Saved/Logs/EditorDemoFinalAutomation.log`.
+- UE 5.8 Development build: PASS (`Saved/Logs/EditorDemoFinalBuild2.log`).
+- UE Automation після останнього C++ редагування: 39 Success, 0 Failure; `Saved/Logs/EditorDemoSyncFinalAutomation.log`.
 - Релевантні Python Shared-Q/Hybrid тести: 10 PASS.
 - Повний Python suite: 139 PASS, 3 FAIL, 26 subtests PASS. Усі три збої — перевірки `thesis_overnight_controller.protocol()`: історичний `thesis_overnight_training_v1.json` очікує SHA `6a2c8e…` для `tactical_medium_hybrid_v1.json`, а поточний **відстежуваний, не змінений цим завданням** файл має SHA `65f2ee…`. Це невідповідність замороженого історичного протоколу, не збій editor-demo runtime; не виправляли її зміною старих даних.
 - `git diff --check`: PASS. Візуальний PIE і реальне відновлення clock після закриття саме PIE лишаються ручною перевіркою. В автоматизованих Standalone-прогонах журнал містить `[EditorDemo] Restored engine and world clock`.

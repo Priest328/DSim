@@ -17,7 +17,7 @@
 | Прискорення | SharedQ | 1 | UncappedFixedStep | Запускати **Standalone Game**, не PIE; демонстрація швидкості, а не фізичної еквівалентності |
 | Заморожена політика | FrozenSharedQ | 1 | PacedFixedStep | Задати `EditorDemoFrozenSharedQCheckpoint` до наявного JSON; показати `GlobalQUpdates=0` |
 
-Для кожного показу залиште `EditorDemoEpisodesPerArena=1`, `EditorDemoFixedFPS=60`, `EditorDemoTimeScale=1`. Для окремого показу TimeScale виберіть `Ordinary` і, наприклад, `EditorDemoTimeScale=1.5`; не поєднуйте TimeScale з fixed-step. Для чотирьох незалежних моделей карта вже містить порядок Episodic/TD/SARSA/Double Q на Pair 0–3. Це legacy 2D-компоненти, **не** зіставний чотириалгоритмовий Tactical Medium експеримент.
+Для кожного показу залиште `EditorDemoEpisodesPerArena=1`, `EditorDemoSyncEpisodes=1`, `EditorDemoFixedFPS=60`, `EditorDemoTimeScale=1`. Для окремого показу TimeScale виберіть `Ordinary` і, наприклад, `EditorDemoTimeScale=1.5`; не поєднуйте TimeScale з fixed-step. Для чотирьох незалежних моделей карта вже містить порядок Episodic/TD/SARSA/Double Q на Pair 0–3. Це legacy 2D-компоненти, **не** зіставний чотириалгоритмовий Tactical Medium експеримент.
 
 Натисніть Play (PIE) для звичайного та paced показів. Після завершення одного природного епізоду на пару менеджер зупиняється та повертає глобальні параметри часу. Під час демонстрації виведіть статистику менеджера (`bDrawDebugInfo`): кількість арен, алгоритм, епізод, дії, Q-оновлення, версія політики, симуляційний/реальний час, дії за секунду. Файли результатів з'являться у `Saved/Experiments/Run_<id>/`; журнал — у `Saved/Logs/`.
 

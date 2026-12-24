@@ -342,6 +342,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "1", ClampMax = "5"))
 	int32 EditorDemoEpisodesPerArena = 1;
 
+	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 EditorDemoSyncEpisodes = 1;
+
 	UPROPERTY(EditAnywhere, Category = "DSim|Defense Demo")
 	EDSimEditorDemoClock EditorDemoClock = EDSimEditorDemoClock::Ordinary;
 
