@@ -60,7 +60,13 @@ def validate(job):
     if not run.exists():
         return None
     if job["group"] != "b":
-        result = validate_scripted(job)
+        # The thesis export and this study's analysis folder are pre-existing
+        # untracked evidence. Historical validation still requires empty status.
+        manifest_status = json.loads((run / 'manifest.json').read_text(encoding='utf-8'))['git_status']
+        permitted = {'?? Exports/', '?? ThesisDelivery/InsightsFinal/'}
+        if set(manifest_status.splitlines()) - permitted:
+            raise ValueError(f"Run_{job['run_id']} has unexpected source status: {manifest_status}")
+        result = validate_scripted(dict(job, allow_known_untracked_export_status=True))
     else:
         result = validate_run(run)
         summary = json.loads((run / "run_summary.json").read_text(encoding="utf-8"))

@@ -72,7 +72,8 @@ def validate(job):
             manifest['fixed_clock_mode'] != job['mode'] or
             manifest['scenario_seed'] != job['seed'] or
             manifest['benchmark_arenas'] != job['arenas'] or
-            not manifest['tactical_hybrid_v1_fixed_workload'] or manifest['git_status'] or
+            not manifest['tactical_hybrid_v1_fixed_workload'] or
+            (manifest['git_status'] and not job.get('allow_known_untracked_export_status')) or
             manifest['sha256']['Content\\Maps\\L_TestMap.umap'].lower() != config['map_sha256']):
         raise ValueError(f"Run_{job['run_id']} violates fixed-workload contract")
     if not summary['FixedWorldSteps'] or not summary['FixedSimulatedSeconds'] or not summary['WallSeconds']:
