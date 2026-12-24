@@ -27,8 +27,9 @@
 | 12309 | SharedQ, paced 60 Hz, чистий `e046dd6` | 4 | 4 | 76 / 76 | mismatch 0, reward 0 unattributed, contract PASS |
 | 12310 | SharedQ, interval 2, diagnostic | — | — | — | runner не передав 2 епізоди у preset; відхилено, сирий failure збережено |
 | 12311 | SharedQ, paced 60 Hz, interval 2 | 2 | 4 | 125 / 125 | 1 barrier, mismatch 0, reward 0 unattributed, contract PASS |
+| 12312 | SharedQ, paced 60 Hz, чистий `7ad5a01` | 4 | 4 | 58 / 58 | 1 barrier, mismatch 0, reward 0 unattributed, contract PASS |
 
-Run_12302 також завершив чотири епізоди, але без увімкненого збереження моделей; Run_12303 підтверджує його. Для Run_12303 у `run_summary.json` чотири алгоритми, 2 GoalReached і 2 BotKilledByDrone. Для Run_12304 у `run_summary.json` 71 прийнятий/виконаний/закомічений перехід і `UnattributedRewardTotal=0`. Контракти перевірено через `Python/DSimBridge/shared_q_contract.py` на Runs 12304–12309 та 12311. `Run_12307` має `GlobalQUpdates=0` і однаковий `InitialQHashSHA1`/`FinalQHashSHA1`. Run_12311 підтверджує нове поле інтервалу синхронізації: `SynchronizationIntervalPerArena=2`, один barrier після двох природних епізодів кожної пари.
+Run_12302 також завершив чотири епізоди, але без увімкненого збереження моделей; Run_12303 підтверджує його. Для Run_12303 у `run_summary.json` чотири алгоритми, 2 GoalReached і 2 BotKilledByDrone. Для Run_12304 у `run_summary.json` 71 прийнятий/виконаний/закомічений перехід і `UnattributedRewardTotal=0`. Контракти перевірено через `Python/DSimBridge/shared_q_contract.py` на Runs 12304–12309, 12311 і 12312. `Run_12307` має `GlobalQUpdates=0` і однаковий `InitialQHashSHA1`/`FinalQHashSHA1`. Run_12311 підтверджує нове поле інтервалу синхронізації: `SynchronizationIntervalPerArena=2`, один barrier після двох природних епізодів кожної пари. Run_12312 перевірено вже з чистого поточного C++ коміту.
 
 ## Обмеження та ручна перевірка
 
