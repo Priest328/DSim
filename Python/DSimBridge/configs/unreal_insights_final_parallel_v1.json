@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "study_id": "UnrealInsightsFinalParallelV1",
+  "map_sha256": "7842558569847f16e67b879580bb9ccb48e78f676201fdedda934a9d21fc3772",
+  "scenario_sha256": "6a2c8efc70444c7e8ed0147dfb9f92ee557546cd60c7c52e9063bbbbd68ffce3",
+  "arena_counts": [1, 2, 4],
+  "fixed_simulation_fps": 60,
+  "renderer": "nullrhi",
+  "benchmark_a": {
+    "policy": "TowardGoal scripted",
+    "clock": "uncapped",
+    "accepted_actions_total": 120,
+    "paired_seeds": [12901, 12902, 12903],
+    "run_ids_by_seed_and_arena": [[12200, 12201, 12202], [12203, 12204, 12205], [12206, 12207, 12208]],
+    "warmup_world_steps": 100,
+    "measured_world_steps": 800,
+    "interpretation": "computational workload only; paced equivalence not assumed"
+  },
+  "benchmark_b": {
+    "algorithm": "synchronized shared-Q state v1",
+    "clock": "paced",
+    "natural_episodes_total": 8,
+    "episode_budgets_by_arena_count": {"1": [8], "2": [4, 4], "4": [2, 2, 2, 2]},
+    "paired_seeds": [12911, 12912, 12913],
+    "run_ids_by_seed_and_arena": [[12220, 12221, 12222], [12223, 12224, 12225], [12226, 12227, 12228]],
+    "alpha": 0.3,
+    "gamma": 0.95,
+    "epsilon": 0.2,
+    "synchronization": "one natural episode per arena",
+    "fresh_q": true
+  },
+  "overhead_controls": {
+    "benchmark_a_trace_off_run_ids": [12240, 12241, 12242],
+    "match_seed": 12901,
+    "notes": "compare with traced 12200-12202; never infer equivalence from wall time alone"
+  },
+  "stop_on": ["incomplete run", "lost or duplicate transition", "unattributed terminal reward", "invalid checkpoint", "unexpected UE error"],
+  "max_new_runs": 21,
+  "reserved_holdout_episode_seeds": [19900, 29900]
+}

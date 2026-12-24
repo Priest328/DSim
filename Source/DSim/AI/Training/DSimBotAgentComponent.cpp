@@ -101,6 +101,7 @@ bool UDSimBotAgentComponent::DequeueTransition(FDSimStepResult& OutResult)
 
 ADSimCoverActor* UDSimBotAgentComponent::GetCoverTarget() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_GetCoverTarget);
 	if (!bStableCoverEnabled) return nullptr;
 	const ADSimCharacter* Bot = Cast<ADSimCharacter>(GetOwner());
 	const ADSimCharacterAIController* Controller = Bot ? Cast<ADSimCharacterAIController>(Bot->GetController()) : nullptr;
@@ -126,6 +127,7 @@ ADSimCoverActor* UDSimBotAgentComponent::GetCoverTarget() const
 	}
 	const auto PathLength = [this, Nav, &BotNav](const ADSimCoverActor* Cover) -> float
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DSim_CoverPathQuery);
 		++CoverPathQueries;
 		FNavLocation CoverNav;
 		if (!Nav->ProjectPointToNavigation(Cover->GetActorLocation(), CoverNav, FVector(300, 300, 500))) return -1.0f;

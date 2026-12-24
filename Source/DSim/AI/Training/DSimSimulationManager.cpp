@@ -540,6 +540,11 @@ void ADSimSimulationManager::StartExperiment()
 	const bool bTacticalHybridMediumV1 = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalHybridMediumV1"));
 	const bool bTacticalHybrid30Pilot = FParse::Param(FCommandLine::Get(), TEXT("DSimTacticalHybridMedium30Pilot"));
 	const bool bThesisOvernight300 = FParse::Param(FCommandLine::Get(), TEXT("DSimThesisOvernight300"));
+	const bool bFinalInsightsEight = FParse::Param(FCommandLine::Get(), TEXT("DSimFinalInsightsEight"));
+	if (bFinalInsightsEight && (!bTacticalHybridMediumV1 || !bHybridTacticalMediumPilot || !bSharedQLearner ||
+		bSharedQEvaluationOnly || bTacticalHybrid30Pilot || bThesisOvernight300 || !bFixedClockPaced ||
+		(BenchmarkArenaCount != 1 && BenchmarkArenaCount != 2 && BenchmarkArenaCount != 4)))
+		UE_LOG(LogTemp, Fatal, TEXT("[FinalInsightsEight] Requires guarded paced 1/2/4-arena shared-Q Tactical Hybrid V1"));
 	const bool bHybridGoalOnly = bHybridGoalOnlyPilot || bHybridGoalOnlyTwoArenaPilot || bHybridGoalOnlyFourArenaPilot;
 	const bool bHybridPilot = bHybridGoalOnly || bHybridTacticalMediumPilot;
 	if (bHybridGoalOnly && (static_cast<int32>(bHybridGoalOnlyPilot) + static_cast<int32>(bHybridGoalOnlyTwoArenaPilot) +
@@ -609,9 +614,11 @@ void ADSimSimulationManager::StartExperiment()
 		UE_LOG(LogTemp, Fatal, TEXT("[HybridTacticalMedium] Requires the frozen one-arena Tactical Medium V2 fixed-60-Hz shared-Q profile"));
 	if (bTacticalHybridMediumV1)
 	{
-		if (bTacticalHybrid30Pilot || bThesisOvernight300)
+		if (bTacticalHybrid30Pilot || bThesisOvernight300 || bFinalInsightsEight)
 		{
-			const TArray<int32> Expected = bThesisOvernight300 ? TArray<int32>{75, 75, 75, 75} : BenchmarkArenaCount == 1 ? TArray<int32>{30} :
+			const TArray<int32> Expected = bFinalInsightsEight ? (BenchmarkArenaCount == 1 ? TArray<int32>{8} :
+				BenchmarkArenaCount == 2 ? TArray<int32>{4, 4} : TArray<int32>{2, 2, 2, 2}) :
+				bThesisOvernight300 ? TArray<int32>{75, 75, 75, 75} : BenchmarkArenaCount == 1 ? TArray<int32>{30} :
 				BenchmarkArenaCount == 2 ? TArray<int32>{15, 15} : TArray<int32>{8, 8, 7, 7};
 			if (bThesisOvernight300 ? BenchmarkArenaCount != 4 : BenchmarkArenaCount != 1 && BenchmarkArenaCount != 2 && BenchmarkArenaCount != 4)
 				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] invalid 30-episode arena count"));
@@ -645,7 +652,10 @@ void ADSimSimulationManager::StartExperiment()
 				(!bSharedQEvaluationOnly && !bTacticalEpisodeProtocol) ||
 				!(bSharedQEvaluationOnly ? (BenchmarkArenaCount == 1 && PairConfigs[0].EpisodesCount == 1 &&
 					!bTacticalEpisodeProtocol && !bTacticalHybrid30Pilot && !bThesisOvernight300) : bThesisOvernight300 ?
-				(BenchmarkArenaCount == 4 && TacticalEpisodeCheckpoints == TEXT("3,7,13,25,38,50,63,75")) : bTacticalHybrid30Pilot ?
+				(BenchmarkArenaCount == 4 && TacticalEpisodeCheckpoints == TEXT("3,7,13,25,38,50,63,75")) : bFinalInsightsEight ?
+				((BenchmarkArenaCount == 1 && TacticalEpisodeCheckpoints == TEXT("8")) ||
+				 (BenchmarkArenaCount == 2 && TacticalEpisodeCheckpoints == TEXT("4")) ||
+				 (BenchmarkArenaCount == 4 && TacticalEpisodeCheckpoints == TEXT("2"))) : bTacticalHybrid30Pilot ?
 					((BenchmarkArenaCount == 1 && TacticalEpisodeCheckpoints == TEXT("30")) ||
 					 (BenchmarkArenaCount == 2 && TacticalEpisodeCheckpoints == TEXT("15")) ||
 					 (BenchmarkArenaCount == 4 && TacticalEpisodeCheckpoints == TEXT("8"))) :
@@ -664,7 +674,7 @@ void ADSimSimulationManager::StartExperiment()
 			if (!Pair.bEnabled || !IsValid(Pair.Bot) || !IsValid(Pair.Drone) ||
 				!FMath::IsNearlyEqual(Pair.EpisodeTimeoutSeconds, 65.f) || Pair.RewardSchemaVersion != 2 ||
 				Pair.ObservationVersion != 2 || !Pair.bStableCover ||
-				(bSharedQLearner && !bTacticalHybrid30Pilot && !bThesisOvernight300 && Pair.EpisodesCount != PairConfigs[0].EpisodesCount))
+				(bSharedQLearner && !bTacticalHybrid30Pilot && !bThesisOvernight300 && !bFinalInsightsEight && Pair.EpisodesCount != PairConfigs[0].EpisodesCount))
 				UE_LOG(LogTemp, Fatal, TEXT("[TacticalHybridV1] pair %d failed configuration gate"), PairIndex);
 		}
 	}
@@ -1409,6 +1419,7 @@ int32 ADSimSimulationManager::GetSynchronizedPolicyVersion(int32 PairIndex) cons
 
 bool ADSimSimulationManager::SelectSynchronizedAction(int32 PairIndex, const FDSimObservation& Observation, EBotAction& OutAction)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_ManagerSelect);
 	if (!bSharedQLearner || !SharedQStreams.Contains(PairIndex)) return false;
 	int32 State = 0;
 	if (!FDSimSynchronizedQCore::StateFromObservation(Observation, State, SharedQStateVersion))
@@ -1460,6 +1471,7 @@ float ADSimSimulationManager::GetSynchronizedTerminalReward(EDSimEpisodeFinishRe
 
 void ADSimSimulationManager::RecordSynchronizedTransition(const FDSimStepResult& Result, int32 DecisionPolicyVersion, float AttributedUnassignedReward)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_CollectTransition);
 	if (!bSharedQLearner) return;
 	if (bSharedQEvaluationOnly) return;
 	const int32 PairIndex = Result.Id.Agent.PairIndex;
@@ -1503,6 +1515,7 @@ void ADSimSimulationManager::RecordSynchronizedTransition(const FDSimStepResult&
 
 void ADSimSimulationManager::SynchronizeSharedPolicy()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_BarrierPhase);
 	if (!bSharedQLearner || !SharedQ.CanSynchronize()) return;
 	const double Started = FPlatformTime::Seconds();
 	if (!SharedQ.Synchronize(Started)) UE_LOG(LogTemp, Fatal, TEXT("[SharedQ] Barrier rejected"));
@@ -1539,6 +1552,7 @@ void ADSimSimulationManager::SynchronizeSharedPolicy()
 
 bool ADSimSimulationManager::WriteSharedQCheckpoint()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_WriteCheckpoint);
 	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
 	Root->SetNumberField(TEXT("SchemaVersion"), 1);
 	Root->SetNumberField(TEXT("StateRepresentationVersion"), SharedQStateVersion);

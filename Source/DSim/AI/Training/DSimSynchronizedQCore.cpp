@@ -1,6 +1,7 @@
 #include "DSimSynchronizedQCore.h"
 
 #include "HAL/PlatformTime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 int32 FDSimSynchronizedQCore::ActionSlot(EBotAction Action)
 {
@@ -134,6 +135,7 @@ bool FDSimSynchronizedQCore::StateFromObservation(const FDSimObservation& Observ
 
 bool FDSimSynchronizedQCore::SelectAction(int32 PairIndex, int32 State, float Epsilon, FRandomStream& Random, EBotAction& OutAction) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_SelectAction);
 	if (!Collectors.Contains(PairIndex) || IsBlocked(PairIndex) || !FMath::IsFinite(Epsilon) || Epsilon < 0.0f || Epsilon > 1.0f) return false;
 	if (Random.FRand() < Epsilon)
 	{
@@ -171,6 +173,7 @@ bool FDSimSynchronizedQCore::InstallTable(const TMap<int32, TArray<float>>& Tabl
 
 bool FDSimSynchronizedQCore::Record(const FDSimSyncQTransition& Transition, double NowSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_Record);
 	FDSimSyncQCollector* Collector = Collectors.Find(Transition.PairIndex);
 	if (!Collector || Collector->bFinished || IsBlocked(Transition.PairIndex) ||
 		Transition.EpisodeId <= 0 || Transition.StepIndex < 0 || ActionSlot(Transition.Action) == INDEX_NONE ||
@@ -270,6 +273,7 @@ float FDSimSynchronizedQCore::GetGlobalQ(int32 State, EBotAction Action) const
 
 bool FDSimSynchronizedQCore::Synchronize(double NowSeconds)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_Synchronize);
 	if (!CanSynchronize() || !FMath::IsFinite(NowSeconds)) return false;
 	const double Started = FPlatformTime::Seconds();
 	TArray<FDSimSyncQTransition> Batch;
@@ -281,6 +285,8 @@ bool FDSimSynchronizedQCore::Synchronize(double NowSeconds)
 		if (A.StepIndex != B.StepIndex) return A.StepIndex < B.StepIndex;
 		return A.PairIndex < B.PairIndex;
 	});
+	{
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_ApplyUpdates);
 	for (const FDSimSyncQTransition& T : Batch)
 	{
 		const float OldQ = GetGlobalQ(T.State, T.Action);
@@ -295,8 +301,11 @@ bool FDSimSynchronizedQCore::Synchronize(double NowSeconds)
 		++AppliedTransitions;
 		++Collectors.FindChecked(T.PairIndex).CommittedUpdates;
 	}
+	}
 	LastCommittedBatch = Batch;
 	++PolicyVersion; ++BarrierCount;
+	{
+	TRACE_CPUPROFILER_EVENT_SCOPE(DSim_SharedQ_PublishPolicy);
 	for (auto& Entry : Collectors)
 	{
 		FDSimSyncQCollector& Collector = Entry.Value;
@@ -306,6 +315,7 @@ bool FDSimSynchronizedQCore::Synchronize(double NowSeconds)
 		Collector.EpisodesAtBarrier = Collector.CompletedEpisodes;
 		Collector.PolicySnapshot = GlobalQ;
 		Collector.PolicyVersion = PolicyVersion;
+	}
 	}
 	BarrierSeconds += FPlatformTime::Seconds() - Started;
 	return true;
