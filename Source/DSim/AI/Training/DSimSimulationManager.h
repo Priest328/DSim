@@ -415,6 +415,7 @@ private:
 	bool bUseScenarioSeed = false;
 	bool bScenarioSeedOverride = false;
 	bool bParallelSeedInterleave = false;
+	int32 IndependentReferenceArenaCount = 0;
 	bool bSeedTrainingRng = false;
 	bool bPerformanceMonitoringEnabled = true;
 	bool bMemoryAudit = false;

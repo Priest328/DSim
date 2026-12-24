@@ -318,6 +318,10 @@ void ADSimSimulationManager::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPolicyUrl="), PolicyUrlOverride);
 	FParse::Value(FCommandLine::Get(), TEXT("DSimPairLimit="), PairLimit);
 	bParallelSeedInterleave = bEditorDemoApplied || FParse::Param(FCommandLine::Get(), TEXT("DSimParallelSeedInterleave"));
+	FParse::Value(FCommandLine::Get(), TEXT("DSimIndependentReferenceArenaCount="), IndependentReferenceArenaCount);
+	if (IndependentReferenceArenaCount != 0 &&
+		(!bEditorDemoApplied || EditorDemoMode != EDSimEditorDemoMode::FourIndependent || IndependentReferenceArenaCount != 4))
+		UE_LOG(LogTemp, Fatal, TEXT("[IndependentBenchmark] Reference seed layout requires FourIndependent with four configured pairs"));
 	bSeedTrainingRng = bEditorDemoApplied || FParse::Param(FCommandLine::Get(), TEXT("DSimSeedTrainingRng"));
 	bPerformanceMonitoringEnabled = !FParse::Param(FCommandLine::Get(), TEXT("DSimDisablePerformanceMonitoring"));
 	const bool bEditorFrozen = bEditorDemoApplied && EditorDemoMode == EDSimEditorDemoMode::FrozenSharedQ;
@@ -1108,14 +1112,22 @@ void ADSimSimulationManager::StartEpisodeForPair(int32 PairIndex)
 		int32 SeedStride = 1;
 		if (bParallelSeedInterleave)
 		{
-			SeedOrdinal = 0;
-			SeedStride = 0;
-			for (int32 Index = 0; Index < PairConfigs.Num(); ++Index)
-				if (PairConfigs[Index].bEnabled)
-				{
-					if (Index < PairIndex) ++SeedOrdinal;
-					++SeedStride;
-				}
+			if (IndependentReferenceArenaCount == 4)
+			{
+				SeedOrdinal = PairIndex;
+				SeedStride = 4;
+			}
+			else
+			{
+				SeedOrdinal = 0;
+				SeedStride = 0;
+				for (int32 Index = 0; Index < PairConfigs.Num(); ++Index)
+					if (PairConfigs[Index].bEnabled)
+					{
+						if (Index < PairIndex) ++SeedOrdinal;
+						++SeedStride;
+					}
+			}
 		}
 		Runtime.EpisodeScenarioSeed = BaseSeed + ((Runtime.CurrentEpisodeId - 1) * SeedStride + SeedOrdinal) * 7919;
 		Runtime.ScenarioStream.Initialize(Runtime.EpisodeScenarioSeed);

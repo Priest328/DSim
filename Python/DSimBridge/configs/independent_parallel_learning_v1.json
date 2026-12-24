@@ -1,0 +1,32 @@
+{
+  "study_id": "IndependentParallelLearningV1",
+  "protocol_version": 1,
+  "status": "predeclared_before_first_run",
+  "source_parent_git_sha": "a2954276b4af04415fa163145e790e64b35d7b19",
+  "manager_cpp_sha256": "74366B1ED65A88A525F372AA82846151EBF79D141408185DA655F13382083677",
+  "manager_h_sha256": "0D08E40523072F9A7830C006874DFB8A88D515E5B4E6AE3D25A7DBA23284B827",
+  "runner_sha256": "BB5A6277E28FBBC6C921E142F3D61BF3E3780C201AC94079F19DA9A4E14C39A3",
+  "map_sha256": "7842558569847F16E67B879580BB9CCB48E78F676201FDEDDA934A9D21FC3772",
+  "map": "/Game/Maps/L_TestMap",
+  "environment": "existing legacy 2D PairConfigs, not TacticalMediumV2_LateralHornbeam",
+  "pair_algorithms": ["Episodic return", "TD Q-Learning", "SARSA", "Double Q-Learning"],
+  "clock": "fixed-step paced 60 Hz",
+  "renderer": "UnrealEditor-Cmd game world, unchanged for all runs",
+  "episodes_per_pair": 5,
+  "episode_timeout_seconds": 120,
+  "reference_seed_arena_count": 4,
+  "training_seeds": [17040, 17041, 17042],
+  "run_matrix": [
+    {"seed": 17040, "sequential_run_ids": [13310, 13311, 13312, 13313], "parallel_run_id": 13314},
+    {"seed": 17041, "sequential_run_ids": [13315, 13316, 13317, 13318], "parallel_run_id": 13319},
+    {"seed": 17042, "sequential_run_ids": [13320, 13321, 13322, 13323], "parallel_run_id": 13324}
+  ],
+  "smoke_runs": {"sequential_pair_0": 13300, "parallel_four_pairs": 13301},
+  "runner_common_flags": ["--pair-limit 4", "--editor-demo-mode FourIndependent", "--editor-demo-arena-count 4", "--independent-reference-arena-count 4", "--editor-demo-clock Paced", "--time-scale 1", "--save-training", "--insights-trace"],
+  "sequential_extra_flag": "--only-pair <pair_index>",
+  "paired_comparison_rule": "sum four sequential UE process times and compare with one concurrent four-pair UE process at the same seed",
+  "primary_metrics": ["end_to_end_wall_seconds", "active_training_wall_seconds", "natural_episodes", "executed_actions", "fixed_world_steps", "process_cpu_seconds", "mean_and_peak_process_ram_mb"],
+  "secondary_metrics": ["actions_per_wall_second", "actions_per_cpu_second", "Unreal Insights available timers", "per_pair_episode_outcomes"],
+  "stopping_rules": ["stop on duplicate or missing RunId", "stop on wrong episode count", "stop on model save failure", "stop on source/map mismatch", "stop on reward or action accounting failure", "stop on available RAM below 4 GB or disk below 10 GB"],
+  "interpretation": "time saving and resource use are separate from policy quality; pair-specific physical work may differ"
+}
