@@ -108,6 +108,13 @@ def write(path, rows):
         writer.writerows(rows)
 
 
+def previous(path, run_ids):
+    if not path.is_file():
+        return []
+    with path.open(newline="", encoding="utf-8") as f:
+        return [r for r in csv.DictReader(f) if int(r["RunId"]) not in run_ids]
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--group", choices=("a", "b"), required=True)
@@ -124,8 +131,11 @@ def main():
         frame_rows.append(frame)
         print(f"Run_{id_}: {frame['WorldSteps']} selected DSim ticks", flush=True)
     OUT.mkdir(exist_ok=True)
-    write(OUT/"UNREAL_INSIGHTS_FINAL_TIMERS.csv", all_rows)
-    write(OUT/"UNREAL_INSIGHTS_FINAL_FRAMES.csv", frame_rows)
+    ids = set(args.run_ids)
+    timers_path = OUT/"UNREAL_INSIGHTS_FINAL_TIMERS.csv"
+    frames_path = OUT/"UNREAL_INSIGHTS_FINAL_FRAMES.csv"
+    write(timers_path, previous(timers_path, ids) + all_rows)
+    write(frames_path, previous(frames_path, ids) + frame_rows)
 
 
 if __name__ == "__main__":
