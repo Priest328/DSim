@@ -12,7 +12,7 @@ from hybrid_medium_fixed_workload import command as scripted_command, validate a
 from hybrid_medium_30_pilot import command as learning_command
 from shared_q_contract import validate_run
 
-PROTOCOL = ROOT / "Python/DSimBridge/configs/unreal_insights_final_parallel_v1.json"
+PROTOCOL = ROOT / "Python/DSimBridge/configs/unreal_insights_final_parallel_v2.json"
 SCENARIO = ROOT / "Python/DSimBridge/configs/tactical_medium_hybrid_v1.json"
 LOGS = ROOT / "Saved/ThesisInsightsFinal"
 

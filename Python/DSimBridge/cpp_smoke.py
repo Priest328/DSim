@@ -52,7 +52,7 @@ def valid_tactical_medium_fixed_pilot(args) -> bool:
     overnight_hybrid = (3, 7, 13, 25, 38, 50, 63, 75)
     boundary_checkpoints = getattr(args, 'shared_q_episode_checkpoint_targets', None) == (60, 120)
     episode_checkpoints = getattr(args, 'shared_q_episode_checkpoints', None) in (((1,), (1, 2), (30,), (15,), (8,),
-        (4,) if insights_eight else (), overnight_hybrid) if hybrid_v1 else ((2, 5), (10, 30), overnight_single))
+        (4,) if insights_eight else (), (2,) if insights_eight else (), overnight_hybrid) if hybrid_v1 else ((2, 5), (10, 30), overnight_single))
     frozen_evaluation = args.shared_q_evaluation_checkpoint is not None
     budget_mode = (args.shared_q_total_actions is not None and
                    1 <= args.shared_q_total_actions <= 120 and not boundary_checkpoints and

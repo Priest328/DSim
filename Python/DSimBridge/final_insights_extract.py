@@ -113,7 +113,7 @@ def main():
     p.add_argument("--group", choices=("a", "b"), required=True)
     p.add_argument("--run-ids", nargs="+", type=int, required=True)
     args = p.parse_args()
-    config = json.loads((ROOT/"Python/DSimBridge/configs/unreal_insights_final_parallel_v1.json").read_text())
+    config = json.loads((ROOT/"Python/DSimBridge/configs/unreal_insights_final_parallel_v2.json").read_text(encoding="utf-8-sig"))
     all_rows, frame_rows = [], []
     spec = config["benchmark_"+args.group]
     lookup = {id_: n for ids in spec["run_ids_by_seed_and_arena"] for n, id_ in zip((1,2,4), ids)}
