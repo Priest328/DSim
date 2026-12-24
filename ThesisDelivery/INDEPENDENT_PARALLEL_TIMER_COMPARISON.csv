@@ -1,0 +1,11 @@
+Timer,Mode,Calls,InclusiveMsPerCall
+UWorld_Tick,sequential,107467,1.0525887323550602
+UWorld_Tick,parallel,30105,1.2911880119581622
+DSim_Tick,sequential,107479,0.013296264386526866
+DSim_Tick,parallel,30108,0.029671027633856026
+BehaviorTreeComponent,sequential,133593,0.03727775557100216
+BehaviorTreeComponent,parallel,12500,0.04407929600002376
+FStateTreeExecutionContext::Tick,sequential,98515,0.12532913261938466
+FStateTreeExecutionContext::Tick,parallel,97440,0.10155025554190432
+Chaos.PF,sequential,107316,0.0063419909426426745
+Chaos.PF,parallel,30102,0.0065651850375305085
