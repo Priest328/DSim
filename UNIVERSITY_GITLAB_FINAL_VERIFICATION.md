@@ -1,13 +1,15 @@
 # Перевірка університетського GitLab для магістерської роботи
 
-**Дата:** 25.12.2026  
-**Університетський репозиторій:** https://git.ztu.edu.ua/ipz/2025-2026/ipzm-25-2/martynyuk-maksym/DSim  
-**GitHub:** https://github.com/Priest328/DSim  
+**Дата:** 25.12.2026
+
+**Університетський репозиторій:** https://git.ztu.edu.ua/ipz/2025-2026/ipzm-25-2/martynyuk-maksym/DSim
+
+**GitHub:** https://github.com/Priest328/DSim
 **Локальна демонстраційна гілка:** `demo/editor-thesis-2026`
 
 ## Стан синхронізації
 
-GitHub має `main` і `experiment/reliability-validation` на `57dfd5876f2b70bedadd1bc12e7a841b723e6079` та `demo/editor-thesis-2026` з результатами незалежного паралельного навчання. GitLab додано як окремий remote `university`; `origin` збережено. **Доступ до GitLab через Git наразі потребує авторизації**: `git ls-remote university` завершився `Cannot prompt because user interactivity has been disabled`. Отже, склад віддалених гілок і тегів GitLab, доступність комітів та LFS на ньому **ще не підтверджено**. До цієї перевірки статус `UNIVERSITY_GITLAB_VERIFIED` не застосовується.
+GitHub має `main` і `experiment/reliability-validation` на `57dfd5876f2b70bedadd1bc12e7a841b723e6079` та `demo/editor-thesis-2026` з результатами незалежного паралельного навчання. GitLab додано як окремий remote `university`; `origin` збережено. **Доступ до GitLab через Git наразі потребує авторизації**: повторний `git ls-remote university` після входу користувача до вебінтерфейсу завершився `could not read Username`; спроба SSH — `Permission denied (publickey,password)`. Вхід до вебінтерфейсу не надав Git credential. Отже, склад віддалених гілок і тегів GitLab, доступність комітів та LFS на ньому **ще не підтверджено**. До цієї перевірки статус `UNIVERSITY_GITLAB_VERIFIED` не застосовується.
 
 Наявний анотований тег `thesis-2026-final` вказує на `57dfd5876f2b70bedadd1bc12e7a841b723e6079` і не переміщувався. Це рекомендований тег для перевірки замороженої експериментальної редакції. Для демонстрації в Unreal Editor рекомендовано `demo/editor-thesis-2026`.
 
